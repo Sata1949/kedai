@@ -113,7 +113,9 @@ pub(in crate::agents::engine) fn step_params_for(
     }
     // 工作区工具族(fs_*)随工作区绑定下发,聊天侧没有工作区上下文 → 先在源头剔除:
     // 空名单等价于「全量定义」,不剔除就会让角色扮演的步骤看到 5 个注定报错的工具。
-    let all_defs = crate::tools::tool_sets::exclude_workspace(registry.list_definitions());
+    let all_defs = crate::tools::tool_sets::exclude_task_context(
+        crate::tools::tool_sets::exclude_workspace(registry.list_definitions()),
+    );
     p.tools = match &step.tools {
         None => Vec::new(),
         Some(list) if list.is_empty() => all_defs,

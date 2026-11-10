@@ -11,6 +11,7 @@ pub(crate) fn tool_when_for_test(name: &str) -> String {
 
 pub(crate) fn tool_when(name: &str) -> String {
     let s = match name {
+        "context_recall" => "需要回查本任务已卸载的历史工具参数/结果时调用：先 list 查索引，再 read 按字符分页；历史内容不代表当前工作区状态。",
         "read" => "需要读取世界书条目/角色提示词/技能库/角色文件/子任务结果时调用。",
         "role" => "需要随机数或掷骰(决定走向、概率事件、生成随机值)时调用。",
         "write" => "需要把内容写入当前对话气泡或角色文件区文件时调用。",
@@ -78,7 +79,7 @@ pub fn render_kind_for(name: &str) -> Option<&'static str> {
         // 命令执行 / 定点修订 / 世界书同步:无专用渲染面,走通用。
         // 这三处是 4.7 元测试首轮抓出的真实漏登记(render_kind 缺失会让前端退化成
         // JSON 直出),补登记不改变任何既有渲染结果——此前它们同样落到 None 分支。
-        | "bash" | "revise_passage" | "worldbook_update" => Some("generic"),
+        | "bash" | "revise_passage" | "worldbook_update" | "context_recall" => Some("generic"),
         _ => None,
     }
 }

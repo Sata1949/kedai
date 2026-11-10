@@ -1,5 +1,4 @@
 // 数据迁移模块(目录化拆分,纯代码移动,逻辑不变):
-//
 // 代际: L1(老层·稳 / Anchored Core)——兼容契约的**载体内**。
 // 判据: 决定「老层经验」能否跨版本延续(幂等 DDL 升级、双库合并、快照备份);
 //       零 `crate::` 出边,是纯基石模块。
@@ -10,6 +9,7 @@
 //   ddl.rs      幂等 DDL 升级:新增表 DDL 常量与 ensure_* 补列/补表函数
 mod backup;
 mod conflict;
+mod context_packs_ddl;
 mod ddl;
 // 任务三档授权的补列(2026-11-06;ddl.rs 已到千行阈值)
 mod ddl_task_authorization;
@@ -21,10 +21,10 @@ pub use ddl::{
     ensure_characters_derived_json_column, ensure_cu_audit_table,
     ensure_exec_audit_risk_flag_column, ensure_exec_audit_table, ensure_llm_requests_usage_columns,
     ensure_memory_entries_fts_backfill, ensure_memory_entries_pinned_column, ensure_perf_indexes,
-    ensure_skills_progressive_columns, ensure_task_attachments_table, ensure_task_events_table,
-    ensure_task_file_changes_table, ensure_task_llm_calls_finish_reason_column,
-    ensure_task_messages_table, ensure_task_scan_marks_table,
-    ensure_task_subtasks_finished_at_column, ensure_task_trace_table,
+    ensure_skills_progressive_columns, ensure_task_attachments_table,
+    ensure_task_context_packs_table, ensure_task_events_table, ensure_task_file_changes_table,
+    ensure_task_llm_calls_finish_reason_column, ensure_task_messages_table,
+    ensure_task_scan_marks_table, ensure_task_subtasks_finished_at_column, ensure_task_trace_table,
     ensure_tasks_executor_id_column, ensure_tasks_flow_columns, ensure_tasks_runtime_issues_column,
     ensure_tasks_task_mode_column, ensure_tasks_workspace_column,
     ensure_tool_calls_snapshot_id_column, ensure_undo_snapshots_restore_columns,

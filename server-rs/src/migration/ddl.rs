@@ -3,6 +3,7 @@ use rusqlite::Connection;
 // ATTACH-1:任务附件建表单独成文件(本文件逼近千行闸门),对外符号不变。
 #[path = "attachments_ddl.rs"]
 mod attachments_ddl;
+pub use super::context_packs_ddl::ensure_task_context_packs_table;
 pub use attachments_ddl::ensure_task_attachments_table;
 
 /// 计划二新增的 7 作用域变量表。合并前对两侧各补一次 DDL,避免旧版本数据库

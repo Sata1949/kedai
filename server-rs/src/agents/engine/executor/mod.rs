@@ -7,6 +7,7 @@ use super::*;
 use super::tool_loop::LoopStop;
 pub(crate) use super::tool_loop::{run_tool_loop, ToolLoopRequest};
 
+mod context_history;
 mod generation;
 mod guard;
 mod heal;

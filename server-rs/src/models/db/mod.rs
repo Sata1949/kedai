@@ -212,6 +212,9 @@ impl Db {
                 // 幂等 schema 升级(ATTACH-1):旧库补建 task_attachments 附件元数据表
                 crate::migration::ensure_task_attachments_table(&conn)
                     .map_err(|e| format!("升级 task_attachments 表失败: {e}"))?;
+                // 先建归档表再启动工具循环；旧库与新库共用同一回读能力。
+                crate::migration::ensure_task_context_packs_table(&conn)
+                    .map_err(|e| format!("升级 task_context_packs 表失败: {e}"))?;
                 // 幂等 schema 升级(CU-1):旧库补建 cu_audit 电脑操作审计表
                 crate::migration::ensure_cu_audit_table(&conn)
                     .map_err(|e| format!("升级 cu_audit 表失败: {e}"))?;

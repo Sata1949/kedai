@@ -268,6 +268,7 @@ pub struct UpdateSettingsBody {
     /// 任务步骤墙钟预算秒数(提交 3 · D3;0 = 关,否则 1..=86400;缺省保持不变)
     #[serde(default)]
     pub task_step_budget_secs: Option<u32>,
+    pub task_context_offload_enabled: Option<bool>,
     /// 任务级总预算秒数(PRODCAP-2;0 = 关,否则 1..=86400;缺省保持不变)
     #[serde(default)]
     pub task_total_budget_secs: Option<u32>,

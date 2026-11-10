@@ -307,7 +307,7 @@ fn anchor_excerpt(arguments: &str, key: &str) -> String {
 /// - 其余写类/命令类按 `state_anchor_arg` 的键取参数值首行(截断与判空在原路径)。
 ///
 /// 返回 (标签, 值):标签进占位 JSON 的键名与摘要句的 `{key}=` 前缀。
-fn anchor_of(name: &str, arguments: &str) -> Option<(String, String)> {
+pub(crate) fn anchor_of(name: &str, arguments: &str) -> Option<(String, String)> {
     if let Some(v) = crate::tools::agent_tools_fs_patch::patch_anchor(name, arguments) {
         return Some(("files".to_string(), v));
     }

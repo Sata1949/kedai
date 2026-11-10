@@ -136,6 +136,8 @@ export interface RuntimeSettings {
   /** 任务步骤墙钟预算秒数(**任务侧**设置;默认 3600 = 开,0 = 关,否则 1..=86400):
    *  单次工具循环的墙钟上限,到点带着已有产出收尾(步骤照常 done);文档注「建议 ≥300」 */
   task_step_budget_secs: number;
+  /** 任务上下文无损卸载与回读（默认关闭，不进入模式覆盖层）。 */
+  task_context_offload_enabled: boolean;
   /** 任务级总预算秒数(**任务侧**设置;默认 0 = 关,否则 1..=86400):
    *  一次任务执行的墙钟上限——到点后不再启动新步骤/节点/子目标,以已完成部分收尾 */
   task_total_budget_secs: number;

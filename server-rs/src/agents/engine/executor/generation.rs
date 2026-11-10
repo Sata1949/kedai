@@ -421,12 +421,13 @@ pub(crate) fn trim_round_history(
     if !llm_messages.iter().any(|m| m.role == "tool") {
         return;
     }
-    let (keep_rounds, budget_tokens) = {
+    let (keep_rounds, budget_tokens, offload_enabled) = {
         // 设置快照:不留锁跨 await
         let s = engine.settings_snapshot();
         (
             s.tool_history_keep_rounds as usize,
             s.tool_history_budget_tokens,
+            s.task_context_offload_enabled,
         )
     };
     let summarized_count = |msgs: &[LlmMessage]| {
@@ -441,7 +442,24 @@ pub(crate) fn trim_round_history(
             .token_service
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        trim_tool_history(llm_messages, keep_rounds, budget_tokens, &mut ts, &model)
+        if let Some(task_id) =
+            crate::services::task_change_service::task_id_of(session_id).filter(|_| offload_enabled)
+        {
+            super::context_history::trim(
+                &engine.db,
+                &task_id,
+                session_id,
+                round,
+                llm_messages,
+                keep_rounds,
+                budget_tokens,
+                &mut ts,
+                &model,
+            )
+        } else {
+            // 关闭开关或聊天会话完全沿用原裁剪，不写归档，也不改动任何占位字节。
+            trim_tool_history(llm_messages, keep_rounds, budget_tokens, &mut ts, &model)
+        }
     };
     let after = summarized_count(llm_messages);
     if after > before || outcome.reclaimed_argument_rounds > 0 {

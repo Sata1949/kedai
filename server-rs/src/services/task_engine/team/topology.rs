@@ -519,6 +519,7 @@ impl TeamExecutor {
             crate::services::settings_service::vision_enabled(&ctx.settings),
             // 截图工具随「视觉与截图」总开关(默认关)
             ctx.settings.vision_screenshot_enabled,
+            ctx.settings.task_context_offload_enabled,
             // 三档授权(2026-11-06):自动档提升为全量工具面
             ctx.tool_authorization,
         )

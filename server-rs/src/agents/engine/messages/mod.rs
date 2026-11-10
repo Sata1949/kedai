@@ -19,6 +19,8 @@ mod context;
 mod inject;
 mod steps;
 mod trim;
+pub(crate) use trim::anchor_of;
+pub(in crate::agents::engine) use trim::TOOL_ARGUMENTS_TRIMMED_PREFIX;
 
 pub(super) use build::{build_llm_messages_with_card, CardTexts, LiteraryTexts, PersonaTexts};
 pub(super) use context::CollectedCtx;
@@ -29,4 +31,6 @@ pub(super) use inject::{
 pub(super) use steps::{
     draft_heal_budget, retreat_to_generating_step, step_params_for, with_step_prompt,
 };
-pub(super) use trim::{trim_to_context, trim_tool_history, TOOL_HISTORY_SUMMARY_PREFIX};
+pub(super) use trim::{
+    trim_to_context, trim_tool_history, ToolHistoryTrimOutcome, TOOL_HISTORY_SUMMARY_PREFIX,
+};

@@ -50,6 +50,7 @@ pub mod submit;
 pub mod run_flow;
 // 内置工具描述的按模式分叉(RTSPLIT-R3,2026-11-02):注册点写给聊天链的原文逐字节
 // 不变,任务侧在工具面出口经 `with_mode` 换成任务向文案(见模块头注释)
+mod task_context;
 pub mod tool_description;
 pub mod tool_meta;
 pub mod tool_risk;
@@ -121,6 +122,7 @@ pub fn register_builtin_tools(registry: &ToolRegistry, deps: Arc<ToolDeps>) {
     );
     // 产物提交(仅 Android 沙箱档):始终注册,可见性由任务工具策略按平台+档位过滤
     submit::register_submit_tool(registry);
+    task_context::register_context_recall(registry, deps.db.clone());
     // 动态调用流程(二维批次 7b):始终注册但**永不进正文列表**(见 tool_sets::META_TOOLS),
     // 只由 custom 执行器在对比模式的宽松节点上显式下发
     run_flow::register_run_flow_tool(registry);
@@ -231,6 +233,7 @@ mod registry_meta_tests {
             ("REFLECT", tool_sets::REFLECT),
             ("ARCHIVE_TOOLS", tool_sets::ARCHIVE_TOOLS),
             ("WORKSPACE_TOOLS", tool_sets::WORKSPACE_TOOLS),
+            ("TASK_CONTEXT_TOOLS", tool_sets::TASK_CONTEXT_TOOLS),
             ("META_TOOLS", tool_sets::META_TOOLS),
             (
                 "WORKSPACE_READONLY_TOOLS",

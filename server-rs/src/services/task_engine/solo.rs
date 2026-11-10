@@ -150,6 +150,7 @@ pub(crate) async fn run_agent_loop(
         crate::services::settings_service::vision_enabled(settings),
         // 截图工具随「视觉与截图」总开关(默认关;见 tool_policy::screenshot_gate)
         settings.vision_screenshot_enabled,
+        settings.task_context_offload_enabled,
         // 三档授权(2026-11-06):自动档提升为全量工具面
         call.task_authorization,
     );

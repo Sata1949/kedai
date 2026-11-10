@@ -586,6 +586,28 @@ CREATE TABLE IF NOT EXISTS task_attachments (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_task_attachments_task ON task_attachments(task_id, created_at);
+
+-- 任务工具上下文无损卸载(CTXZIP-1):参数与结果原文封装归档,随任务删除。
+-- 正文仅首份保存;同任务相同 sha256 的后续记录通过 dedup_of 回读首份。
+CREATE TABLE IF NOT EXISTS task_context_packs (
+  id         TEXT PRIMARY KEY,
+  task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL,
+  phase      TEXT NOT NULL DEFAULT '',
+  step_index INTEGER,
+  loop_round INTEGER NOT NULL DEFAULT 0,
+  seq        INTEGER NOT NULL,
+  tool       TEXT NOT NULL,
+  call_id    TEXT NOT NULL DEFAULT '',
+  anchor     TEXT NOT NULL DEFAULT '',
+  sha256     TEXT NOT NULL DEFAULT '',
+  content    TEXT NOT NULL DEFAULT '',
+  dedup_of   TEXT,
+  chars      INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_context_packs_task ON task_context_packs(task_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_task_context_packs_call ON task_context_packs(task_id, call_id, sha256);
 "#;
 
 /// 暴露建表 SQL 供迁移一致性测试比对(旧库 ALTER 补列后应与新建表 schema normalize 一致)

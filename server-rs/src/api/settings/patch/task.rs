@@ -48,6 +48,9 @@ pub(super) fn apply(
     // 任务侧两道闸(提交 3 · D3/D7):扁平全局字段(任务侧消费,不进模式覆盖层);
     // 越界拒绝,与 load 钳制区间一致。step_budget 刻意不设下限(1 秒合法:
     // 低于单次调用看门狗的值 = 「第一轮结束就收尾」的合法语义)。
+    if let Some(v) = body.task_context_offload_enabled {
+        s.task_context_offload_enabled = v;
+    }
     if let Some(v) = body.task_step_budget_secs {
         if v != 0 && !(1..=86_400).contains(&v) {
             return Err(PatchError::new(

@@ -71,6 +71,7 @@ pub(crate) async fn generate_with_readonly_tools(
         ctx.settings.task_coding_bundle_enabled,
         vision_enabled(&ctx.settings),
         ctx.settings.vision_screenshot_enabled,
+        ctx.settings.task_context_offload_enabled,
     );
     let allowed: Vec<String> = crate::tools::tool_sets::WORKSPACE_READONLY_TOOLS
         .iter()

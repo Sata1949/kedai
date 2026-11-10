@@ -240,6 +240,10 @@ pub fn task_idle_floor_secs() -> u32 {
 /// **跑完一次长自测就立刻收尾**——失败之后没有下一轮去修,闭环退化成一轮抽签。
 /// 闸门在**轮末**判定(`agents/engine/executor.rs::step_budget_reached`),所以小于命令上限
 /// 的值不会截断命令本身,只会砍掉后续轮次,这正是当初不易察觉的地方。
+pub(super) fn default_task_context_offload_enabled() -> bool {
+    false
+}
+
 pub(super) fn default_task_step_budget_secs() -> u32 {
     3600
 }
@@ -787,6 +791,7 @@ impl RuntimeSettings {
             loop_guard_semantic_min_calls: default_loop_guard_semantic_min_calls(),
             loop_guard_semantic_max_distinct: default_loop_guard_semantic_max_distinct(),
             task_step_budget_secs: default_task_step_budget_secs(),
+            task_context_offload_enabled: default_task_context_offload_enabled(),
             task_total_budget_secs: default_task_total_budget_secs(),
             task_team_budget_secs: default_task_team_budget_secs(),
             task_idle_timeout_secs: default_task_idle_timeout_secs(),

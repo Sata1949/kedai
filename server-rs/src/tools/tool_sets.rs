@@ -24,6 +24,15 @@ use crate::models::types::ToolDefinition;
 /// 显式选择,元工具随之可见(`messages/steps.rs` 只做工作区剔除;既有口径,非本批引入)。
 pub const META_TOOLS: &[&str] = &["get_state", "apply_patch", "run_flow", "worldbook_update"];
 
+/// 仅任务卸载开关开启时可见，不进入聊天、规划侦察/反思等既有冻结白名单。
+pub const TASK_CONTEXT_TOOLS: &[&str] = &["context_recall"];
+
+pub fn exclude_task_context(defs: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
+    defs.into_iter()
+        .filter(|d| !TASK_CONTEXT_TOOLS.contains(&d.name.as_str()))
+        .collect()
+}
+
 /// 规划器只读侦察白名单:规划阶段允许模型先收集信息再产出计划 JSON;
 /// 严禁写操作(违背 plan/legacy「只规划不执行」零副作用纪律)与编排类(会把规划变成执行)。
 pub const READONLY_SCOUT: &[&str] = &["read", "search", "memory_read", "calculator"];
@@ -152,6 +161,7 @@ pub fn is_workspace_readonly_tool(name: &str) -> bool {
 ///
 /// 刻意不含 `todo`/`sleep`/`calculator` 等中性工具:它们既不算探索,也不清零计数。
 pub const READONLY_PROBE_TOOLS: &[&str] = &[
+    "context_recall",
     "fs_read",
     "fs_glob",
     "fs_grep",
@@ -295,6 +305,21 @@ mod tests {
     }
 
     #[test]
+    fn exclude_task_context_removes_only_task_context_tools() {
+        let out = exclude_task_context(vec![
+            def("context_recall"),
+            def("read"),
+            def("context_recall2"),
+        ]);
+        assert_eq!(
+            out.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            ["read", "context_recall2"]
+        );
+        assert!(is_readonly_probe_tool("context_recall"));
+        assert!(!is_workspace_write_tool("context_recall"));
+    }
+
+    #[test]
     fn filter_by_names_is_intersection_and_keeps_order() {
         let defs = vec![def("write"), def("read"), def("search")];
         let out = filter_by_names(
@@ -322,6 +347,8 @@ mod tests {
     /// 追加 `fs_patch`——两者均属**有意**扩列,理由见常量文档)
     #[test]
     fn constants_match_legacy_literals() {
+        assert_eq!(TASK_CONTEXT_TOOLS, &["context_recall"]);
+        assert!(!WRITE_LIKE_TOOLS.contains(&"context_recall"));
         assert_eq!(
             META_TOOLS,
             &["get_state", "apply_patch", "run_flow", "worldbook_update"]
@@ -366,6 +393,7 @@ mod tests {
         assert_eq!(
             READONLY_PROBE_TOOLS,
             &[
+                "context_recall",
                 "fs_read",
                 "fs_glob",
                 "fs_grep",
