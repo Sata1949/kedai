@@ -446,10 +446,11 @@ defineExpose({ rootEl });
     </div>
     <!-- 展示态 -->
     <template v-else>
+      <div class="sv-msg-name">你</div>
       <!-- UIVIS-2/UI-A3:用户正文改走 markdown(与助手同一排版语言)。
            html:false 保证原始标签转义,故可直接 v-html,不经 sanitizeHtml 白名单。
            图像附件仍留在气泡内、文本之后(不能与 v-html 同元素,故文本单独一层)。 -->
-      <div class="sv-msg-bubble sv-msg-md" :class="{ 'sv-stream-cursor': m.streaming }">
+      <div class="sv-msg-bubble sv-msg-md sv-chat-reply" :class="{ 'sv-stream-cursor': m.streaming }">
         <div v-html="userHtml" />
         <!-- 图像附件(视觉能力包 D2):extra.image_refs 只存引用,渲染走 /api/images(免 Bearer)。
              放在气泡内、文本之后;模板层渲染,不进 v-html 渲染缓存(缓存键不含 extra)。 -->
@@ -500,7 +501,11 @@ defineExpose({ rootEl });
       <template v-else>
         <div
           class="sv-msg-bubble sv-msg-md"
-          :class="{ 'sv-stream-cursor': m.streaming, 'sv-msg-html': renderHtml }"
+          :class="{
+            'sv-stream-cursor': m.streaming,
+            'sv-chat-prose': !renderHtml,
+            'sv-msg-html': renderHtml,
+          }"
           v-html="html"
         ></div>
         <!-- 截断提示(可观测性问题①,2026-09-15):上游 finish_reason=length 表示
@@ -595,43 +600,73 @@ defineExpose({ rootEl });
   background: var(--sv-white);
 }
 
-/* 角色扮演移动端观感复排(2026-11-06):实机反馈「移动模式 UI 太丑」的落点——
-   每屏都压着 2px 黑框消息盒、头像与内边距吃掉正文宽度。这里只改窄屏:
-   ① 消息盒收成 1px 发丝线 + 2px 粉顶线;助手气泡吃满可用宽,用户气泡限 88%;
-   ② 头像缩到 28px,消息间距从 24px 收到 16px;
-   ③ 操作行字号降到 11px(触摸高度仍由 mobile.css 的 44px 规则兜底),
-      并让用户消息的操作行换到气泡下一行——不能与气泡并列,否则触屏常显时
-      四个按钮会把气泡挤到 275px 并竖排(见下方结构注释)。
-   放在组件 scoped 块:消息 DOM 全部由本组件渲染,不占全局域行数。 */
+/* 头像槽位和页眉缩进由 ChatWindow 共用；这里不另设一组手机尺寸。 */
+.sv-msg { margin-bottom: var(--space-5); }
+.sv-msg.assistant { gap: var(--chat-avatar-gap); }
+.sv-msg .sv-avatar.char {
+  width: var(--chat-avatar-size);
+  height: var(--chat-avatar-size);
+  font: 620 var(--text-base)/1 var(--font-reading-title);
+}
+.sv-msg-name {
+  color: var(--sv-ink);
+  font: 600 var(--text-sm)/1.5 var(--font-reading-body);
+  letter-spacing: .02em;
+  margin: 0 0 var(--space-1);
+}
+/* 去框只用于普通 Markdown。HTML 模式的自定义内容仍保留原容器和尺寸规则。 */
+.sv-msg.assistant .sv-chat-prose {
+  max-width: min(100%, 35em);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: 400 var(--text-lg)/var(--lh-prose) var(--font-reading-body);
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.sv-msg.user {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+.sv-msg.user .sv-msg-name { color: var(--sv-ink-faint); }
+.sv-msg.user .sv-chat-reply {
+  max-width: min(84%, 35em);
+  padding: var(--space-2-5) var(--space-4);
+  border-inline-end: 3px solid var(--chat-reply-accent);
+  background: color-mix(in srgb, var(--chat-reply-accent) 6%, var(--sv-surface-elevated));
+  color: var(--sv-ink);
+  font: 400 1rem/var(--lh-body) var(--font-reading-body);
+  line-break: strict;
+}
+.sv-chat-reply { --chat-reply-accent: var(--sv-pink-dark); }
+.sv-chat-prose :deep(> p), .sv-chat-reply :deep(> div > p) { margin: 0; text-wrap: pretty; }
+.sv-chat-prose :deep(> p + p), .sv-chat-reply :deep(> div > p + p) { margin-block-start: .55em; }
+.sv-msg-actions { margin-block-start: var(--space-1); }
+.sv-msg:focus-within .sv-msg-actions { opacity: 1; }
+
 @media (max-width: 767px) {
-  /* 20px 段距、12/14 内边距:消息之间留出呼吸,正文不至于贴住发丝线 */
-  .sv-msg { gap: var(--space-2-5); margin-bottom: var(--space-5); }
-  .sv-msg .sv-avatar.char { width: 28px; height: 28px; font-size: 12px; }
-  .sv-msg-bubble {
+  .sv-msg { margin-bottom: var(--space-3); }
+  .sv-msg.assistant .sv-chat-prose { font-size: 1rem; }
+  .sv-msg.user .sv-chat-reply { max-width: 92%; padding: var(--space-2) var(--space-3); }
+  .sv-msg.assistant .sv-msg-html, .sv-msg.system .sv-msg-bubble {
     max-width: none;
     padding: var(--space-3) var(--space-3-5);
-    font-size: 15px;
-    line-height: 1.75;
+    font-size: var(--text-md);
   }
-  .sv-msg.user .sv-msg-bubble { max-width: 86%; }
-  .sv-msg.assistant .sv-msg-bubble {
+  .sv-msg.assistant .sv-msg-html {
     border-width: var(--bw-thin);
     border-top-width: 2px;
   }
-  .sv-msg-name { margin-bottom: calc(var(--space-1) / 2); }
-  /* 触屏端操作行常显(mobile.css 的 hover:none 规则)暴露的结构缺陷:用户消息的
-     气泡与操作行是 .sv-msg 的并列 flex 子项,操作行一旦常显就与气泡抢同一行宽
-     ——实测 411px 下气泡被压到 275px 且左移,四个 2 字按钮各占 17.6×94px 竖排。
-     窄屏改为允许换行:气泡独占第一行并右对齐,操作行整行落到下一行右对齐;
-     按钮给 44px 最小宽(原只有 min-height,横向命中区仅 17px)。 */
-  .sv-msg.user { flex-wrap: wrap; }
-  .sv-msg-actions { align-items: center; flex-wrap: wrap; gap: var(--space-2-5); margin-top: var(--space-1); }
-  .sv-msg.user .sv-msg-actions { flex: 1 1 100%; justify-content: flex-end; }
+  /* 保留触屏操作：另起一行，长按钮不挤正文列，触达仍为 44px。 */
+  .sv-msg-actions { align-items: center; flex-wrap: wrap; gap: var(--space-2-5); }
+  .sv-msg.user .sv-msg-actions { justify-content: flex-end; }
   .sv-msg .sv-msg-action {
     min-width: 44px;
     padding: 0 var(--space-1);
     white-space: nowrap;
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
   .sv-msg-images img { max-width: 100%; max-height: 260px; }
 }

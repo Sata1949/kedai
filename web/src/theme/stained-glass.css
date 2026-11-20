@@ -453,8 +453,8 @@ html[data-theme='stained-glass'] .sv-topbar :focus-visible,
 html[data-theme='stained-glass'] .sv-side-head :focus-visible { outline-color: var(--kg-gold-lit); }
 
 /* ============ 消息气泡：长读的核心区 ============ */
-/* 助手：贴在玻璃上的一片薄乳白玻璃（不再是笔记本网格纸） */
-html[data-theme='stained-glass'] .sv-msg.assistant .sv-msg-bubble {
+/* 自定义内容和任务记录保留玻璃面；普通角色台词直接排在纸面上。 */
+html[data-theme='stained-glass'] .sv-msg.assistant .sv-msg-bubble:not(.sv-chat-prose) {
   border: 1px solid rgba(120, 100, 72, 0.30);
   border-top-color: rgba(140, 44, 66, 0.55);
   background-color: rgba(252, 248, 238, 0.90);
@@ -469,8 +469,9 @@ html[data-theme='stained-glass'] .sv-msg.assistant .sv-msg-bubble {
     inset 0 1px 0 rgba(255, 255, 252, 0.85);
   color: var(--kg-ink);
 }
-/* 用户：一块钴蓝玻璃 */
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble {
+html[data-theme='stained-glass'] .sv-msg.user .sv-chat-reply { --chat-reply-accent: var(--sv-blue); }
+/* 任务指令：继续使用钴蓝玻璃。 */
+html[data-theme='stained-glass'] .sv-task-msg-row .sv-msg.user .sv-msg-bubble {
   border: 1px solid var(--kg-lead);
   background-color: #17356b;
   background-image:
@@ -484,7 +485,7 @@ html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble {
     inset 0 0 0 1px rgba(200, 162, 100, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble::after { background: var(--kg-gold); }
+
 html[data-theme='stained-glass'] .sv-msg.system .sv-msg-bubble {
   border: 1px solid rgba(120, 100, 72, 0.28);
   border-left: 2px solid var(--kg-gold);
@@ -492,8 +493,8 @@ html[data-theme='stained-glass'] .sv-msg.system .sv-msg-bubble {
   background-image: none;
 }
 
-/* 正文排版：中文长读的舒适区 */
-html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md {
+/* 任务记录与自定义内容沿用彩窗原有字面；两种角色消息的阅读字阶归组件。 */
+html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md:where(:not(.sv-chat-prose, .sv-chat-reply)) {
   font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
   font-size: 14.5px;
   line-height: 1.92;
@@ -506,12 +507,6 @@ html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md strong {
   color: #1a1420;
   font-weight: 700;
 }
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble.sv-msg-md h1,
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble.sv-msg-md h2,
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble.sv-msg-md h3,
-html[data-theme='stained-glass'] .sv-msg.user .sv-msg-bubble.sv-msg-md strong {
-  color: #fdf8ea;
-}
 /* 代码块：嵌在窗上的小暗窗 */
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md pre {
   background-color: #12182c;
@@ -521,25 +516,6 @@ html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md pre {
 }
 
 /* ============ 空态：排版是「惊艳」的真正基础 ============ */
-/* 中文字标不该用 Cinzel（无中文字形，会掉回宋体且字距为负） */
-html[data-theme='stained-glass'] .sv-start-title {
-  font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  font-size: clamp(30px, 3.1vw, 42px);
-  font-weight: 700;
-  line-height: 1.28;
-  letter-spacing: 0.02em;
-  color: #221b27;
-  max-width: 15em;
-}
-html[data-theme='stained-glass'] .sv-start-desc {
-  font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.85;
-  letter-spacing: 0.012em;
-  color: var(--kg-ink-soft);
-  max-width: 30em;
-}
 html[data-theme='stained-glass'] .sv-start-kicker {
   letter-spacing: 0.26em;
   font-size: var(--text-xs);

@@ -48,8 +48,8 @@ describe('UIREFINE 视觉层级与入口', () => {
   it('正文页眉只显示会话，不重复顶栏角色和输入区模型', () => {
     const source = read('./ChatWindow.vue');
     const header = source.slice(source.indexOf('<div v-else class="sv-chat-masthead">'), source.indexOf('<!-- 消息列表'));
-    expect(header).toContain('{{ currentSessionTitle }}');
-    expect(header).toContain('class="sv-chat-masthead-title truncate" :title="currentSessionTitle"');
+    expect(header).toContain('<h2 class="sv-chat-masthead-title"><TitleText :text="currentSessionTitle" /></h2>');
+    expect(header).not.toContain('truncate');
     expect(header).not.toContain('currentCharacterName');
     expect(header).not.toContain('{{ model');
     expect(read('./ChatTopbar.vue')).not.toContain('v-if="model"');

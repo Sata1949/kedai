@@ -41,7 +41,7 @@ describe('UIVIS-2 一致性', () => {
 
     // 模板侧:用户气泡挂 sv-msg-md 且走 v-html
     const item = readText('ChatMessageItem.vue');
-    expect(item).toMatch(/sv-msg-bubble sv-msg-md"[\s\S]*?v-html="userHtml"/);
+    expect(item).toMatch(/sv-msg-bubble sv-msg-md sv-chat-reply"[\s\S]*?v-html="userHtml"/);
     // 缓存键必须与助手路径可分(scriptHash 位放固定标记)
     expect(item).toContain("scriptHash: 'user-md'");
   });

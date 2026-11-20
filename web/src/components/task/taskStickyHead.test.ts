@@ -40,7 +40,8 @@ describe('UIFIX-8 常驻表头契约', () => {
 
   it('表头高度受控：内边距与矩阵行高三处都是紧凑档，防止无声膨胀', () => {
     expect(statusPanel).toMatch(/\.sv-task-sticky \{[^}]*padding: var\(--space-1-5\) 0 var\(--space-2\);/);
-    expect(statusPanel).toMatch(/\.sv-task-status-tag \{[^}]*min-height: 32px;/);
+    expect(statusPanel).toMatch(/\.sv-task-status-line \{[^}]*gap: var\(--space-1\) var\(--space-3\);/);
+    expect(statusPanel).toMatch(/\.sv-task-status-tag \{[^}]*padding: 0;[^}]*var\(--text-sm\)\/var\(--lh-ui\)/);
     expect(statusPanel).toMatch(/\.sv-task-head-actions \.sv-btn \{ min-height: var\(--control-h-sm\);/);
   });
 
