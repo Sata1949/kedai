@@ -11,6 +11,7 @@ import type { ModalFlag } from '../modals';
 import type { SettingsSectionKey } from '../onboarding';
 import SettingsModal from './SettingsModal.vue';
 import { useDialogFocus } from '../composables/useDialogFocus';
+import { askConfirm } from '../composables/useFeedback';
 
 const store = useAppStore();
 
@@ -136,7 +137,23 @@ const domains: Domain[] = [
       { type: 'action', key: 'events', label: '事件监控', run: openPanel('eventsOpen') },
       { type: 'action', key: 'optimize', label: '优化面板', run: openPanel('optimizeOpen') },
       { type: 'action', key: 'repoIndex', label: '仓库索引', run: openPanel('repoIndexOpen') },
-      { type: 'action', key: 'clear', label: '清空会话', run: () => { if (confirm('确定清空当前会话?')) void store.clearCurrentChat(); close(); } },
+      {
+        type: 'action',
+        key: 'clear',
+        label: '清空会话',
+        run: () => {
+          void askConfirm({
+            title: '清空当前会话',
+            message: '确定清空当前会话全部消息？',
+            confirmText: '清空',
+            danger: true,
+          }).then((ok) => {
+            if (!ok) return;
+            void store.clearCurrentChat();
+            close();
+          });
+        },
+      },
     ],
   },
   {

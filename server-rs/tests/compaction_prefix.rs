@@ -254,11 +254,20 @@ async fn auto_compaction_keeps_prefix_and_freezes_prior_summary() {
         "摘要槽内容应等于落库摘要(模型看到的与库里的一致;POV-1 起带人称让位说明)"
     );
 
-    // 轮 4:历史 7 条 → 增量压缩(段 = 长消息 + 首轮回复)
-    let before_tail = messages_digest(&sid);
+    // 轮 4(短消息):轮 3 已把长消息 big(id=2) 压进摘要,投影后上下文远低于阈值,
+    // 绝不可复触压缩(Phase 2 Block 1:按投影后 token 判定,终结每轮反复摘要击穿缓存)。
     let _ = sse_events(app, &sid, &cid, "第四条").await;
+    assert_eq!(
+        compactions(&sid).len(),
+        1,
+        "长消息已折叠进摘要后,短消息轮不得再复触自动压缩"
+    );
+
+    // 轮 5(再入一条大消息使投影 token 再次越线)→ 合法触发第二轮增量压缩
+    let before_tail = messages_digest(&sid);
+    let _ = sse_events(app, &sid, &cid, &big).await;
     let rows2 = compactions(&sid);
-    assert_eq!(rows2.len(), 2, "第二轮应新增一行摘要(不是覆盖旧行)");
+    assert_eq!(rows2.len(), 2, "投影 token 再次越线时应新增一行增量摘要(不是覆盖旧行)");
     assert_eq!(
         rows2[0],
         (upto1, summary1.clone()),

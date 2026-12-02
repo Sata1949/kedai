@@ -44,27 +44,25 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, watch, RwLock};
 
-// executor 提为 pub(crate):任务引擎(services/task_engine)复用
-// execute_generation/run_tool_loop(docs/功能.md 第三节)
+pub(super) mod archive;
 pub(super) mod compaction;
 pub(crate) mod executor;
 pub(super) mod messages;
 pub(super) mod mvu;
 pub(super) mod plan;
 pub(super) mod reflector_integration;
-/// C-2C:工具循环编排 / 单轮执行 / 守卫判定(原 `executor.rs::run_tool_loop` 拆出)
 pub(super) mod tool_loop;
 pub(crate) mod worldbook;
-// 按职责拆分的子模块(纯代码移动):主状态机循环 / 角色脚本执行 / 收尾落库
 pub(super) mod run_finish;
 #[cfg(test)]
 mod run_generation_tests;
 pub(super) mod run_loop;
-/// 步骤级消息视图与 POV 判定基准(POV-1 文件大小治理,自 run_loop 迁入)
 mod run_loop_steps;
 pub(super) mod run_scripts;
 pub(super) mod types;
 pub(super) mod util;
+
+pub use self::archive::DeferredArchive;
 
 use self::executor::{
     budget_reached, execute_generation, maybe_run_tool, run_tool_loop, ToolLoopRequest,
@@ -191,6 +189,10 @@ pub struct AgentEngine {
     /// None = 尚未建立。
     generate_dispatch: Mutex<Option<mpsc::Sender<run_scripts::GenerateRequest>>>,
     runs: Mutex<HashMap<String, RunHandle>>,
+    /// C7:会话级世界书粘性/冷却状态(按 session_id -> entry_id 跟踪回合)
+    world_timing: Mutex<HashMap<String, HashMap<i64, worldbook::WorldTimingState>>>,
+    /// C8:可选全局正则库(供后端 prompt_only 正则管线消费,与角色卡正则合并)
+    regex_service: Option<Arc<Mutex<crate::services::regex_service::RegexScriptService>>>,
 }
 
 impl AgentEngine {
@@ -223,12 +225,23 @@ impl AgentEngine {
             skills: prompt.skills,
             generate_dispatch: Mutex::new(None),
             runs: Mutex::new(HashMap::new()),
+            world_timing: Mutex::new(HashMap::new()),
+            regex_service: None,
             contract_registry: storage.contract_registry,
             kaleido_state: storage.kaleido_state,
             user_scripts: ext.user_scripts,
             script_authorizations: ext.script_authorizations,
             slash: ext.slash,
         }
+    }
+
+    /// 挂接全局正则库(供后端 prompt_only 正则管线消费;未挂接时仍执行角色卡内嵌正则)
+    pub fn with_regex_service(
+        mut self,
+        regex: Arc<Mutex<crate::services::regex_service::RegexScriptService>>,
+    ) -> Self {
+        self.regex_service = Some(regex);
+        self
     }
 
     /// 惰性加载角色卡契约(角色卡 extensions.nlkaleido 优先,世界书条目兜底)。
@@ -417,16 +430,14 @@ impl AgentEngine {
     ///   3. 收尾是**累积状态的线性管道**(①→⑦ 逐步消费前一步产出),
     ///      拆开要么传 6-7 个参数(可读性更差),要么引入 `FinalizeState` 结构体
     ///      (新增一个需与流程保持同步的类型)。
-    ///
-    /// 结论:**收益(导航)已由本结构地图 + 阶段注释提供;真正的行为收益为零,
-    /// 而回归面覆盖核心热路径。** 故知情接受,待该区域出现真实缺陷时再连同测试一并重构。
-    /// 相关:特征化测试见 `tests/engine_characterization.rs`(中断/工具回填/纯文本路径,
-    /// 已经变异测试验证有效性);审计结论见 `docs/功能-变更史.md §6 批次5`。
     pub async fn run(
         &self,
         req: AgentRunRequest,
         tx: mpsc::Sender<SseEvent>,
-    ) -> Option<(String, TokenUsage, Option<Value>, Option<String>)> {
+    ) -> (
+        Option<(String, TokenUsage, Option<Value>, Option<String>)>,
+        Option<DeferredArchive>,
+    ) {
         let session_id = req.session_id.clone();
         let user_input = req.user_input.clone();
 
@@ -454,20 +465,20 @@ impl AgentEngine {
             );
         }
 
-        // 初始化 Agent 会话:清理旧残留再创建
         self.agent_sessions.delete_by_session(&session_id);
         let agent_session = match self.agent_sessions.create(&session_id, &req.mode) {
             Ok(a) => a,
             Err(e) => {
                 tracing::error!(error = e, "Agent 会话初始化失败");
                 self.finish_run(&session_id, run_id);
-                return None;
+                return (None, None);
             }
         };
 
         let mut state_machine = StateMachine::new(&session_id);
         let mut total_usage = TokenUsage::default();
         let mut final_out: Option<(String, TokenUsage, Option<Value>, Option<String>)> = None;
+        let mut deferred_archive: Option<DeferredArchive> = None;
 
         let run_body = async {
             // ===== 1. 规划阶段 =====
@@ -485,10 +496,22 @@ impl AgentEngine {
                 .await?;
 
             // ===== 2. 上下文收集与消息构建 =====
-            // 压缩决策先于上下文收集:摘要一旦生成即落库,collect_context 读取时会投影生效。
-            self.maybe_compact(&session_id, &tx, &abort_rx).await;
-            // 共享可变状态聚合进 RunContext,供收集/构建/步骤循环/收尾按字段借用
-            let mut assistant_vars = self.sessions.load_assistant_vars(&session_id);
+            // 压缩决策先于上下文收集:摘要一旦生成即落库,collect_context 读取时会投影生效;
+            // 续写模式下跳过自动压缩,避免正在续写的末条 assistant 被压入摘要。
+            if req.continue_assistant_id.is_none() {
+                self.maybe_compact(
+                    &session_id,
+                    &tx,
+                    &abort_rx,
+                    req.regenerate_assistant_id,
+                    &mut total_usage,
+                )
+                .await;
+            }
+            // 共享可变状态聚合进 RunContext,供收集/构建/步骤循环/收尾按字段借用;
+            // 重生成时回滚至锚点前最近消息的 extra.mvu(无则空树触发 [InitVar]),避免重复累加。
+            let mut assistant_vars =
+                self.load_assistant_vars_for_run(&session_id, req.regenerate_assistant_id);
             let mut session_vars = self.sessions.load_session_vars(&session_id);
             // 7 作用域变量(计划二):character/preset/message 作用域数据按需懒加载,
             // 渲染/宏展开的作用域读写目标;收尾统一落库(见 collect_context 与下方收尾)。
@@ -532,10 +555,10 @@ impl AgentEngine {
                 scopes: scopes.clone(),
                 llm_messages: &mut llm_messages,
                 total_usage: &mut total_usage,
-                // 步骤循环逐轮覆盖;收尾透出 truncation 标记(可观测性问题①)
                 last_finish_reason: None,
-                // 步骤循环逐轮覆盖;收尾落 extra.budget_exceeded(HB-1)
                 budget_stopped: false,
+                last_thinking: String::new(),
+                deferred_archive: None,
             };
             let ctx_data = self.collect_context(&req, &session_id, &mut rctx).await;
             // 记忆召回查询向量(Phase 3):在 async 上下文算好,传入同步的 finalize_messages。
@@ -596,42 +619,22 @@ impl AgentEngine {
                     None,
                     None,
                 );
-                // 中断语义统一(HB-3,2026-09-18):已生成的部分正文落库并打标记。
-                // 此前聊天侧「中断即丢弃」与任务侧「保留已落库内容」两套口径并存,
-                // 用户按停止等于白等一轮。extra.interrupted 与 extra.truncated 同构:
-                // 事件是暂态的,不落库则刷新后看不出这条是中断的。
-                let partial = content.trim();
-                if !partial.is_empty() {
-                    let ts = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    let mut extra = json!({
-                        "ts": ts,
-                        "completion_tokens": rctx.total_usage.completion_tokens,
-                        "total_tokens": rctx.total_usage.total_tokens,
-                        "interrupted": true,
-                    });
-                    if let Some(tree) = custom_vars_snapshot.clone() {
-                        extra["mvu"] = json!({ "stat_data": tree });
-                    }
-                    if let Err(e) =
-                        self.sessions
-                            .add_message(&session_id, "assistant", partial, extra)
-                    {
-                        tracing::warn!(error = e, "中断部分产出落库失败");
-                    }
-                }
+                let saved_partial = self.save_interrupted_partial(
+                    &session_id,
+                    req.regenerate_assistant_id,
+                    req.continue_assistant_id,
+                    &content,
+                    &rctx.last_thinking,
+                    custom_vars_snapshot.as_ref(),
+                    &rctx.total_usage,
+                );
                 // 中断轮已消耗的 token 必须记账(HB-3):此前整轮白烧不计账
                 self.record_usage(&session_id, &total_usage).await;
-                // 直发而非 send_event:后者在 abort 置位时必然短路返回 Err(既有实现里
-                // 这一行是死代码,中断事件实际由外层 Err 分支补发)。此处发完即正常返回,
-                // 语义与「外层补发」等价且不再依赖错误路径。
                 let _ = tx.send(SseEvent::Interrupted).await;
                 logging::agent_step(
                     &session_id,
                     "interrupted",
-                    Some(if partial.is_empty() {
+                    Some(if !saved_partial {
                         "生成被中止"
                     } else {
                         "生成被中止(已保留部分产出)"
@@ -722,16 +725,22 @@ impl AgentEngine {
                         .await;
                     }
                 }
-                // 两步生成:角色卡有变量树时,正文之外总是追加一次「变量更新 + 状态栏」专用调用
-                // (用户方案:正文一次、变量+状态栏一次)。输入仅含精简状态、输出协议与正文,
-                // 输出 <UpdateVariable> 补丁块(增量,基于已含部分更新的当前状态)与
-                // <StatusBar> 状态栏文本(前端插入对话气泡);失败则降级为仅正文。
+                let mvu_target_text = if let Some(cid) = req.continue_assistant_id {
+                    let orig = self
+                        .sessions
+                        .get_message(&session_id, cid)
+                        .map(|m| m.content)
+                        .unwrap_or_default();
+                    format!("{orig}{clean_content}")
+                } else {
+                    clean_content.clone()
+                };
                 if !rctx.assistant_vars.is_empty() {
                     match generate_mvu_status(
                         self,
                         &session_id,
                         &ctx_data.history,
-                        &clean_content,
+                        &mvu_target_text,
                         &ctx_data.initial_vars_tree,
                         &mut *rctx.assistant_vars,
                         &req.params,
@@ -740,6 +749,7 @@ impl AgentEngine {
                         &flag,
                         contract.as_ref(),
                         ctx_data.history.len() as u64,
+                        rctx.total_usage,
                     )
                     .await
                     {
@@ -756,80 +766,32 @@ impl AgentEngine {
                         }
                     }
                 }
-                // 落库 assistant 消息必须在 Finish 事件发出之前完成:前端收到 finish 后立即
-                // loadHistory 刷新,若消息尚未落库会出现最后一条消息消失、变量树被旧历史回滚。
-                // (落库责任原在 chat.rs 的 spawn 后台任务,存在竞态;移到引擎收尾保证顺序)
-                if !clean_content.is_empty() || vars_snapshot.is_some() || status_bar.is_some() {
-                    let ts = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    let mut extra = json!({
-                        "ts": ts,
-                        "completion_tokens": rctx.total_usage.completion_tokens,
-                        "total_tokens": rctx.total_usage.total_tokens,
-                    });
-                    if let Some(tree) = vars_snapshot.clone() {
-                        extra["mvu"] = json!({ "stat_data": tree });
+                if req.regenerate_assistant_id.is_some() && vars_snapshot.is_none() {
+                    let _ = self
+                        .sessions
+                        .save_assistant_vars(&session_id, rctx.assistant_vars);
+                    if !rctx.assistant_vars.is_empty() {
+                        vars_snapshot = Some(rctx.assistant_vars.tree().clone());
                     }
-                    if let Some(bar) = status_bar.clone() {
-                        extra["status_bar"] = json!(bar);
-                    }
-                    // 截断标记落库(可观测性问题①,2026-09-15):聊天回复被 max_tokens
-                    // 截断时写入 extra.truncated,前端刷新后仍能展示截断提示——
-                    // 事件是暂态的,不落库则重载历史后提示消失。
-                    if truncated {
-                        extra["truncated"] = json!(true);
-                    }
-                    // 预算停止留痕(HB-1):token 预算 stop 档提前收掉工具循环时写入,
-                    // 与 truncated 同理由——事件是暂态的,不落库则重载历史后原因消失。
-                    if rctx.budget_stopped {
-                        extra["budget_exceeded"] = json!(true);
-                    }
-                    // 阶段六 6f:重生成锚点 → 原地更新原 assistant 消息行(swipes 追加,
-                    // id 稳定);首次生成(无锚点)走既有 add_message 新增一行。
-                    let stored = if let Some(regenerate_id) = req.regenerate_assistant_id {
-                        self.upsert_regenerated_message(
-                            &session_id,
-                            regenerate_id,
-                            &clean_content,
-                            &mut extra,
-                            ts,
-                        )
-                    } else {
-                        self.sessions.add_message(
-                            &session_id,
-                            "assistant",
-                            &clean_content,
-                            extra.clone(),
-                        )
-                    };
-                    match stored {
-                        Ok(rec) => {
-                            // 7 作用域(计划二):message 作用域镜像(与 extra.mvu 双写,
-                            // 读时 scope_variables 优先、extra.mvu 兜底;会话级串行,引擎为唯一写者)
-                            if let Some(tsv) = vars_snapshot.clone() {
-                                rctx.scopes
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .with_scope(
-                                        crate::parsing::scopes::Scope::Message,
-                                        &rec.id.to_string(),
-                                        tsv,
-                                    );
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!(error = e, "assistant 消息落库失败");
-                        }
-                    }
-                    // 阶段三 3b-3:角色卡后端脚本执行(消息生成完成后)。
-                    // 读取角色卡 extensions.tavern_helper 脚本树,串行执行启用脚本;
-                    // 脚本经 TavernHelper 兼容桥对 global/character/script 等作用域的
-                    // 写回进入 rctx.scopes,由下方 take_others 一并落库。失败仅记日志。
+                }
+                let mut finish_content = mvu_target_text;
+                if !clean_content.is_empty()
+                    || vars_snapshot.is_some()
+                    || status_bar.is_some()
+                    || !rctx.last_thinking.is_empty()
+                {
+                    finish_content = self.persist_assistant_output(
+                        &req,
+                        &session_id,
+                        &clean_content,
+                        finish_content,
+                        &vars_snapshot,
+                        &status_bar,
+                        truncated,
+                        &mut rctx,
+                    );
                     self.run_character_scripts(&character_id, &rctx.scopes)
                         .await;
-                    // 其余作用域(global/character/preset/script/extension)整树落库
                     let others = rctx
                         .scopes
                         .lock()
@@ -889,12 +851,11 @@ impl AgentEngine {
                         );
                     }
                 }
+                deferred_archive = rctx.deferred_archive.take();
                 send_event(
                     SseEvent::Finish {
                         usage: total_usage.clone(),
-                        content: clean_content.clone(),
-                        // 透出上游结束原因(可观测性问题①):前端据此在聊天里提示截断,
-                        // 与任务模式的「截断」徽标口径一致。
+                        content: finish_content.clone(),
                         finish_reason: finish_reason.clone(),
                     },
                     &tx,
@@ -902,23 +863,19 @@ impl AgentEngine {
                     &flag,
                 )
                 .await?;
-                // 接收统计(ST-Prompt-Template 兼容):LAST_RECEIVE_TOKENS / LAST_RECEIVE_CHARS。
-                // 记入会话宏变量,下一轮模板可用 {{getvar::LAST_RECEIVE_TOKENS}} 读取。
                 self.record_receive_stats(
                     &session_id,
                     total_usage.completion_tokens,
-                    &clean_content,
+                    &finish_content,
                 );
-                // Token 累计统计:会话 + 全局
                 self.record_usage(&session_id, &total_usage).await;
                 logging::agent_step(
                     &session_id,
                     "finish",
                     Some(&format!("total_tokens={}", total_usage.total_tokens)),
                 );
-                // 正常完成:返回内容、usage 与状态栏,供路由层落库 assistant 消息
                 final_out = Some((
-                    clean_content,
+                    finish_content,
                     total_usage.clone(),
                     vars_snapshot,
                     status_bar,
@@ -974,10 +931,9 @@ impl AgentEngine {
             }
         }
         self.finish_run(&session_id, run_id);
-        // LLM 请求快照保留策略(第四点·主题 A):每次 run 结束裁剪,仅保留最近 50 条。
         if let Err(e) = self.sessions.prune_llm_requests(&session_id, 50) {
             tracing::warn!(error = e, "LLM 请求快照裁剪失败");
         }
-        final_out
+        (final_out, deferred_archive)
     }
 }

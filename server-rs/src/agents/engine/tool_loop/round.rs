@@ -443,11 +443,13 @@ async fn execute_serial_tool(
             Ok(crate::tools::permissions::PendingAuthorizationDecision::AllowSession) => {
                 // 授权落盘失败(如匿名会话/磁盘异常)不应中断整轮生成:降级为「仅本次允许」
                 // 并留痕,否则用户看到的是生成失败而非授权失败。
-                match engine.tool_registry.permissions().authorize(
-                    &e.call.name,
-                    "session",
-                    &tool_ctx.session_id,
-                ) {
+                let grant_target =
+                    crate::tools::task_authorization::task_grant_key(&tool_ctx.session_id);
+                match engine
+                    .tool_registry
+                    .permissions()
+                    .authorize(&e.call.name, "session", grant_target)
+                {
                     Ok(()) => {
                         e.permission = crate::tools::permissions::PermissionDecision::allowed(
                             e.permission.risk,

@@ -60,7 +60,7 @@ describe('推荐设置合并(6d)', () => {
     ];
     const patch = buildRecommendedPatch(selected);
     expect(patch).toEqual({
-      mvu_vars_position: 'system',
+      mvu_vars_position: 'user_tail',
       authorization_mode: 'loose',
     });
     expect('render_html' in patch).toBe(false);
@@ -75,7 +75,7 @@ describe('推荐设置合并(6d)', () => {
     const patch = buildRecommendedPatch(RECOMMENDED_SETTINGS);
     expect(Object.keys(patch)).toHaveLength(5);
     expect(patch).toMatchObject<RuntimeSettingsPatch>({
-      mvu_vars_position: 'system',
+      mvu_vars_position: 'user_tail',
       render_html: true,
       authorization_mode: 'loose',
       max_tool_rounds: 32,

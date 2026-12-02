@@ -42,7 +42,8 @@ pub(in crate::agents::engine) fn draft_heal_budget(
     )
 }
 
-/// 自定义流程步骤消息视图:步骤级系统提示词(宏展开)追加到 system 末尾;
+/// 自定义流程步骤消息视图:步骤级系统提示词(宏展开)作为尾部独立 system 消息追加,
+/// 保持 `msgs[0]`(顶层 system)及整段早期历史前缀跨步骤逐字节不变(Prompt Cache 命中前提);
 /// 无提示词时返回共享消息的克隆(不修改原数组,保证反思回退后视图可重建)。
 ///
 /// POV-1:生成型 direct 步在 `[本步指令]` 之后再追加一次本轮人称锚定——存量
@@ -63,14 +64,13 @@ pub(in crate::agents::engine) fn with_step_prompt(
     }
     let mut msgs = base.to_vec();
     let expanded = expand_macros(tpl, mctx);
-    if let Some(s) = msgs.first_mut() {
-        s.content.push_str(&format!("\n\n[本步指令]\n{expanded}"));
-        if step.action == "direct" && step.generates != Some(false) {
-            if let Some(anchor) = pov_anchor.filter(|a| !a.trim().is_empty()) {
-                s.content.push_str(&format!("\n\n{anchor}"));
-            }
+    let mut step_body = format!("[本步指令]\n{expanded}");
+    if step.action == "direct" && step.generates != Some(false) {
+        if let Some(anchor) = pov_anchor.filter(|a| !a.trim().is_empty()) {
+            step_body.push_str(&format!("\n\n{anchor}"));
         }
     }
+    msgs.push(LlmMessage::plain("system", &step_body));
     msgs
 }
 
@@ -381,15 +381,18 @@ mod tests {
 
         for (action, generates) in [("direct", Some(true)), ("direct", None)] {
             let msgs = run(action, generates);
+            assert_eq!(msgs[0].content, "BASE", "顶层 system 前缀不得被步骤指令改写");
+            let tail = msgs.last().expect("应尾部追加步骤消息");
+            assert_eq!(tail.role, "system");
             assert!(
-                msgs[0].content.contains("[本步指令]\n正文指令"),
+                tail.content.contains("[本步指令]\n正文指令"),
                 "步骤指令应在锚定之前: {}",
-                msgs[0].content
+                tail.content
             );
             assert!(
-                msgs[0].content.ends_with("ANCHOR"),
+                tail.content.ends_with("ANCHOR"),
                 "生成型 direct 步应以锚定收尾: {}",
-                msgs[0].content
+                tail.content
             );
         }
         for (action, generates) in [
@@ -399,10 +402,12 @@ mod tests {
             ("archive", None),
         ] {
             let msgs = run(action, generates);
+            assert_eq!(msgs[0].content, "BASE", "顶层 system 前缀不得被改写");
+            let tail = msgs.last().expect("应尾部追加步骤消息");
             assert!(
-                !msgs[0].content.contains("ANCHOR"),
+                !tail.content.contains("ANCHOR"),
                 "action={action}, generates={generates:?} 不得追加锚定: {}",
-                msgs[0].content
+                tail.content
             );
         }
 
@@ -414,6 +419,7 @@ mod tests {
             ..Default::default()
         };
         let msgs = with_step_prompt(&base, &step, &mut mctx, Some("   "));
-        assert_eq!(msgs[0].content, "BASE\n\n[本步指令]\n正文指令");
+        assert_eq!(msgs[0].content, "BASE");
+        assert_eq!(msgs.last().unwrap().content, "[本步指令]\n正文指令");
     }
 }

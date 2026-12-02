@@ -209,7 +209,7 @@ onMounted(async () => {
         <button class="sv-btn primary sv-btn-fill" :disabled="injectSaving || !injectDraft" @click="saveInjectNow">
           {{ injectSaving ? '保存中...' : '保存注入设置' }}
         </button>
-        <div v-if="injectMsg" class="sv-feedback ok sv-feedback-flex">{{ injectMsg }}</div>
+        <div v-if="injectMsg" class="sv-feedback sv-feedback-flex" :class="injectMsg.includes('失败') ? 'err' : 'ok'">{{ injectMsg }}</div>
       </div>
     </div>
   </div>

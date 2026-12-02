@@ -165,15 +165,12 @@ impl ToolPermissionManager {
         always_required: bool,
     ) -> PermissionDecision {
         let risk = self.risk_for(tool);
-        // 任务三档授权（2026-11-06）：Step/Workspace/Auto 的判定集中在
-        // `tools/task_authorization.rs`；`None` = 旧任务/聊天，继续走下面的既有矩阵。
-        // 必须在命令高危硬门**之前**——否则 Step 档的 bash 会先被「任务模式不支持
-        // 高危命令」直接拒掉，用户根本没有确认机会；Workspace 档区内的 rm 也会被误杀。
+        // 任务三档授权（2026-11-06）：在命令高危硬门之前判定，并尊重本任务已授的 session_grants。
         if registered {
-            if let Some(decision) =
-                crate::tools::task_authorization::decide_task_mode(tool, ctx, action, risk)
-            {
-                return decision;
+            let key = crate::tools::task_authorization::task_grant_key(&ctx.session_id);
+            let granted = self.config.lock().unwrap_or_else(|e| e.into_inner()).session_grants.get(key).is_some_and(|s| s.contains(tool));
+            if let Some(d) = crate::tools::task_authorization::decide_task_mode_with_grant(tool, ctx, action, risk, granted) {
+                return d;
             }
         }
         // ★★ 命令执行高危硬门(必须在任何自动放行之前判定)★★

@@ -62,7 +62,7 @@ pub fn safe_workspace_path(
     } else {
         root.join(raw)
     };
-    let resolved = resolve_no_symlink(&candidate)?;
+    let resolved = resolve_no_symlink(&candidate, &root)?;
     if resolved.strip_prefix(&root).is_err() {
         return Err(format!(
             "路径越界:{raw} 不在本任务的工作区内;请改用工作区内的相对路径(工作区:{})",
@@ -140,20 +140,26 @@ pub fn scope_for_task_with_authorization(
     )))
 }
 
-/// 逐段解析:先词法归一,再从盘根起逐段 stat 拒链接。
+/// 逐段解析:先词法归一,再逐段 stat 拒链接。
 ///
-/// 词法归一与内核语义的差异只出现在符号链接/`..` 组合上,而符号链接在本函数里一律被拒,
-/// 故「词法」与「实时解析」在本闸门下等价;`..` 弹到盘根之外时保留字面 `..`,
-/// 让随后必然失败的 `strip_prefix` 去拒绝(而不是在这里 panic 或猜一个路径)。
-fn resolve_no_symlink(candidate: &Path) -> Result<PathBuf, String> {
+/// 安全与兼容性兼顾:
+/// - **工作区根之上**(尚未进入 `root`):允许 OneDrive / Dev Drive / 目录联接等祖先重解析点,
+///   前提是其 canonical 目标仍是 `root` 的前缀(即走向用户绑定的工作区根本身);
+/// - **进入工作区根之后**(`entered_root == true`):严格逐段拒绝任何符号链接与 Windows Junction,
+///   防止工作区内链接逃逸到工作区外(包括指向父目录的回跳链接)。
+fn resolve_no_symlink(candidate: &Path, root: &Path) -> Result<PathBuf, String> {
     let normalized = lexically_normalize(candidate);
     let mut resolved = PathBuf::new();
+    let mut entered_root = false;
     // 首个不存在的段之后的部分:父目录已确认存在且非链接,只需按名拼回
     let mut missing: Vec<OsString> = Vec::new();
     for comp in normalized.components() {
         match comp {
             Component::Prefix(_) | Component::RootDir => {
                 resolved.push(comp.as_os_str());
+                if !entered_root && resolved == root {
+                    entered_root = true;
+                }
             }
             Component::Normal(name) => {
                 if !missing.is_empty() {
@@ -164,14 +170,24 @@ fn resolve_no_symlink(candidate: &Path) -> Result<PathBuf, String> {
                 match std::fs::symlink_metadata(&next) {
                     Ok(meta) => {
                         if is_link_like(&meta) {
-                            return Err(format!(
-                                "路径含符号链接或重解析点,已拒绝(防止写穿到工作区外):{}",
-                                next.display()
-                            ));
+                            // 仅在尚未进入工作区根且解析后仍通向工作区根前缀时放行祖先重解析点
+                            let allowed_ancestor_reparse = !entered_root
+                                && std::fs::canonicalize(&next)
+                                    .ok()
+                                    .is_some_and(|canon| root.starts_with(&canon));
+                            if !allowed_ancestor_reparse {
+                                return Err(format!(
+                                    "路径含符号链接或重解析点,已拒绝(防止写穿到工作区外):{}",
+                                    next.display()
+                                ));
+                            }
                         }
-                        // 已存在段取真实值:符号链接已被拒,canonicalize 在此只起
-                        // 「统一大小写与分隔符」的作用(Windows 大小写由此化解)
+                        // 已存在段取真实值:工作区内符号链接已被拒,canonicalize 在此起
+                        // 「统一大小写与分隔符」及消解合法祖先重解析点的作用
                         resolved = std::fs::canonicalize(&next).unwrap_or(next);
+                        if !entered_root && resolved == root {
+                            entered_root = true;
+                        }
                     }
                     // 不存在(或不可读):尾段按词法拼回,后续由调用方的前缀比对判定
                     Err(_) => missing.push(name.to_os_string()),
@@ -391,6 +407,37 @@ mod tests {
             guard(&f, "jlink/secret.txt").is_err(),
             "junction 必须被拒(is_symlink() 为 false 的经典盲区)"
         );
+    }
+
+    /// 工作区位于祖先目录联接(如 OneDrive / Dev Drive / Junction)之下时应正常可用,
+    /// 同时工作区内部指向父目录的回跳 junction 仍必须拒绝。
+    #[cfg(windows)]
+    #[test]
+    fn allows_ancestor_junction_but_rejects_escape_to_parent() {
+        let f = fixture("ancestor-junction");
+        let alias = f.ws.parent().unwrap().join("ws-alias");
+        if !try_junction(&alias, &f.ws) {
+            eprintln!("跳过:当前环境不允许创建 junction");
+            return;
+        }
+        // 通过祖先 junction 路径访问工作区内文件应通过
+        let via_alias = alias.join("a.txt").to_string_lossy().into_owned();
+        assert!(
+            safe_workspace_path(&alias, "a.txt", Some(&f.data)).is_ok(),
+            "工作区自身经由 junction 挂载时相对路径应可用"
+        );
+        assert!(
+            safe_workspace_path(&alias, &via_alias, Some(&f.data)).is_ok(),
+            "经由祖先 junction 的绝对路径应解析到工作区内并通过"
+        );
+        // 工作区内部指向父目录的回跳 junction 必须拒绝(entered_root 守卫)
+        let back_link = f.ws.join("up-link");
+        if try_junction(&back_link, f.ws.parent().unwrap()) {
+            assert!(
+                safe_workspace_path(&f.ws, "up-link/out/secret.txt", Some(&f.data)).is_err(),
+                "工作区内指向父目录的回跳 junction 必须被拒"
+            );
+        }
     }
 
     /// 数据目录二次防线:结果落在 DATA_DIR 内、或工作区包含 DATA_DIR,都拒绝

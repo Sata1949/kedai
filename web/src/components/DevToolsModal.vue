@@ -6,6 +6,7 @@
 import { ref, computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import {
   EVENT_TYPES,
   eventTypeLabel,
@@ -79,13 +80,15 @@ function timeText(ts: number): string {
   return `${hh}:${mm}:${ss}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 }
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.eventsOpen = false;
 };
+useDialogFocus(modalMask, close);
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal wb-modal">
       <!-- 头部 -->
       <div class="sv-modal-head">

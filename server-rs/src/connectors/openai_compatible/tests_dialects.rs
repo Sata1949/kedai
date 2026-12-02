@@ -399,7 +399,8 @@ async fn anthropic_body_maps_system_tool_blocks_and_clamps() {
         .clone()
         .unwrap_or_default();
     let v: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(v["system"], "sys");
+    assert_eq!(v["system"][0]["text"], "sys");
+    assert_eq!(v["system"][0]["cache_control"], json!({ "type": "ephemeral" }));
     assert_eq!(v["temperature"], 1.0, "temperature 应钳制到 0..=1");
     assert_eq!(v["max_tokens"], 128);
     assert_eq!(v["stop_sequences"], json!(["END"]));
@@ -887,8 +888,8 @@ fn responses_tool_images_land_in_trailing_user_item() {
     );
 }
 
-/// anthropic:图像内嵌 tool_result 的 content 块数组(官方支持),不新增 user 消息;
-/// 能力位关闭时 content 回退纯字符串(与改造前一致)
+/// anthropic:图像内嵌 tool_result 的 content 块数组(官方支持),不新增多余 user 消息;
+/// 能力位关闭时 content 回退纯字符串;首条为 assistant 时前置最小 user 引导消息防 400
 #[test]
 fn anthropic_tool_images_embed_in_tool_result() {
     let msgs = vec![
@@ -897,9 +898,11 @@ fn anthropic_tool_images_embed_in_tool_result() {
     ];
     let body = build_anthropic_body("m", &msgs, &test_params(), vision_caps());
     let arr = body["messages"].as_array().unwrap();
-    assert_eq!(arr.len(), 2);
-    assert_eq!(arr[1]["role"], "user");
-    let tr = &arr[1]["content"][0];
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["role"], "user", "首条 assistant 应自动前置 user 引导");
+    assert_eq!(arr[1]["role"], "assistant");
+    assert_eq!(arr[2]["role"], "user");
+    let tr = &arr[2]["content"][0];
     assert_eq!(tr["type"], "tool_result");
     assert_eq!(tr["tool_use_id"], "c1");
     assert_eq!(
@@ -914,7 +917,7 @@ fn anthropic_tool_images_embed_in_tool_result() {
     assert_eq!(tr["content"][2]["source"]["data"], "AAAA");
     let body = build_anthropic_body("m", &msgs, &test_params(), Default::default());
     assert_eq!(
-        body["messages"][1]["content"][0]["content"],
+        body["messages"][2]["content"][0]["content"],
         "已截图:输出 100×100"
     );
 }
@@ -999,25 +1002,38 @@ fn anthropic_mid_conversation_system_converts_to_user_when_enabled() {
         ..Default::default()
     };
 
-    // 位开:头部上提;中途注入出现在 a1 与 a2 之间、角色为 user
+    // 位开:头部上提为带 ephemeral 缓存断点的块数组;中途注入出现在 a1 与 a2 之间、角色为 user
     let body = build_anthropic_body("m", &msgs, &test_params(), caps);
-    assert_eq!(body["system"], "头部系统", "头部 system 仍应上提");
+    assert_eq!(body["system"][0]["text"], "头部系统", "头部 system 仍应上提");
+    assert_eq!(
+        body["system"][0]["cache_control"],
+        json!({ "type": "ephemeral" }),
+        "静态 system 应打 ephemeral 缓存断点"
+    );
     let arr = body["messages"].as_array().unwrap();
     assert_eq!(arr.len(), 4);
     assert_eq!(arr[0]["role"], "user");
     assert_eq!(arr[1]["role"], "assistant");
     assert_eq!(arr[2]["role"], "user", "中途 system 应转 user 保序");
-    assert_eq!(arr[2]["content"], "中途注入");
+    // arr[2] 是倒数第 2 条消息,自动升级为带 cache_control 的块数组
+    assert_eq!(arr[2]["content"][0]["text"], "中途注入");
+    assert_eq!(
+        arr[2]["content"][0]["cache_control"],
+        json!({ "type": "ephemeral" }),
+        "历史倒数第 2 条应打 ephemeral 缓存断点"
+    );
     assert_eq!(arr[3]["role"], "assistant");
 
-    // 位关:既有行为——全部上提拼顶,中途注入不得残留消息数组
+    // 位关:非动态尾部的中途注入维持上提拼顶;相邻的 a1/a2 合并为同一 assistant 消息保交替
     let body = build_anthropic_body("m", &msgs, &test_params(), Default::default());
-    assert_eq!(body["system"], "头部系统\n\n中途注入");
+    assert_eq!(body["system"][0]["text"], "头部系统\n\n中途注入");
     let arr = body["messages"].as_array().unwrap();
-    assert_eq!(arr.len(), 3);
+    assert_eq!(arr.len(), 2, "连续 assistant 必须合并: {arr:?}");
+    assert_eq!(arr[1]["role"], "assistant");
+    assert_eq!(arr[1]["content"][0]["text"], "a1\n\na2");
     assert!(
         !serde_json::to_string(&arr).unwrap().contains("中途注入"),
-        "位关时中途注入只进顶部 system"
+        "位关时静态中途注入只进顶部 system"
     );
 
     // 头部连续多条 system 恒属头部:即便位开也不转 user
@@ -1027,7 +1043,7 @@ fn anthropic_mid_conversation_system_converts_to_user_when_enabled() {
         LlmMessage::plain("user", "u1"),
     ];
     let body = build_anthropic_body("m", &head_only, &test_params(), caps);
-    assert_eq!(body["system"], "首条\n\n次条");
+    assert_eq!(body["system"][0]["text"], "首条\n\n次条");
     assert_eq!(body["messages"].as_array().unwrap().len(), 1);
 }
 
@@ -1079,4 +1095,88 @@ fn chat_dialect_passes_mid_system_through_regardless_of_flag() {
         assert_eq!(arr[2]["role"], "system", "{label}:中途 system 角色不变");
         assert_eq!(arr[2]["content"], "中途注入");
     }
+}
+
+/// P0-2:Anthropic 方言——合并连续 assistant、开场白前置 user 引导、temperature/top_p 互斥
+#[test]
+fn anthropic_merges_assistants_prepends_starter_and_excludes_both_temp_and_top_p() {
+    let msgs = vec![
+        LlmMessage::plain("system", "sys"),
+        LlmMessage::plain("assistant", "开场白一"),
+        LlmMessage::plain("assistant", "开场白二"),
+        LlmMessage::plain("user", "你好"),
+        LlmMessage::plain("user", "补充一句"),
+    ];
+    let params = test_params(); // temperature=0.8, top_p=0.9
+    let body = build_anthropic_body("claude", &msgs, &params, Default::default());
+    let arr = body["messages"].as_array().unwrap();
+    assert_eq!(arr.len(), 3, "应为 [user引导, assistant合并, user合并]: {arr:?}");
+    assert_eq!(arr[0]["role"], "user");
+    assert!(!arr[0]["content"].as_str().unwrap_or("").is_empty());
+    assert_eq!(arr[1]["role"], "assistant");
+    assert_eq!(arr[1]["content"][0]["text"], "开场白一\n\n开场白二");
+    assert_eq!(arr[2]["role"], "user");
+    assert_eq!(arr[2]["content"], "你好\n\n补充一句");
+    // temperature 存在时不得同时发送 top_p
+    assert_eq!(body["temperature"], 0.8);
+    assert!(body.get("top_p").is_none(), "不得同时下发 temperature 与 top_p: {body}");
+
+    // temperature 缺省(NaN)时才下发 top_p
+    let mut no_temp = test_params();
+    no_temp.temperature = f64::NAN;
+    no_temp.top_p = 0.85;
+    let body2 = build_anthropic_body("claude", &msgs, &no_temp, Default::default());
+    assert!(body2.get("temperature").is_none());
+    assert_eq!(body2["top_p"], 0.85);
+}
+
+/// Phase 2 Block 1:Anthropic cache_control 断点 + 动态尾部 system 并入 user 不污染顶层 system +
+/// tools 活跃时不下发 response_format/text.format。
+#[test]
+fn prompt_cache_breakpoints_dynamic_tail_merge_and_tools_json_exclusion() {
+    let msgs = vec![
+        LlmMessage::plain("system", "静态人设"),
+        LlmMessage::plain("user", "上一轮"),
+        LlmMessage::plain("assistant", "上一轮回复"),
+        LlmMessage::plain("user", "本轮输入"),
+        LlmMessage::plain("system", "【相关记忆召回】\n- 喜欢薄荷茶"),
+        LlmMessage::plain("system", "【内部草稿·仅你可见,请勿在正文中复述】\n推进剧情"),
+        LlmMessage::plain("system", "[本步指令]\n写正文"),
+    ];
+    // Anthropic(默认 supports_mid_conversation_system=false):顶层 system 纯净 + 历史倒数第 2 条断点
+    let body = build_anthropic_body("claude", &msgs, &test_params(), Default::default());
+    assert_eq!(body["system"][0]["text"], "静态人设");
+    assert_eq!(body["system"][0]["cache_control"], json!({ "type": "ephemeral" }));
+    let arr = body["messages"].as_array().unwrap();
+    assert_eq!(arr.len(), 3, "动态尾部 system 应合并进末条 user: {arr:?}");
+    assert_eq!(
+        arr[1]["content"][0]["cache_control"],
+        json!({ "type": "ephemeral" }),
+        "倒数第 2 条历史消息应打 ephemeral 断点"
+    );
+    let tail_user = arr[2]["content"].as_str().unwrap();
+    assert!(tail_user.contains("本轮输入"));
+    assert!(tail_user.contains("【相关记忆召回】"));
+    assert!(tail_user.contains("【内部草稿"));
+    assert!(tail_user.contains("[本步指令]"));
+
+    // Responses(默认 supports_mid_conversation_system=false):动态尾部同样并入末条 user 不污染 instructions
+    let rbody = build_responses_body("gpt-5", &msgs, &test_params(), Default::default());
+    assert_eq!(rbody["instructions"], "静态人设");
+    let input = rbody["input"].as_array().unwrap();
+    assert_eq!(input.len(), 3);
+    let rtail = input[2]["content"].as_str().unwrap();
+    assert!(rtail.contains("【相关记忆召回】") && rtail.contains("[本步指令]"));
+
+    // Block 3:有活跃 tools 时不同时下发 response_format / text.format
+    let mut p = json_intent_params();
+    p.tools = vec![crate::models::types::ToolDefinition {
+        name: "update_variables".into(),
+        description: "更新变量".into(),
+        parameters: json!({"type": "object"}),
+    }];
+    let chat = build_chat_body("m", &msgs, &p, structured_caps());
+    assert!(chat.get("response_format").is_none(), "有 tools 时不得下发 response_format");
+    let resp = build_responses_body("m", &msgs, &p, structured_caps());
+    assert!(resp.get("text").is_none(), "有 tools 时不得下发 text.format");
 }

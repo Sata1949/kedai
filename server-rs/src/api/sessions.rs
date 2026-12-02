@@ -74,6 +74,21 @@ pub struct SwipeBody {
     pub swipe_id: usize,
 }
 
+/// 重命名会话体:{ title }
+#[derive(Deserialize)]
+pub struct RenameSessionBody {
+    pub title: String,
+}
+
+/// 分支会话体:{ upto_message_id?, title? }
+#[derive(Deserialize, Default)]
+pub struct ForkSessionBody {
+    #[serde(default)]
+    pub upto_message_id: Option<i64>,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
 /// 会话列表:
 ///   - 带 character_id → 仅该角色的会话
 ///   - 不带 → 全部会话(联表角色名 + 消息数),供聊天记录面板
@@ -189,6 +204,17 @@ pub(crate) fn seed_first_message(
     );
 }
 
+/// 并发守卫(P0-3):检查会话是否有活跃或排队中的生成任务,用于写操作返回 409 Conflict。
+fn is_session_generating(state: &AppState, session_id: &str) -> bool {
+    let pending = state
+        .guards
+        .pending_runs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(session_id);
+    pending || state.engine.is_active(session_id)
+}
+
 /// POST /api/chat/sessions/{id}/regreet:会话内切换开场 —— 清空会话全部消息后,
 /// 按 greeting_index 重新播种开场(越界回退 0)。
 pub async fn regreet(
@@ -196,6 +222,9 @@ pub async fn regreet(
     Path(session_id): Path<String>,
     JsonBody(body): JsonBody<RegreetBody>,
 ) -> Response {
+    if is_session_generating(&state, &session_id) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
+    }
     let svc = state.sessions.clone();
     let characters = state.characters.clone();
     let sid = session_id.clone();
@@ -222,10 +251,83 @@ pub async fn regreet(
     Json(json!({ "ok": true, "greeting_index": body.greeting_index })).into_response()
 }
 
+/// PATCH /api/chat/sessions/{id}:重命名会话标题
+pub async fn rename_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<RenameSessionBody>,
+) -> Response {
+    let db = state.sessions.db().clone();
+    let title = body.title;
+    let res = state
+        .db_call(move || crate::services::session_fork::rename_session(&db, &id, &title))
+        .await;
+    match res {
+        Err(e) => db_err(&e),
+        Ok(Ok(session)) => Json(json!({ "ok": true, "session": session })).into_response(),
+        Ok(Err(crate::services::session_fork::SessionOpError::NotFound(m))) => {
+            err_status(&m, StatusCode::NOT_FOUND)
+        }
+        Ok(Err(crate::services::session_fork::SessionOpError::BadRequest(m))) => {
+            err_status(&m, StatusCode::BAD_REQUEST)
+        }
+        Ok(Err(crate::services::session_fork::SessionOpError::Internal(m))) => {
+            err_status(&m, StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
+/// POST /api/chat/sessions/{id}/fork:从指定楼层(或会话末尾)创建分支会话
+pub async fn fork_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<ForkSessionBody>,
+) -> Response {
+    if is_session_generating(&state, &id) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
+    }
+    let db = state.sessions.db().clone();
+    let data_dir = state.config.data_dir.clone();
+    let upto = body.upto_message_id;
+    let title = body.title;
+    let res = state
+        .db_call(move || {
+            crate::services::session_fork::fork_session(
+                &db,
+                &data_dir,
+                &id,
+                upto,
+                title.as_deref(),
+            )
+        })
+        .await;
+    match res {
+        Err(e) => db_err(&e),
+        Ok(Ok(outcome)) => Json(json!({
+            "ok": true,
+            "session": outcome.session,
+            "message_count": outcome.message_count,
+        }))
+        .into_response(),
+        Ok(Err(crate::services::session_fork::SessionOpError::NotFound(m))) => {
+            err_status(&m, StatusCode::NOT_FOUND)
+        }
+        Ok(Err(crate::services::session_fork::SessionOpError::BadRequest(m))) => {
+            err_status(&m, StatusCode::BAD_REQUEST)
+        }
+        Ok(Err(crate::services::session_fork::SessionOpError::Internal(m))) => {
+            err_status(&m, StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
 pub async fn delete_session(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Response {
+    if is_session_generating(&state, &id) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
+    }
     let svc = state.sessions.clone();
     let kaleido = state.kaleido_state.clone();
     let id_c = id.clone();
@@ -401,6 +503,9 @@ pub async fn update_message(
     if sid.trim().is_empty() {
         return err_status("缺少 session_id 或 id", StatusCode::BAD_REQUEST);
     }
+    if is_session_generating(&state, &sid) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
+    }
     let svc = state.sessions.clone();
     match state
         .db_call(move || svc.update_message(&sid, id, &content))
@@ -413,8 +518,8 @@ pub async fn update_message(
 }
 
 /// POST /api/chat/messages/{id}/swipe — 切换消息的 swipe 版本。
-/// 从 extra.swipes 取目标版本,更新 content 列(激活版本冗余存储,GET /history
-/// 零改动)并写入 extra.swipe_id;旧消息无 swipes(单版本)或索引越界返回 400。
+/// 从 extra.swipes 取目标版本,更新 content 与 extra.swipe_id,并还原 mvu / status_bar / truncated,
+/// 当目标版本含 mvu 快照时同步 session_assistant_vars;单版本或索引越界返回 400。
 pub async fn swipe_message(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
@@ -426,6 +531,9 @@ pub async fn swipe_message(
     };
     if sid.trim().is_empty() {
         return err_status("缺少 session_id 或 id", StatusCode::BAD_REQUEST);
+    }
+    if is_session_generating(&state, &sid) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
     }
     let svc = state.sessions.clone();
     let sid_c = sid.clone();
@@ -447,14 +555,56 @@ pub async fn swipe_message(
         .and_then(|c| c.as_str())
         .unwrap_or_default()
         .to_string();
-    let svc = state.sessions.clone();
-    let swipe_id = body.swipe_id;
     let swipes_count = swipes.len();
+    let has_any_mvu = swipes.iter().any(|s| s.get("mvu").is_some());
+    let mut next_extra = msg.extra.as_object().cloned().unwrap_or_default();
+    next_extra.insert("swipe_id".into(), json!(body.swipe_id));
+    match swipe.get("mvu").filter(|v| !v.is_null()) {
+        Some(mvu) => {
+            next_extra.insert("mvu".into(), mvu.clone());
+        }
+        None if has_any_mvu => {
+            next_extra.remove("mvu");
+        }
+        None => {}
+    }
+    match swipe.get("status_bar").filter(|v| !v.is_null()) {
+        Some(bar) => {
+            next_extra.insert("status_bar".into(), bar.clone());
+        }
+        None => {
+            next_extra.remove("status_bar");
+        }
+    }
+    if swipe.get("truncated").and_then(|v| v.as_bool()) == Some(true) {
+        next_extra.insert("truncated".into(), json!(true));
+    } else {
+        next_extra.remove("truncated");
+    }
+    match swipe.get("thinking").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        Some(t) => {
+            next_extra.insert("thinking".into(), json!(t));
+        }
+        None => {
+            next_extra.remove("thinking");
+        }
+    }
+    let target_stat_data = swipe
+        .get("mvu")
+        .and_then(|m| m.get("stat_data"))
+        .filter(|v| !v.is_null())
+        .cloned();
+    let svc = state.sessions.clone();
     let content_write = content.clone();
+    let extra_write = serde_json::Value::Object(next_extra);
+    let extra_resp = extra_write.clone();
     let written = state
         .db_call(move || {
-            svc.update_message_content(&sid, id, &content_write)?;
-            svc.merge_message_extra(&sid, id, json!({ "swipe_id": swipe_id }));
+            svc.update_message_full(&sid, id, &content_write, extra_write)?;
+            if let Some(sd) = target_stat_data {
+                let vars = crate::parsing::assistant::AssistantVars::from_value(sd);
+                let _ = svc.save_assistant_vars(&sid, &vars);
+            }
             Some(())
         })
         .await;
@@ -463,8 +613,13 @@ pub async fn swipe_message(
         Ok(None) => return err_status("消息不存在", StatusCode::NOT_FOUND),
         Ok(Some(())) => {}
     }
-    Json(json!({ "content": content, "swipe_id": body.swipe_id, "swipes_count": swipes_count }))
-        .into_response()
+    Json(json!({
+        "content": content,
+        "swipe_id": body.swipe_id,
+        "swipes_count": swipes_count,
+        "extra": extra_resp,
+    }))
+    .into_response()
 }
 
 pub async fn delete_message(
@@ -477,6 +632,9 @@ pub async fn delete_message(
     };
     if sid.trim().is_empty() {
         return err_status("缺少 session_id 或 id", StatusCode::BAD_REQUEST);
+    }
+    if is_session_generating(&state, &sid) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
     }
     let svc = state.sessions.clone();
     match state.db_call(move || svc.delete_message(&sid, id)).await {
@@ -495,6 +653,9 @@ pub async fn clear(
     };
     if sid.trim().is_empty() {
         return err_status("缺少 session_id", StatusCode::BAD_REQUEST);
+    }
+    if is_session_generating(&state, &sid) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
     }
     let svc = state.sessions.clone();
     if let Err(e) = state.db_call(move || svc.clear_messages(&sid)).await {
@@ -517,6 +678,9 @@ pub async fn truncate_messages(
             "截断锚点无效:必须是落库消息的正 id",
             StatusCode::BAD_REQUEST,
         );
+    }
+    if is_session_generating(&state, &session_id) {
+        return err_status("该会话正在生成中", StatusCode::CONFLICT);
     }
     let svc = state.sessions.clone();
     let anchor_id = body.anchor_id;

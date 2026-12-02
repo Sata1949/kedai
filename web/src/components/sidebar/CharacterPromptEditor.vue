@@ -3,12 +3,16 @@
 // 草稿在组件内独立维护；保存仍走 store.updateCharacterPrompt（状态变更单一入口）。
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useAppStore } from '../../store';
+import { useDialogFocus } from '../../composables/useDialogFocus';
 import type { CharacterRecord } from '../../api';
 
 const props = defineProps<{
   character: CharacterRecord;
 }>();
 const emit = defineEmits<{ close: [] }>();
+
+const modalMask = ref<HTMLElement | null>(null);
+useDialogFocus(modalMask, () => emit('close'));
 
 const store = useAppStore();
 
@@ -79,7 +83,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="draft" class="sv-modal-mask" @click.self="emit('close')">
+    <div v-if="draft" ref="modalMask" class="sv-modal-mask" @click.self="emit('close')">
       <div class="sv-modal pm-edit">
         <div class="sv-modal-head">
           <h2 class="flex items-center gap-2">

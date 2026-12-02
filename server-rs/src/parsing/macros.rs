@@ -5,9 +5,13 @@
 // {{setvar::key::value}} {{addvar::key::value}} {{getvar::key}}。
 // 未知宏保留原样(不报错,便于用户从 ST 预设直接搬运)。
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::parsing::scopes::Scope;
+
+/// 伪随机递增序号:避免同一纳秒内连续调用 {{random}}/{{roll}} 返回完全相同的值
+static RNG_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 宏展开上下文(一次请求构建消息时组装;变量 map 可写,展开后由引擎持久化)
 pub struct MacroCtx<'a> {
@@ -36,6 +40,18 @@ pub struct MacroCtx<'a> {
 
 /// 展开文本中的全部宏(从左到右单遍扫描;trim 修饰紧随其后的宏输出)
 pub fn expand_macros(text: &str, ctx: &mut MacroCtx<'_>) -> String {
+    expand_macros_inner(text, ctx, false)
+}
+
+/// 安全只读宏展开(历史消息/开场白发送给 LLM 前使用):
+/// 展开 {{char}}/{{user}}/{{user_description}}/{{personality}}/{{scenario}}/{{newline}}/
+/// {{trim}}/{{//注释}}/只读变量读取等,绝不执行 {{setvar}}/{{addvar}} 变更副作用,
+/// 也不重算 {{time}}/{{datetime}}/{{random}}/{{roll}}(保持历史稳定与前缀缓存命中)。
+pub fn expand_macros_readonly(text: &str, ctx: &mut MacroCtx<'_>) -> String {
+    expand_macros_inner(text, ctx, true)
+}
+
+fn expand_macros_inner(text: &str, ctx: &mut MacroCtx<'_>, readonly: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0usize;
@@ -51,21 +67,34 @@ pub fn expand_macros(text: &str, ctx: &mut MacroCtx<'_>) -> String {
                     i = end + 2;
                     continue;
                 }
-                let expanded = expand_one(inner, ctx);
-                // {{//...}} 注释宏:输出空并吸收到行尾(删除整行残留)
+                // {{//...}} 注释宏:仅剥离注释宏本身,不误吞同行其它内容;
+                // 若整行只有空白与该注释宏,则连同本行换行一并剥离(不留空行)。
                 if inner.trim_start().starts_with("//") {
-                    // 吸收到行尾(含换行),避免注释留下空行
+                    let line_prefix_blank = out
+                        .rsplit_once('\n')
+                        .map(|(_, tail)| tail)
+                        .unwrap_or(&out)
+                        .chars()
+                        .all(|c| c == ' ' || c == '\t');
                     let mut j = end + 2;
-                    while j < bytes.len() && bytes[j] != b'\n' {
+                    while j < bytes.len() && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\r') {
                         j += 1;
                     }
-                    if j < bytes.len() {
-                        j += 1; // 吃掉换行
+                    if line_prefix_blank && j < bytes.len() && bytes[j] == b'\n' {
+                        let keep_len = out.rfind('\n').map(|p| p + 1).unwrap_or(0);
+                        out.truncate(keep_len);
+                        i = j + 1;
+                    } else {
+                        i = end + 2;
                     }
-                    i = j;
                     trim_next = false;
                     continue;
                 }
+                let expanded = if readonly {
+                    expand_one_readonly(inner, ctx)
+                } else {
+                    expand_one(inner, ctx)
+                };
                 if trim_next {
                     out.push_str(expanded.trim());
                     trim_next = false;
@@ -83,6 +112,79 @@ pub fn expand_macros(text: &str, ctx: &mut MacroCtx<'_>) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+/// 只读宏展开内核:不执行 setvar/addvar,不重算 time/datetime/random/roll。
+fn expand_one_readonly(inner: &str, ctx: &MacroCtx<'_>) -> String {
+    let name = inner.trim();
+    let lower = name.to_lowercase();
+    match lower.as_str() {
+        "char" | "character_name" => ctx.character_name.to_string(),
+        "user" | "user_name" => ctx.user_name.to_string(),
+        "user_description" => ctx.user_description.to_string(),
+        "newline" | "lf" => "\n".to_string(),
+        "personality" => ctx.personality.to_string(),
+        "scenario" => ctx.scenario.to_string(),
+        "character_description" => ctx.character_description.to_string(),
+        "mes_example" => ctx.mes_example.to_string(),
+        "mes_example_block" => {
+            if ctx.mes_example.trim().is_empty() {
+                String::new()
+            } else {
+                format!("【对话示例】\n{}", ctx.mes_example)
+            }
+        }
+        "idle" | "pipe" | "trim" => String::new(),
+        _ => {
+            if let Some(rest) = name.strip_prefix("getvar::") {
+                let key = rest.trim();
+                if let Some(sv) = ctx.scopes.as_deref() {
+                    if let Some(v) = sv.getvar_display(key) {
+                        return v;
+                    }
+                }
+                return ctx.vars.get(key).cloned().unwrap_or_default();
+            }
+            if let Some((scope, rest, is_format)) = scope_macro_match(name) {
+                if let Some(sv) = ctx.scopes.as_deref() {
+                    let p = rest.trim();
+                    return if is_format {
+                        sv.format_scope(scope, if p.is_empty() { None } else { Some(p) })
+                    } else {
+                        sv.read_scope(scope, p)
+                            .map(|v| crate::parsing::assistant::value_to_display(&v))
+                            .unwrap_or_default()
+                    };
+                }
+                return String::new();
+            }
+            if let Some(rest) = name
+                .strip_prefix("format_message_variable::")
+                .or_else(|| name.strip_prefix("get_message_variable::"))
+            {
+                if let Some(sv) = ctx.scopes.as_deref() {
+                    let is_format = name.starts_with("format_");
+                    let p = rest.trim();
+                    return if is_format {
+                        sv.format_scope(Scope::Message, if p.is_empty() { None } else { Some(p) })
+                    } else {
+                        sv.read_scope(Scope::Message, p)
+                            .map(|v| crate::parsing::assistant::value_to_display(&v))
+                            .unwrap_or_default()
+                    };
+                }
+                if let Some(av) = ctx.assistant_vars.as_deref() {
+                    let p = rest.trim();
+                    return av.format(if p.is_empty() { None } else { Some(p) });
+                }
+            }
+            if let Some(rest) = name.strip_prefix("var::") {
+                return ctx.vars.get(rest.trim()).cloned().unwrap_or_default();
+            }
+            // 变更宏(setvar/addvar)、非确定性宏(time/random/roll)与未知宏保留原样
+            format!("{{{{{}}}}}", name)
+        }
+    }
 }
 
 /// 查找宏结束位置(遇到 }} 为止;支持嵌套大括号内的内容)
@@ -145,10 +247,13 @@ fn expand_one(inner: &str, ctx: &mut MacroCtx<'_>) -> String {
         "trim" => String::new(), // 修饰宏:由外层处理(输出空,后续宏 trim)
         _ => {
             // 带参形式
-            if let Some(rest) = name.strip_prefix("random:") {
+            if let Some(rest) = strip_prefix_ci(name, "random::") {
+                return pick_random_choice(rest);
+            }
+            if let Some(rest) = strip_prefix_ci(name, "random:") {
                 return parse_range(rest).to_string();
             }
-            if let Some(rest) = name.strip_prefix("roll:") {
+            if let Some(rest) = strip_prefix_ci(name, "roll:") {
                 return roll(rest).to_string();
             }
             if let Some(rest) = name.strip_prefix("getvar::") {
@@ -164,7 +269,7 @@ fn expand_one(inner: &str, ctx: &mut MacroCtx<'_>) -> String {
                 return ctx.vars.get(key).cloned().unwrap_or_default();
             }
             if let Some(rest) = name.strip_prefix("setvar::") {
-                // setvar::key::value — 值部分不再递归展开(避免循环),原样存入
+                // setvar::key::value — 值部分不再递归展开(避免循环),原样存入并同步 scopes
                 let (k, v) = split_key_value(rest);
                 if !k.is_empty() {
                     if let Some(av) = ctx.assistant_vars.as_deref_mut() {
@@ -173,10 +278,16 @@ fn expand_one(inner: &str, ctx: &mut MacroCtx<'_>) -> String {
                             || av.get_value(k).is_some();
                         if in_tree {
                             av.set(k, crate::parsing::assistant::infer_value(v));
+                            if let Some(sv) = ctx.scopes.as_deref_mut() {
+                                sv.sync_chat_tree(av);
+                            }
                             return String::new();
                         }
                     }
                     ctx.vars.insert(k.to_string(), v.to_string());
+                    if let Some(sv) = ctx.scopes.as_deref_mut() {
+                        sv.chat_flat.insert(k.to_string(), v.to_string());
+                    }
                 }
                 return String::new();
             }
@@ -189,23 +300,31 @@ fn expand_one(inner: &str, ctx: &mut MacroCtx<'_>) -> String {
                             || av.get_value(k).is_some();
                         if in_tree {
                             // 数值加;失败(非数字)回退字符串追加
-                            if let Ok(d) = v.trim().parse::<f64>() {
-                                if av.add(k, d).is_ok() {
-                                    return String::new();
-                                }
-                            }
-                            if let Some(cur) = av.get_value(k) {
-                                if let Some(s) = cur.as_str() {
+                            let applied = if let Ok(d) = v.trim().parse::<f64>() {
+                                av.add(k, d).is_ok()
+                            } else {
+                                false
+                            };
+                            if !applied {
+                                if let Some(s) =
+                                    av.get_value(k).and_then(|cur| cur.as_str()).map(str::to_string)
+                                {
                                     av.set(k, serde_json::json!(format!("{s}{v}")));
-                                    return String::new();
+                                } else {
+                                    av.set(k, crate::parsing::assistant::infer_value(v));
                                 }
                             }
-                            av.set(k, crate::parsing::assistant::infer_value(v));
+                            if let Some(sv) = ctx.scopes.as_deref_mut() {
+                                sv.sync_chat_tree(av);
+                            }
                             return String::new();
                         }
                     }
                     let entry = ctx.vars.entry(k.to_string()).or_default();
                     entry.push_str(v);
+                    if let Some(sv) = ctx.scopes.as_deref_mut() {
+                        sv.chat_flat.insert(k.to_string(), entry.clone());
+                    }
                 }
                 return String::new();
             }
@@ -297,6 +416,36 @@ fn split_key_value(rest: &str) -> (&str, &str) {
     }
 }
 
+/// ASCII 大小写不敏感的前缀剥离(保留后缀原样,避免选项/骰子参数丢失大小写)
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = s.get(..prefix.len())?;
+    if head.eq_ignore_ascii_case(prefix) {
+        Some(&s[prefix.len()..])
+    } else {
+        None
+    }
+}
+
+/// {{random::a,b,c}} 或 {{random::a::b::c}}:从候选项中等概率随机选一项
+fn pick_random_choice(rest: &str) -> String {
+    let choices: Vec<&str> = if rest.contains("::") {
+        rest.split("::")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else {
+        rest.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+    if choices.is_empty() {
+        return String::new();
+    }
+    let idx = rand_range(0, choices.len() as i64) as usize;
+    choices[idx].to_string()
+}
+
 fn parse_range(rest: &str) -> i64 {
     let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
     let min: i64 = parts.first().and_then(|p| p.parse().ok()).unwrap_or(0);
@@ -311,9 +460,9 @@ fn parse_range(rest: &str) -> i64 {
 fn roll(spec: &str) -> i64 {
     let s = spec.trim().to_lowercase();
     let (dice_part, mod_part) = match s.find('+') {
-        Some(i) => (&s[..i], s[i..].parse::<i64>().unwrap_or(0)),
+        Some(i) => (&s[..i], s[i + 1..].trim().parse::<i64>().unwrap_or(0)),
         None => match s.find('-') {
-            Some(i) => (&s[..i], -s[i..].parse::<i64>().unwrap_or(0)),
+            Some(i) => (&s[..i], -s[i + 1..].trim().parse::<i64>().unwrap_or(0)),
             None => (s.as_str(), 0),
         },
     };
@@ -338,8 +487,9 @@ fn rand_range(min: i64, max: i64) -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    // 简单伪随机:纳秒时间 + 混合
-    let mut seed = (now as u64) ^ 0x9E3779B97F4A7C15;
+    let seq = RNG_SEQ.fetch_add(1, Ordering::Relaxed);
+    // 简单伪随机:纳秒时间 + 原子序号 + 混合
+    let mut seed = (now as u64) ^ seq.wrapping_mul(0x9E3779B97F4A7C15) ^ 0x9E3779B97F4A7C15;
     seed = seed
         .wrapping_mul(0x2545F4914F6CDD1D)
         .wrapping_add(0x9E3779B9);
@@ -491,9 +641,58 @@ mod tests {
         let mut c = ctx(&history, &mut vars);
         let out = expand_macros("第一行\n{{//这是一条注释}}\n第三行", &mut c);
         assert_eq!(out, "第一行\n第三行");
-        // 注释不在行首:仍吸收到行尾(删掉注释及其后同行的残留)
+        // 带前导/尾随空白的整行注释也不留空行
+        let out = expand_macros("第一行\n  {{// 注释 }}  \n第三行", &mut c);
+        assert_eq!(out, "第一行\n第三行");
+        // 行内注释仅剥离自身,不得误吞同行其它内容
         let out = expand_macros("前{{//注释}}后", &mut c);
-        assert_eq!(out, "前");
+        assert_eq!(out, "前后");
+        let out = expand_macros("前{{//注释}}\n下", &mut c);
+        assert_eq!(out, "前\n下");
+        let out = expand_macros("{{//注释}}后", &mut c);
+        assert_eq!(out, "后");
+    }
+
+    /// P0-5:roll 负修正不得双重取反;{{random::a,b,c}} 候选项选择;setvar/addvar 同步 scopes;只读模式不变更状态
+    #[test]
+    fn roll_negative_random_choices_scopes_sync_and_readonly() {
+        use crate::parsing::assistant::AssistantVars;
+        use crate::parsing::scopes::ScopeVars;
+        use serde_json::json;
+
+        let history: Vec<(String, String)> = Vec::new();
+        let mut vars = HashMap::new();
+        let mut c = ctx(&history, &mut vars);
+        for _ in 0..30 {
+            let out = expand_macros("{{roll:1d20-10}}", &mut c);
+            let v: i64 = out.parse().unwrap();
+            assert!((-9..=10).contains(&v), "1d20-10 应在 -9..=10, 实际: {v}");
+        }
+        for _ in 0..20 {
+            let out = expand_macros("{{random::红,蓝,绿}}", &mut c);
+            assert!(["红", "蓝", "绿"].contains(&out.as_str()), "unexpected: {out}");
+        }
+        // setvar / addvar 同步 scopes
+        let mut av = AssistantVars::from_value(json!({ "hp": 10 }));
+        let mut sv = ScopeVars::new();
+        sv.sync_chat_tree(&av);
+        let mut c2 = ctx(&history, &mut vars);
+        c2.assistant_vars = Some(&mut av);
+        c2.scopes = Some(&mut sv);
+        let out = expand_macros(
+            "{{setvar::hp::25}}a={{getvar::hp}}|{{addvar::hp::5}}b={{getvar::hp}}|{{setvar::tag::hi}}c={{get_chat_variable::tag}}|{{addvar::tag::!}}d={{get_chat_variable::tag}}",
+            &mut c2,
+        );
+        assert_eq!(out, "a=25|b=30|c=\"hi\"|d=\"hi!\"");
+
+        // readonly 展开 {{char}}/{{user}} 但绝不执行 setvar/addvar
+        let ro = expand_macros_readonly(
+            "你好{{user}},我是{{char}}{{setvar::hp::999}}{{addvar::tag::X}}{{//note}}!",
+            &mut c2,
+        );
+        assert_eq!(ro, "你好旅人,我是林晚{{setvar::hp::999}}{{addvar::tag::X}}!");
+        assert_eq!(av.get_value("hp"), Some(&json!(30.0)));
+        assert_eq!(vars.get("tag").map(String::as_str), Some("hi!"));
     }
 
     #[test]

@@ -36,6 +36,13 @@ pub(super) enum Stmt {
     Return(Option<Expr>),
     Break,
     Continue,
+    Try {
+        body: Vec<Stmt>,
+        catch_param: Option<String>,
+        catch_body: Option<Vec<Stmt>>,
+        finally_body: Option<Vec<Stmt>>,
+    },
+    Throw(Expr),
     Empty,
 }
 
@@ -100,6 +107,7 @@ pub(super) enum UnOp {
     Not,
     Neg,
     Pos,
+    Typeof,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

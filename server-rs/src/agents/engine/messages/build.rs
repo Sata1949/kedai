@@ -7,7 +7,7 @@
 use crate::agents::engine::worldbook::WorldInjection;
 use crate::models::types::{ImageRef, LlmMessage};
 use crate::parsing::assistant::AssistantVars;
-use crate::parsing::macros::{expand_macros, MacroCtx};
+use crate::parsing::macros::{expand_macros, expand_macros_readonly, MacroCtx};
 use crate::services::prompt_inject_service::{FloorRole, InjectMode, PromptInjectConfig};
 // 防注入包裹原语已下沉 services::prompt_kit(WP7),与任务模式共用同一实现
 use crate::services::prompt_kit::untrusted_boundary;
@@ -140,6 +140,7 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
     character_name: &str,
     card: CardTexts<'_>,
     persona: PersonaTexts<'_>,
+    user_input: &str,
     world_constant: &[WorldInjection],
     world_triggered: &[WorldInjection],
     history: &[(String, String)],
@@ -168,6 +169,17 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
     let bounded_mes_example = untrusted_boundary("character_card.mes_example", card.mes_example);
     // USERPERSONA-1:用户角色设定属不可信素材,只包裹替换值,不改写原始文本。
     let bounded_user_description = untrusted_boundary("user_persona", persona.user_description);
+    // 真实用户输入(P0-5):显式入参优先,空时兜底取历史中最新一条 user 消息
+    let effective_user_input = if !user_input.is_empty() {
+        user_input
+    } else {
+        history
+            .iter()
+            .rev()
+            .find(|(r, _)| r == "user")
+            .map(|(_, c)| c.as_str())
+            .unwrap_or("")
+    };
     // 宏上下文:自定义系统提示词 / 简单合成 / 楼层 / 世界书共享同一 vars,按序展开,
     // 保证 {{setvar}} 在前面的文本写入、{{getvar}} 在后面的文本能读到(时序与 ST prompt_order 一致)。
     let mut mctx = MacroCtx {
@@ -175,7 +187,7 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
         character_description: &bounded_description,
         user_name: persona.user_name,
         user_description: &bounded_user_description,
-        user_input: "",
+        user_input: effective_user_input,
         personality: &bounded_personality,
         scenario: &bounded_scenario,
         mes_example: &bounded_mes_example,
@@ -331,7 +343,7 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
                     s.push_str(&format!("\n\n{extra}"));
                 }
             }
-            s
+            expand_macros(&s, &mut mctx)
         }
     };
     // USERPERSONA-1:用户显式启用的全局层——与「Custom Prompt 完整替换」并列,
@@ -543,12 +555,28 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
                 }
             }
         }
+        // 历史消息只读宏展开上下文(P0-5):展开开场白/历史中的 {{user}}/{{char}} 等宏,
+        // 使用原始字段避免把 untrusted 边界标签渗入正文,且 expand_macros_readonly 绝不改写变量。
+        let mut history_mctx = MacroCtx {
+            character_name,
+            character_description: card.description,
+            user_name: persona.user_name,
+            user_description: persona.user_description,
+            user_input: effective_user_input,
+            personality: card.personality,
+            scenario: card.scenario,
+            mes_example: card.mes_example,
+            history,
+            vars: mctx.vars,
+            assistant_vars: mctx.assistant_vars,
+            scopes: mctx.scopes,
+        };
         for (i, (role, content)) in history.iter().enumerate() {
             // history 中的 system 消息与既有行为一致跳过
             if role == "system" {
                 continue;
             }
-            let mut final_content = content.clone();
+            let mut final_content = expand_macros_readonly(content, &mut history_mctx);
             if i == idx {
                 if let Some(t) = &user_tail_text {
                     final_content.push_str(&format!("\n\n{t}"));
@@ -568,12 +596,27 @@ pub(in crate::agents::engine) fn build_llm_messages_with_card(
             }
         }
     } else {
-        // 无 user 消息:激发与预设尾部已并入 system,历史原样输出
+        // 无 user 消息:激发与预设尾部已并入 system,历史(含开场白)同样做安全只读宏展开
+        let mut history_mctx = MacroCtx {
+            character_name,
+            character_description: card.description,
+            user_name: persona.user_name,
+            user_description: persona.user_description,
+            user_input: effective_user_input,
+            personality: card.personality,
+            scenario: card.scenario,
+            mes_example: card.mes_example,
+            history,
+            vars: mctx.vars,
+            assistant_vars: mctx.assistant_vars,
+            scopes: mctx.scopes,
+        };
         for (i, (role, content)) in history.iter().enumerate() {
             if role == "system" {
                 continue;
             }
-            let mut msg = LlmMessage::plain(role, content);
+            let expanded = expand_macros_readonly(content, &mut history_mctx);
+            let mut msg = LlmMessage::plain(role, &expanded);
             if let Some(imgs) = history_images.get(i) {
                 msg.images = imgs.clone();
             }
@@ -620,6 +663,7 @@ pub(in crate::agents::engine) fn build_llm_messages_with_position(
             user_description: "",
             block: None,
         },
+        "",
         world_constant,
         world_triggered,
         history,

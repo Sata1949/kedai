@@ -9,11 +9,73 @@
 // 面板 DOM 由 ChatMessageItem 以 v-html 字符串注入,无法逐按钮模板绑定,故点击处理
 // 以 @click 绑定在本组件根元素上(closest 委托):随组件卸载自动移除,重渲染不丢。
 // (自 ChatWindow 拆出:原为 scrollArea 上手动 addEventListener 的全局委托,语义不变。)
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { buildRenderDocument, RENDER_PANEL_CHANNEL } from '../renderPanel';
 
 /** 消息画布根元素(ChatWindow 经 expose 取用:滚动容器、脚本容器与资源卡片扫描的根) */
 const el = ref<HTMLElement | null>(null);
+
+interface ActivePanel {
+  frame: HTMLIFrameElement;
+  nonce: string;
+  html: string;
+  ready: boolean;
+  injected: boolean;
+  fallbackTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** 单例消息分发表(按 nonce 索引):避免每个渲染面板各挂一份永不卸载的 window message 监听,
+ *  同时兼容 WebView2 opaque sandbox iframe 上 ev.source 与 frame.contentWindow 不全等的场景。 */
+const activePanels = new Map<string, ActivePanel>();
+const retryTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function injectPanel(rec: ActivePanel): void {
+  if (rec.injected || !rec.frame.isConnected) return;
+  const win = rec.frame.contentWindow;
+  if (!win) return;
+  rec.injected = true;
+  if (rec.fallbackTimer !== null) {
+    clearTimeout(rec.fallbackTimer);
+    rec.fallbackTimer = null;
+  }
+  win.postMessage({ channel: RENDER_PANEL_CHANNEL, nonce: rec.nonce, type: 'boot', html: rec.html }, '*');
+}
+
+function handlePanelMessage(ev: MessageEvent): void {
+  const m = ev.data as Record<string, unknown> | null;
+  if (!m || m.channel !== RENDER_PANEL_CHANNEL || typeof m.nonce !== 'string') return;
+  const rec = activePanels.get(m.nonce);
+  if (!rec) return;
+  if (!rec.frame.isConnected) {
+    if (rec.fallbackTimer !== null) clearTimeout(rec.fallbackTimer);
+    activePanels.delete(m.nonce);
+    return;
+  }
+  if (ev.source && rec.frame.contentWindow && ev.source !== rec.frame.contentWindow) return;
+  if (m.type === 'ready' && !rec.ready) {
+    rec.ready = true;
+    injectPanel(rec);
+  } else if (m.type === 'kd-panel-resize' && typeof m.height === 'number') {
+    const h = Math.min(Math.max(Math.round(m.height), 80), 3000);
+    if (rec.frame.style.height !== `${h}px`) rec.frame.style.height = `${h}px`;
+  } else if (m.type === 'kd-panel-event') {
+    console.info('[kedai-render-panel]', m.message ?? '');
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('message', handlePanelMessage);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('message', handlePanelMessage);
+  for (const rec of activePanels.values()) {
+    if (rec.fallbackTimer !== null) clearTimeout(rec.fallbackTimer);
+  }
+  activePanels.clear();
+  for (const t of retryTimers) clearTimeout(t);
+  retryTimers.clear();
+});
 
 /**
  * 透明画布:UIQ-4 环境层需要看到 stage 背后的 WebGL 背景。
@@ -30,6 +92,12 @@ withDefaults(defineProps<{ transparent?: boolean }>(), { transparent: false });
  */
 async function hydrate(): Promise<void> {
   if (!el.value) return;
+  for (const [key, rec] of activePanels) {
+    if (!rec.frame.isConnected) {
+      if (rec.fallbackTimer !== null) clearTimeout(rec.fallbackTimer);
+      activePanels.delete(key);
+    }
+  }
   const panels = el.value.querySelectorAll<HTMLElement>('[data-kd-render-panel="1"]');
   for (const panel of panels) {
     const frame = panel.querySelector<HTMLIFrameElement>('[data-kd-render-frame="1"]');
@@ -40,52 +108,41 @@ async function hydrate(): Promise<void> {
     const html = buildRenderDocument(code, RENDER_PANEL_CHANNEL, nonce);
     const win = frame.contentWindow;
     if (!win) {
-      // 宿主文档尚未加载完成(contentWindow 为 null):延迟重试(仿资源卡片);
-      // 此时 kdLoaded 未标记,重扫会再次进入本分支直至就绪
       const retry = (attempt: number): void => {
         if (frame.dataset.kdLoaded || !frame.isConnected) return;
         if (frame.contentWindow) void hydrate();
-        else if (attempt < 50) setTimeout(() => retry(attempt + 1), 300);
+        else if (attempt < 50) {
+          const t = setTimeout(() => {
+            retryTimers.delete(t);
+            retry(attempt + 1);
+          }, 300);
+          retryTimers.add(t);
+        }
       };
-      setTimeout(() => retry(1), 300);
+      const t = setTimeout(() => {
+        retryTimers.delete(t);
+        retry(1);
+      }, 300);
+      retryTimers.add(t);
       continue;
     }
     frame.dataset.kdLoaded = '1';
-    // 高度上报监听(宿主文档面板脚本触发;按 nonce 认证,防伪造面板)
-    const onSize = (ev: MessageEvent): void => {
-      const m = ev.data;
-      if (!m || ev.source !== win || m.channel !== RENDER_PANEL_CHANNEL || m.nonce !== nonce) return;
-      if (m.type === 'kd-panel-resize' && typeof m.height === 'number') {
-        const h = Math.min(Math.max(Math.round(m.height), 80), 3000);
-        if (frame.style.height !== `${h}px`) frame.style.height = `${h}px`;
-      } else if (m.type === 'kd-panel-event') {
-        console.info('[kedai-render-panel]', m.message ?? '');
-      }
+    const rec: ActivePanel = {
+      frame,
+      nonce,
+      html,
+      ready: false,
+      injected: false,
+      fallbackTimer: null,
     };
-    window.addEventListener('message', onSize);
-    // ready 后投递;ready 先于监听发出时用超时兜底直接投递(闩锁只接受第一条 boot)
-    let ready = false;
-    let injected = false;
-    const inject = (): void => {
-      if (injected) return;
-      injected = true;
-      win.postMessage({ channel: RENDER_PANEL_CHANNEL, nonce, type: 'boot', html }, '*');
-    };
-    const onReady = (ev: MessageEvent): void => {
-      const m = ev.data;
-      if (ev.source !== win || !m) return;
-      if (m.channel === RENDER_PANEL_CHANNEL && m.nonce === nonce && m.type === 'ready' && !ready) {
-        ready = true;
-        window.removeEventListener('message', onReady);
-        inject();
-      }
-    };
-    window.addEventListener('message', onReady);
-    setTimeout(() => {
-      if (!ready) {
-        window.removeEventListener('message', onReady);
-        inject();
-      }
+    const prev = activePanels.get(nonce);
+    if (prev?.fallbackTimer !== null && prev?.fallbackTimer !== undefined) {
+      clearTimeout(prev.fallbackTimer);
+    }
+    activePanels.set(nonce, rec);
+    rec.fallbackTimer = setTimeout(() => {
+      rec.fallbackTimer = null;
+      if (!rec.ready) injectPanel(rec);
     }, 12000);
   }
 }

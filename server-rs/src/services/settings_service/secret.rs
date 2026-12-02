@@ -75,9 +75,9 @@ impl RuntimeSettings {
                 if s.search_endpoint.trim().is_empty() {
                     s.search_endpoint = DEFAULT_SEARCH_ENDPOINT.to_string();
                 }
-                // 旧版 settings.json 无 mvu_vars_position:回退 system
+                // 旧版 settings.json 无 mvu_vars_position:默认走 user_tail(前缀缓存友好;已显式保存 system 的用户不受影响)
                 if s.mvu_vars_position.trim().is_empty() {
-                    s.mvu_vars_position = "system".to_string();
+                    s.mvu_vars_position = "user_tail".to_string();
                 }
                 // 角色扮演 Agent 系统提示词为空时物化内置默认(对齐 search_endpoint 回退模式):
                 // 空串语义 = 使用内置默认模板(设置页文案与 docs/契约-协议与配置.md 同口径),

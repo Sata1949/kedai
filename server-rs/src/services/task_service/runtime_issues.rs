@@ -26,11 +26,6 @@ impl TaskService {
         write(&conn, id, issues)
     }
 
-    /// 清空运行期自检问题(重跑/批准/追加指令起跑时调用)。
-    pub(crate) fn clear_runtime_issues(&self, id: &str) -> bool {
-        self.set_runtime_issues(id, &[])
-    }
-
     /// 读本轮运行期自检问题(详情接口调用;列缺失/脏数据一律按空数组)。
     pub(crate) fn runtime_issues(&self, id: &str) -> Vec<String> {
         let Ok(conn) = self.db.read() else {

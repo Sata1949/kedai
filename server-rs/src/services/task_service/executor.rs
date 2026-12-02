@@ -30,7 +30,9 @@ impl TaskService {
         if task.status == TaskStatus::Planned {
             return Err("计划已产出待批准:请调用 approve 批准续跑,或 stop 放弃".into());
         }
-        self.reset_task(id);
+        if !self.try_claim_reset_task(id) {
+            return Err("任务已在执行中".into());
+        }
         let (cancel, token) = self.register_cancel(id);
         let backend: std::sync::Arc<dyn crate::services::task_core::TaskBackend> = self.clone();
         let engine = crate::services::task_engine::TaskEngine::new(backend, self.engine.clone());
@@ -66,32 +68,19 @@ impl TaskService {
             self.resolve_task_flow(Some(&task))
                 .map_err(|e| format!("选择自定义流程执行前需先确认可用流程:{e}"))?;
         }
-        // SKY-9-L1:批准续跑是新的一轮交付,上一轮运行期自检结论已过期。
-        // 在 set_plan / set_status 发事件之前清空,避免前端收到事件后短暂读到旧结论。
-        let _ = self.clear_runtime_issues(id);
+        let plan_was_provided = plan.is_some();
         let steps = match plan {
-            Some(p) => {
-                if p.is_empty() {
-                    return Err("批准的计划不能为空数组".into());
-                }
-                let _ = self.set_plan(id, &p);
-                p
-            }
-            None => {
-                if task.plan.is_empty() {
-                    return Err("任务尚无计划可批准".into());
-                }
-                task.plan.clone()
-            }
+            Some(p) if p.is_empty() => return Err("批准的计划不能为空数组".into()),
+            Some(p) => p,
+            None if task.plan.is_empty() => return Err("任务尚无计划可批准".into()),
+            None => task.plan.clone(),
         };
-        let _ = self.set_status(id, TaskStatus::Planning);
-        // 批准即让 planned 态的预览 result 失效(提交 2):那条 result 是「待批准的计划清单」,
-        // 只在 planned 态有语义。留着它会让续跑的失败/取消兜底因「result 非空」而跳过
-        // (salvage_partial_result 的判据),用户手里就只剩一份**计划**被当成「已完成部分的
-        // 成果」展示(2026-09-26 真模型 plan/写作 实测命中:某步已完成 560 字,成果卡里却仍是
-        // 计划清单)。清空后:续跑成功由汇总文本落 result,失败/取消由兜底写已完成步骤的产出,
-        // 两侧都是「真正产出」。只清 result 列,不发事件——紧随其后的 status/plan 写入各自发事件。
-        let _ = self.clear_result(id);
+        if !self.try_claim_approve(id) {
+            return Err("仅待批准(planned)状态的任务可批准".into());
+        }
+        if plan_was_provided {
+            let _ = self.set_plan(id, &steps);
+        }
         // 续跑的整体上下文:目标 + 已批准计划(编号列表)。
         // 2026-09-10 实测修复(F4):原始目标里可能写了步骤数量(如「三步计划」),
         // 而用户经 plan-chat 修订后计划步数已变——显式要求以已批准计划为准,
@@ -288,12 +277,10 @@ impl TaskService {
         // 的收尾(finalize_run/complete_mode_run)可能晚到——若先写 running 后登记,
         // 旧收尾凭旧 token 仍是 current 会把 ended 盖回 running;先登记则旧收尾
         // is_current_run 让位不写,新执行的 running 不被覆盖。
-        // SKY-9-L1:追加指令是新的一轮交付,上一轮运行期自检结论已过期。
-        // 在写 status 事件之前清空,避免前端收到事件后短暂读到旧结论;
-        // followup 不做文件交付门槛(可只回答文字),故本轮也不会重跑运行期自检。
-        let _ = self.clear_runtime_issues(id);
+        if !self.try_claim_followup(id) {
+            return Err("仅终态任务可追加指令;可能已被并发启动".into());
+        }
         let (cancel, token) = self.register_cancel(id);
-        let _ = self.set_status(id, TaskStatus::Running);
         // 经任务引擎派发 followup 执行器(统一派发点;收尾由执行器返回
         // TaskTerminal::Followup,引擎 finalize_terminal 转调 complete_followup_run)
         let backend: std::sync::Arc<dyn crate::services::task_core::TaskBackend> = self.clone();

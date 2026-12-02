@@ -113,6 +113,7 @@ function makeSettings(overrides: Partial<RuntimeSettings> = {}): RuntimeSettings
     subagent_max_concurrency: 8,
     subagent_result_max_chars: 8000,
     undo_enabled: true,
+    emit_reasoning: true,
     mcp_enabled: false,
     mcp_servers: [],
     exec_enabled: false,

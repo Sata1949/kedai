@@ -11,10 +11,13 @@ export function useTaskActions() {
   const store = useAppStore();
   const { currentTaskId } = storeToRefs(store);
 
-  /** 执行当前任务 */
-  async function runCurrent(): Promise<void> {
+  /** 执行当前任务；终态重跑会清空旧计划/结果，传 confirmRerun=true 时先二次确认防误点 */
+  async function runCurrent(confirmRerun = false): Promise<void> {
     const id = currentTaskId.value;
     if (!id) return;
+    if (confirmRerun && !confirm('确定从头重新执行此任务？既有计划进度与产出结果将被清空。')) {
+      return;
+    }
     try {
       await store.runTask(id);
     } catch (err) {

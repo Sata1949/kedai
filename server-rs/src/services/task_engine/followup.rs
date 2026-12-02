@@ -144,8 +144,19 @@ impl ModeExecutor for FollowupExecutor {
                             format!("{prev}\n\n---\n\n{section}")
                         }
                     };
-                    let (status, _) =
-                        terminal_status(self.params.prev_partial || guard_stopped.is_some(), None);
+                    // 仅当历史计划里仍有未完成/失败步骤时保留 partial(对齐既有契约);
+                    // 若是 solo/multi 等无失败步骤的任务(因守卫截断或未改文件落入 partial),
+                    // 本轮追问干净完成后应恢复为 done,不再永久锁死在 partial。
+                    let has_failed_step = task.plan.iter().any(|s| {
+                        matches!(
+                            s.status,
+                            crate::models::types::TaskStepStatus::Error
+                                | crate::models::types::TaskStepStatus::Partial
+                        )
+                    });
+                    let keep_partial =
+                        (self.params.prev_partial && has_failed_step) || guard_stopped.is_some();
+                    let (status, _) = terminal_status(keep_partial, None);
                     // 终态值:msg_text 落 kind=followup 消息,new_result 写 result
                     //(引擎 finalize_terminal 转调 complete_followup_run,守门一致)
                     Ok((

@@ -51,8 +51,8 @@ interface SandboxRequest {
   channel: typeof CHANNEL;
   nonce: string;
   // shared-publish:沙箱 diff 上报 window 新增/变更的纯数据全局(跨 realm 共享桥,见 shared-globals.ts);
-  // 反向「宿主→沙箱」对应 type:'shared-update'(globals 全量快照,字面量 postMessage,与 mvu-event 同风格)
-  type: 'ready' | 'rpc' | 'batch' | 'done' | 'error' | 'warn' | 'jq-event' | 'audio' | 'local-storage' | 'shared-publish';
+  // script-buttons:沙箱运行期注册/替换 TavernHelper 脚本按钮(C9)
+  type: 'ready' | 'rpc' | 'batch' | 'done' | 'error' | 'warn' | 'jq-event' | 'audio' | 'local-storage' | 'shared-publish' | 'script-buttons';
   id?: number;
   op?: string;
   args?: unknown[];
@@ -62,6 +62,7 @@ interface SandboxRequest {
   jqId?: number;
   key?: string;
   globals?: unknown;
+  buttons?: unknown;
 }
 
 /** inline 事件降级桥支持的事件名(data-kd-on<name> 属性 → 真实监听) */

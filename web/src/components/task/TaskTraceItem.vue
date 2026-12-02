@@ -2,7 +2,7 @@
 // 单条执行轨迹折叠卡(TMSHOW-2):思考 / 工具调用 / 工具结果 / 步骤产出。
 // 由 TaskTranscript 的档 2(扁平)与档 3(分组内)共用同一张卡。
 import { computed, ref } from 'vue';
-import { TRACE_KIND_LABELS, formatTraceContent } from '../../utils/taskTranscript';
+import { TRACE_KIND_LABELS, formatTraceContent, summarizeTraceAction } from '../../utils/taskTranscript';
 import { phaseText } from '../../utils/phaseLabel';
 import type { TaskTrace } from '../../api';
 
@@ -13,9 +13,15 @@ const props = withDefaults(
     stepName?: (index: number) => string | null;
     /** 是否默认展开;不传则按内容长度与类型自动判定 */
     defaultOpen?: boolean;
+    /** 受控展开态(由 TaskTranscript 上提管理,防止虚拟滚动卸载时洗掉手动展开状态) */
+    expanded?: boolean;
   }>(),
-  { stepName: undefined, defaultOpen: undefined },
+  { stepName: undefined, defaultOpen: undefined, expanded: undefined },
 );
+
+const emit = defineEmits<{
+  toggle: [seq: number];
+}>();
 
 /**
  * 正文折叠阈值(字符)。
@@ -37,7 +43,16 @@ const initialOpen = computed(() => {
   return props.trace.kind === 'reasoning' && props.trace.content.length <= COLLAPSE_THRESHOLD;
 });
 
-const open = ref(initialOpen.value);
+const localOpen = ref(initialOpen.value);
+const open = computed(() => (props.expanded !== undefined ? props.expanded : localOpen.value));
+
+function onToggle(): void {
+  if (props.expanded !== undefined) {
+    emit('toggle', props.trace.seq);
+  } else {
+    localOpen.value = !localOpen.value;
+  }
+}
 
 /** 副标题:阶段归属 + 工具名(仅工具类条目有) */
 const subtitle = computed(() => {
@@ -47,6 +62,9 @@ const subtitle = computed(() => {
   if (props.trace.name) parts.push(props.trace.name);
   return parts.join(' · ');
 });
+
+/** 折叠态单行语义摘要(显示目标文件路径/命令首行/报错摘要,不点开也能看懂正在干什么) */
+const actionSummary = computed(() => summarizeTraceAction(props.trace));
 
 /** 正文是否值得显示折叠开关(极短文本没有折叠的意义) */
 const collapsible = computed(() => props.trace.content.length > 120);
@@ -62,11 +80,12 @@ const bodyText = computed(() => formatTraceContent(props.trace.kind, props.trace
       type="button"
       class="sv-trace-head"
       :aria-expanded="open"
-      @click="open = !open"
+      @click="onToggle"
     >
       <span class="sv-trace-caret" :class="{ open }" aria-hidden="true">▸</span>
       <span class="sv-trace-kind">{{ TRACE_KIND_LABELS[trace.kind] }}</span>
       <span v-if="subtitle" class="sv-trace-sub">{{ subtitle }}</span>
+      <span v-if="!open && actionSummary" class="sv-trace-preview" :title="actionSummary">{{ actionSummary }}</span>
       <span v-if="trace.truncated" class="sv-trace-cut" title="正文超过写入侧上限，已截断">已截断</span>
     </button>
     <div v-else class="sv-trace-head static">
@@ -123,10 +142,17 @@ const bodyText = computed(() => formatTraceContent(props.trace.kind, props.trace
   letter-spacing: 0.06em;
 }
 .sv-trace-sub {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   font-size: var(--text-xs);
   color: var(--sv-ink-faint);
+  white-space: nowrap;
+}
+.sv-trace-preview {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+  color: var(--sv-ink-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

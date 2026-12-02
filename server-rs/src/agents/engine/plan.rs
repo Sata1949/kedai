@@ -25,9 +25,18 @@ impl AgentEngine {
         self.agent_sessions
             .update(&agent_session.id, Some("planning"), None, None, None)
             .map_err(|e| e.to_string())?;
-        // custom 模式:按用户配置的步骤序列构建计划(路由层已校验;此处对配置被外部
-        // 手改的情况兜底,失败直接中止本轮)
-        let plan = if req.mode == "custom" {
+        // 续写模式(Phase 3 Continue):跳过草稿/反思/归档多步流水线,单步直出无缝衔接末尾正文
+        let plan = if req.continue_assistant_id.is_some() {
+            Plan {
+                steps: vec![PlanStep {
+                    goal: "续写上一条回复".into(),
+                    action: "direct".into(),
+                    generates: Some(true),
+                    ..Default::default()
+                }],
+                summary: "续写模式:紧接上一条回复末尾单步续写。".into(),
+            }
+        } else if req.mode == "custom" {
             match make_custom_plan(req.flow.as_deref().unwrap_or(&[])) {
                 Ok(p) => p,
                 Err(e) => return Err(e),

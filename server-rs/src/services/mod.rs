@@ -52,6 +52,7 @@ pub mod quick_reply_service;
 pub mod regex_service;
 pub mod runtime_prompt_service;
 pub mod secret_store;
+pub mod session_fork;
 pub mod session_service;
 pub mod settings_service;
 pub mod skill_service;

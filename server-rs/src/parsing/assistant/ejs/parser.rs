@@ -261,6 +261,55 @@ impl<'a> Parser<'a> {
                 }
                 Ok(Stmt::Continue)
             }
+            Tok::Kw(Kw::Try) => {
+                self.next();
+                self.expect_p(P::LBrace, "try")?;
+                let body = self.parse_program();
+                self.expect_p(P::RBrace, "try")?;
+                let (catch_param, catch_body) = if matches!(self.peek(), Tok::Kw(Kw::Catch)) {
+                    self.next();
+                    let param = if matches!(self.peek(), Tok::P(P::LParen)) {
+                        self.next();
+                        let p = self.expect_ident("catch 参数")?;
+                        self.expect_p(P::RParen, "catch 参数")?;
+                        Some(p)
+                    } else {
+                        None
+                    };
+                    self.expect_p(P::LBrace, "catch")?;
+                    let cb = self.parse_program();
+                    self.expect_p(P::RBrace, "catch")?;
+                    (param, Some(cb))
+                } else {
+                    (None, None)
+                };
+                let finally_body = if matches!(self.peek(), Tok::Kw(Kw::Finally)) {
+                    self.next();
+                    self.expect_p(P::LBrace, "finally")?;
+                    let fb = self.parse_program();
+                    self.expect_p(P::RBrace, "finally")?;
+                    Some(fb)
+                } else {
+                    None
+                };
+                if catch_body.is_none() && finally_body.is_none() {
+                    return Err("try 语句缺少 catch 或 finally".into());
+                }
+                Ok(Stmt::Try {
+                    body,
+                    catch_param,
+                    catch_body,
+                    finally_body,
+                })
+            }
+            Tok::Kw(Kw::Throw) => {
+                self.next();
+                let e = self.parse_expr()?;
+                if consume_semi {
+                    let _ = self.next_if(P::Semi);
+                }
+                Ok(Stmt::Throw(e))
+            }
             _ => {
                 let e = self.parse_expr()?;
                 if consume_semi {
@@ -493,6 +542,13 @@ impl<'a> Parser<'a> {
 
     fn parse_unary_inner(&mut self) -> Result<Expr, String> {
         match self.peek() {
+            Tok::Kw(Kw::Typeof) => {
+                self.next();
+                Ok(Expr::Unary {
+                    op: UnOp::Typeof,
+                    expr: Box::new(self.parse_unary()?),
+                })
+            }
             Tok::P(P::Bang) => {
                 self.next();
                 Ok(Expr::Unary {
@@ -614,6 +670,7 @@ impl<'a> Parser<'a> {
         match self.next() {
             Tok::Num(n) => Ok(Expr::Literal(JsValue::Num(n))),
             Tok::Str(s) => Ok(Expr::Literal(JsValue::Str(s))),
+            Tok::Regex { pattern, flags } => Ok(Expr::Literal(JsValue::Regex(pattern, flags))),
             Tok::Tpl { parts, exprs } => {
                 // 组装 Template:字面部分与表达式部分交错
                 let mut items = Vec::new();

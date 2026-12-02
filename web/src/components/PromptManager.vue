@@ -16,6 +16,7 @@ import { storeToRefs } from 'pinia';
 import * as api from '../api';
 import SkeletonBlock from './SkeletonBlock.vue';
 import { diffEntryIds } from '../utils/worldBookEntryDiff';
+import { useDialogFocus } from '../composables/useDialogFocus';
 
 const store = useAppStore();
 const {
@@ -27,9 +28,11 @@ const {
   worldBooks,
 } = storeToRefs(store);
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.promptsOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 const saving = ref(false);
 const msg = ref('');
@@ -60,10 +63,14 @@ function truncate(text: string, n: number): string {
   return t.length > n ? `${t.slice(0, n)}…` : t;
 }
 
+/** 当前角色详情(含 data_raw,供位置3 概览展示性格/场景/对话示例) */
+const charDetailRaw = ref<Record<string, unknown> | undefined>(undefined);
+
 /** 角色卡 data_raw 中的文本字段(CARD-1:位置3 概览展示性格/场景/对话示例) */
 function rawCardField(key: string): string {
-  const raw = store.currentCharacter?.data_raw as Record<string, unknown> | undefined;
-  const value = raw?.[key];
+  const raw = (charDetailRaw.value ?? store.currentCharacter?.data_raw) as Record<string, unknown> | undefined;
+  const nested = raw?.data as Record<string, unknown> | undefined;
+  const value = raw?.[key] ?? nested?.[key];
   return typeof value === 'string' ? value : '';
 }
 
@@ -112,15 +119,23 @@ async function toggleBook(id: string): Promise<void> {
   }
 }
 
-/** 角色卡内嵌世界书:组内上移/下移(常态/激发各一组,不跨组) */
+/** 角色卡内嵌世界书:组内上移/下移(常态/激发各一组,不跨组;同时交换原数组位置使列表立即重排) */
 function moveCharEntry(entryId: number, dir: -1 | 1, constant: boolean): void {
-  const group = charEntries.value.filter((e) => e.constant === constant);
-  const idx = group.findIndex((e) => e.id === entryId);
-  const to = idx + dir;
-  if (idx < 0 || to < 0 || to >= group.length) return;
-  [group[idx], group[to]] = [group[to], group[idx]];
-  group.forEach((e, i) => (e.order = i));
-  charEntries.value = [...charEntries.value];
+  const list = [...charEntries.value];
+  const groupIndices: number[] = [];
+  list.forEach((e, i) => {
+    if (e.constant === constant) groupIndices.push(i);
+  });
+  const gIdx = groupIndices.findIndex((i) => list[i].id === entryId);
+  const gTo = gIdx + dir;
+  if (gIdx < 0 || gTo < 0 || gTo >= groupIndices.length) return;
+  const a = groupIndices[gIdx];
+  const b = groupIndices[gTo];
+  [list[a], list[b]] = [list[b], list[a]];
+  groupIndices.forEach((i, ord) => {
+    list[i].order = ord;
+  });
+  charEntries.value = list;
   charEntriesDirty.value = true;
 }
 
@@ -130,16 +145,23 @@ function setCharEntryRole(e: api.WorldBookEntry, val: string): void {
   charEntriesDirty.value = true;
 }
 
-/** 组内上移/下移:仅重排该组(常态/激发)条目的 order;组间相对位置由 constant 决定,不跨组 */
+/** 组内上移/下移:同时交换组内在原数组中的位置并重写 order */
 function moveWorldEntry(bookId: string, entryId: number, dir: -1 | 1, constant: boolean): void {
-  const list = bookEntries.value[bookId] ?? [];
-  const group = list.filter((e) => e.constant === constant);
-  const idx = group.findIndex((e) => e.id === entryId);
-  const to = idx + dir;
-  if (idx < 0 || to < 0 || to >= group.length) return;
-  [group[idx], group[to]] = [group[to], group[idx]];
-  group.forEach((e, i) => (e.order = i));
-  bookEntries.value[bookId] = [...list];
+  const list = [...(bookEntries.value[bookId] ?? [])];
+  const groupIndices: number[] = [];
+  list.forEach((e, i) => {
+    if (e.constant === constant) groupIndices.push(i);
+  });
+  const gIdx = groupIndices.findIndex((i) => list[i].id === entryId);
+  const gTo = gIdx + dir;
+  if (gIdx < 0 || gTo < 0 || gTo >= groupIndices.length) return;
+  const a = groupIndices[gIdx];
+  const b = groupIndices[gTo];
+  [list[a], list[b]] = [list[b], list[a]];
+  groupIndices.forEach((i, ord) => {
+    list[i].order = ord;
+  });
+  bookEntries.value[bookId] = list;
   dirtyBooks.value.add(bookId);
 }
 
@@ -155,6 +177,11 @@ onMounted(async () => {
   // 当前角色卡内嵌世界书(character_book)条目
   const cid = store.currentCharacterId;
   if (cid) {
+    void store.fetchCharacterDetail(cid).then((detail) => {
+      if (detail?.data_raw && typeof detail.data_raw === 'object') {
+        charDetailRaw.value = detail.data_raw as Record<string, unknown>;
+      }
+    });
     try {
       charEntries.value = await api.getCharacterWorldEntries(cid);
       charBaseline.value = idSet(charEntries.value);
@@ -224,7 +251,7 @@ async function saveAll(): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal sv-modal-wide">
       <!-- 头部 -->
       <div class="sv-modal-head">

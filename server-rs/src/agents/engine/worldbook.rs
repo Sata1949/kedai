@@ -18,12 +18,35 @@ pub(crate) struct WorldInjection {
     pub role: String,
     pub text: String,
     /// 本条目是**引擎生成的变量状态块**,而非用户世界书条目。
-    ///
-    /// 用途单一(2026-10-09 修复批次):自定义系统提示词模板漏写 `{{world_info}}` 时,
-    /// 用户世界书常驻条目按「Custom Prompt 完整替换、不是追加」契约确实不注入
-    /// (设置页已明示),但状态块是变量更新通道的载体——模型看不到状态就永远不会输出
-    /// `<UpdateVariable>`。此时由 `messages/build.rs` 把它补回 system 尾部,不静默丢弃。
     pub state_block: bool,
+    /// ST `@D`（position=4）精确插入深度:Some(d) 时按距末尾 d 条非 system 消息插入;
+    /// None = 走常规 system / user_tail 注入。
+    pub at_depth: Option<i64>,
+}
+
+/// 会话级世界书条目粘性/冷却状态(按 user 消息轮次计数,重生成/回滚自动失效)
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WorldTimingState {
+    pub triggered_at: usize,
+    pub sticky_until: usize,
+    pub cooldown_until: usize,
+}
+
+/// 世界书扫描高级选项(递归深度、粘性/冷却状态表、激发条目字符预算)
+pub(crate) struct WorldScanOptions<'a> {
+    pub max_recursion_depth: usize,
+    pub timing: Option<&'a mut HashMap<i64, WorldTimingState>>,
+    pub max_triggered_chars: Option<usize>,
+}
+
+impl Default for WorldScanOptions<'_> {
+    fn default() -> Self {
+        Self {
+            max_recursion_depth: 3,
+            timing: None,
+            max_triggered_chars: None,
+        }
+    }
 }
 
 /// 世界书收集结果(6 层规范):按注入位置分为两组——
@@ -45,6 +68,21 @@ impl WorldInjection {
             role: role.into(),
             text: text.into(),
             state_block: false,
+            at_depth: None,
+        }
+    }
+
+    /// ST `@D`（position=4）深度注入条目
+    pub(crate) fn entry_at_depth(
+        role: impl Into<String>,
+        text: impl Into<String>,
+        depth: i64,
+    ) -> Self {
+        Self {
+            role: role.into(),
+            text: text.into(),
+            state_block: false,
+            at_depth: Some(depth.max(0)),
         }
     }
 
@@ -54,6 +92,7 @@ impl WorldInjection {
             role: role.into(),
             text: text.into(),
             state_block: true,
+            at_depth: None,
         }
     }
 
@@ -75,23 +114,33 @@ pub(crate) fn collect_world_text_grouped(
     collect_world_text_grouped_with(entries, history, &mut ctx)
 }
 
-/// 分组建世界书文本(带渲染上下文,engine 注入链路用):
-/// 每条目先执行 @@ 装饰器(if/unless 决定是否注入,var/set 写入变量树),
-/// 再经 ctx 渲染(EJS 内建 getwi/getqr/getChatMessage 等真实读取);
-/// 渲染登记的注入清单留在 ctx.data.injected 供 engine 消费。
+/// 分组建世界书文本(带渲染上下文,默认开启有界递归深度 3,无粘性/预算限制)
 pub(crate) fn collect_world_text_grouped_with(
     entries: &[crate::parsing::world_book::WorldEntry],
     history: &[crate::models::types::MessageRecord],
     ctx: &mut crate::parsing::assistant::RenderCtx<'_>,
 ) -> WorldText {
+    collect_world_text_grouped_with_opts(entries, history, ctx, WorldScanOptions::default())
+}
+
+/// 完整 ST 语义世界书分组收集(C7):
+/// - 支持有界递归扫描(深度上限 `max_recursion_depth`,尊重 `exclude_recursion`/`prevent_recursion`/`delay_until_recursion`)
+/// - 支持会话级 `sticky` / `cooldown` 状态跟踪(按 user 回合数,回滚自动清理)
+/// - 支持 `@D`（`position == 4`）深度标注与角色保留
+/// - 支持激发条目总字符预算裁剪(按 `(order, id)` 优先级保留高优条目)
+pub(crate) fn collect_world_text_grouped_with_opts(
+    entries: &[crate::parsing::world_book::WorldEntry],
+    history: &[crate::models::types::MessageRecord],
+    ctx: &mut crate::parsing::assistant::RenderCtx<'_>,
+    mut opts: WorldScanOptions<'_>,
+) -> WorldText {
     use crate::parsing::assistant::{apply_entry_decorators, render_assistant_content_with};
+    use crate::parsing::world_book::{entry_matches_texts, entry_probability_pass};
+    use crate::services::prompt_kit::{world_entry_roll, world_entry_text, WorldScanPool};
     let mut world = WorldText::default();
     if entries.is_empty() {
         return world;
     }
-    // 扫描池(WB-A,2026-10-11 决策 D1=B2):候选文本按时间从旧到新、剔除 system(与消息数组侧
-    // 同口径),角色标记逐条对齐(窗口长度只按 user 消息计数)。跨度切片由原语借用——
-    // 每轮只在此处克隆一次(旧实现亦是一次性克隆 user 消息池)。
     let mut scan_texts: Vec<String> = Vec::new();
     let mut scan_is_user: Vec<bool> = Vec::new();
     for m in history {
@@ -103,61 +152,202 @@ pub(crate) fn collect_world_text_grouped_with(
             scan_is_user.push(false);
         }
     }
+    let user_turn = scan_is_user.iter().filter(|u| **u).count();
+    if let Some(timing) = opts.timing.as_deref_mut() {
+        // 历史回滚/重生成/清空时自动清理未来回合的残留粘性/冷却记录
+        timing.retain(|_, st| st.triggered_at <= user_turn);
+    }
 
-    // ALGO-5:整轮只建一次扫描池(小写化 + user 下标),所有条目复用;
-    // 旧实现每条目都重扫 is_user 并各自小写化整段历史(O(条目数 × 历史))。
-    // ALGO-6:小写池只在本轮确实有大小写不敏感的激发条目时构建。预判是保守的
-    // (含可能被装饰器跳过的条目,只多构建);漏判由池实现本地现算兜底。
     let needs_lowered = entries
         .iter()
         .any(|e| e.enabled && !e.constant && crate::parsing::world_book::entry_needs_lowered(e));
-    let scan_pool = crate::services::prompt_kit::WorldScanPool::new(&scan_texts, &scan_is_user);
+    let scan_pool = WorldScanPool::new(&scan_texts, &scan_is_user);
     let scan_pool = if needs_lowered {
         scan_pool.with_lowered()
     } else {
         scan_pool
     };
+
     let mut constant_parts: Vec<WorldInjection> = Vec::new();
-    let mut triggered_parts: Vec<WorldInjection> = Vec::new();
-    for e in entries {
+    let mut allowed = vec![false; entries.len()];
+    let mut activated: Vec<Option<String>> = vec![None; entries.len()];
+    let mut recursion_sources: Vec<String> = Vec::new();
+
+    // 第 0 轮:按原顺序执行 @@ 装饰器(保留 var/set 副作用顺序),同步处理常驻与首轮激发
+    for (idx, e) in entries.iter().enumerate() {
         if !e.enabled {
             continue;
         }
-        // @@ 装饰器(if/unless/var/set):决定是否注入并执行变量写入(渲染前)
         if !apply_entry_decorators(e, ctx) {
             continue;
         }
+        allowed[idx] = true;
         if e.constant {
-            // 酒馆助手渲染(EJS/宏/状态占位符),渲染后为空不注入
             let rendered = render_assistant_content_with(&e.content, ctx);
             if !rendered.trim().is_empty() {
-                constant_parts.push(WorldInjection::entry(
-                    WorldInjection::from_entry(e, "system"),
-                    // keep_empty_bracket=true:保持存量卡的逐字节行为(空 comment 也出 `[]`)。
-                    // 差异化约定与单点实现见 services::prompt_kit::world_entry_text。
-                    crate::services::prompt_kit::world_entry_text(&e.comment, &rendered, true),
-                ));
+                if !e.st.prevent_recursion {
+                    recursion_sources.push(rendered.clone());
+                }
+                let formatted = world_entry_text(&e.comment, &rendered, true);
+                let inj = if e.position == 4 {
+                    WorldInjection::entry_at_depth(
+                        WorldInjection::from_entry(e, "system"),
+                        formatted,
+                        e.depth,
+                    )
+                } else {
+                    WorldInjection::entry(WorldInjection::from_entry(e, "system"), formatted)
+                };
+                constant_parts.push(inj);
             }
             continue;
         }
-        // 激发判定(「窗口→匹配→概率」三步已收敛到 prompt_kit::WorldScanPool):
-        // 引擎口径 = 窗口按「最近 N 条 user 消息」计、匹配池取该跨度内的**全部消息**(WB-A,
-        // 2026-10-11 决策 D1=B2);未声明 scan_depth 时窗口长度兜底用条目 depth(存量卡行为)。
-        // 概率 roll 统一走 prompt_kit::world_entry_roll(收敛前用本模块的 simple_roll,
-        // 与 generate-raw 侧的 subsec_nanos 不同源,现已统一)。
-        if !scan_pool.triggered_hits(e, e.depth, crate::services::prompt_kit::world_entry_roll()) {
+
+        // 检查会话级粘性/冷却状态(仅在有 user 回合时生效)
+        let mut sticky_hit = false;
+        if user_turn > 0 {
+            if let Some(st) = opts.timing.as_deref().and_then(|t| t.get(&e.id)) {
+                if e.sticky > 0 && user_turn > st.triggered_at && user_turn <= st.sticky_until {
+                    sticky_hit = true;
+                } else if e.cooldown > 0
+                    && user_turn > st.triggered_at
+                    && user_turn <= st.cooldown_until
+                {
+                    // 冷却期中,跳过本轮(含递归阶段)
+                    allowed[idx] = false;
+                    continue;
+                }
+            }
+        }
+        if !sticky_hit && e.st.delay_until_recursion {
+            continue;
+        }
+        // @D(position=4) 的 depth 是插入深度而非扫描窗口,未声明 scan_depth 时兜底 4;
+        // 其余位置沿用 e.depth 兼容存量卡行为。
+        let window_fallback = if e.position == 4 { 4 } else { e.depth };
+        let hit = sticky_hit || scan_pool.triggered_hits(e, window_fallback, world_entry_roll());
+        if !hit {
             continue;
         }
         if !e.content.trim().is_empty() {
             let rendered = render_assistant_content_with(&e.content, ctx);
             if !rendered.trim().is_empty() {
-                triggered_parts.push(WorldInjection::entry(
-                    WorldInjection::from_entry(e, "user"),
-                    crate::services::prompt_kit::world_entry_text(&e.comment, &rendered, true),
-                ));
+                if !e.st.prevent_recursion {
+                    recursion_sources.push(rendered.clone());
+                }
+                if !sticky_hit && user_turn > 0 && (e.sticky > 0 || e.cooldown > 0) {
+                    if let Some(timing) = opts.timing.as_deref_mut() {
+                        let s = e.sticky.max(0) as usize;
+                        let c = e.cooldown.max(0) as usize;
+                        timing.insert(
+                            e.id,
+                            WorldTimingState {
+                                triggered_at: user_turn,
+                                sticky_until: user_turn + s,
+                                cooldown_until: user_turn + s + c,
+                            },
+                        );
+                    }
+                }
+                activated[idx] = Some(rendered);
             }
         }
     }
+
+    // 有界递归扫描(深度 1..=max_recursion_depth,防循环,仅在有非空触发源且存在 user 历史时运行)
+    if user_turn > 0 && opts.max_recursion_depth > 0 {
+        for _step in 0..opts.max_recursion_depth {
+            if recursion_sources.is_empty() {
+                break;
+            }
+            let mut next_sources: Vec<String> = Vec::new();
+            for (idx, e) in entries.iter().enumerate() {
+                if !allowed[idx]
+                    || e.constant
+                    || activated[idx].is_some()
+                    || e.st.exclude_recursion
+                {
+                    continue;
+                }
+                if !entry_matches_texts(e, &recursion_sources)
+                    || !entry_probability_pass(e, world_entry_roll())
+                {
+                    continue;
+                }
+                if !e.content.trim().is_empty() {
+                    let rendered = render_assistant_content_with(&e.content, ctx);
+                    if !rendered.trim().is_empty() {
+                        if !e.st.prevent_recursion {
+                            next_sources.push(rendered.clone());
+                        }
+                        if e.sticky > 0 || e.cooldown > 0 {
+                            if let Some(timing) = opts.timing.as_deref_mut() {
+                                let s = e.sticky.max(0) as usize;
+                                let c = e.cooldown.max(0) as usize;
+                                timing.insert(
+                                    e.id,
+                                    WorldTimingState {
+                                        triggered_at: user_turn,
+                                        sticky_until: user_turn + s,
+                                        cooldown_until: user_turn + s + c,
+                                    },
+                                );
+                            }
+                        }
+                        activated[idx] = Some(rendered);
+                    }
+                }
+            }
+            recursion_sources = next_sources;
+        }
+    }
+
+    // Token/字符预算裁剪:超出预算时按 (order, id) 优先级保留高优激发条目,输出仍保原始序
+    let keep_mask: Vec<bool> = if let Some(budget) = opts.max_triggered_chars {
+        let mut candidates: Vec<(i64, i64, usize, usize)> = activated
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, r)| {
+                r.as_ref()
+                    .map(|text| (entries[idx].order, entries[idx].id, idx, text.chars().count()))
+            })
+            .collect();
+        candidates.sort_by_key(|(order, id, _, _)| (*order, *id));
+        let mut used = 0usize;
+        let mut mask = vec![false; entries.len()];
+        for (_, _, idx, len) in candidates {
+            if used == 0 || used + len <= budget {
+                used += len;
+                mask[idx] = true;
+            }
+        }
+        mask
+    } else {
+        activated.iter().map(|r| r.is_some()).collect()
+    };
+
+    let mut triggered_parts: Vec<WorldInjection> = Vec::new();
+    for (idx, rendered_opt) in activated.into_iter().enumerate() {
+        if !keep_mask[idx] {
+            continue;
+        }
+        let Some(rendered) = rendered_opt else {
+            continue;
+        };
+        let e = &entries[idx];
+        let formatted = world_entry_text(&e.comment, &rendered, true);
+        let inj = if e.position == 4 {
+            WorldInjection::entry_at_depth(
+                WorldInjection::from_entry(e, "system"),
+                formatted,
+                e.depth,
+            )
+        } else {
+            WorldInjection::entry(WorldInjection::from_entry(e, "user"), formatted)
+        };
+        triggered_parts.push(inj);
+    }
+
     world.constant = constant_parts;
     world.triggered = triggered_parts;
     world
@@ -293,7 +483,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         }
     }
 
@@ -319,7 +509,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         }
     }
 
@@ -723,5 +913,88 @@ mod tests {
             both.find("[当前状态]").unwrap() > both.find("图书馆").unwrap(),
             "状态块应在世界书之后:{both}"
         );
+    }
+
+    /// C7: 有界递归扫描遵守 exclude_recursion / prevent_recursion / delay_until_recursion
+    #[test]
+    fn bounded_recursion_respects_flags() {
+        let mut e1 = entry("入口", vec!["车站"], "你来到三山市区。", false, true);
+        e1.id = 1;
+        let mut e2 = entry("城市", vec!["三山市"], "这里有神秘的星炬塔。", false, true);
+        e2.id = 2;
+        e2.st.delay_until_recursion = true;
+        let mut e3 = entry("被禁止递归", vec!["星炬塔"], "不应被递归命中", false, true);
+        e3.id = 3;
+        e3.st.exclude_recursion = true;
+        let mut e4 = entry("二跳", vec!["星炬塔"], "星炬塔二跳设定", false, true);
+        e4.id = 4;
+        let history = vec![message("user", "我们去车站吧")];
+        let mut vars = AssistantVars::new();
+        let grouped = collect_world_text_grouped(&[e1, e2, e3, e4], &history, &mut vars);
+        let texts: String = grouped.triggered.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+        assert!(texts.contains("三山市区"), "第0轮应命中入口: {texts}");
+        assert!(texts.contains("星炬塔"), "第1轮递归应激活 delay_until_recursion 条目: {texts}");
+        assert!(texts.contains("星炬塔二跳设定"), "第2轮递归应激活二跳条目: {texts}");
+        assert!(!texts.contains("不应被递归命中"), "exclude_recursion 应禁止被递归触发: {texts}");
+    }
+
+    /// C7: 会话级 sticky / cooldown 跨回合状态与历史回滚自愈
+    #[test]
+    fn sticky_and_cooldown_track_turns_and_reset_on_rollback() {
+        let mut e = entry("状态事件", vec!["暗号"], "特殊事件正文", false, true);
+        e.id = 77;
+        e.depth = 1;
+        e.sticky = 1;
+        e.cooldown = 1;
+        let mut timing = HashMap::new();
+        let mut vars = AssistantVars::new();
+        let mut run = |hist: &[MessageRecord], timing: &mut HashMap<i64, WorldTimingState>| {
+            let mut ctx = crate::parsing::assistant::RenderCtx::new(&mut vars);
+            collect_world_text_grouped_with_opts(
+                std::slice::from_ref(&e),
+                hist,
+                &mut ctx,
+                WorldScanOptions {
+                    max_recursion_depth: 0,
+                    timing: Some(timing),
+                    max_triggered_chars: None,
+                },
+            )
+            .triggered
+            .len()
+        };
+        // 第 1 轮: 命中触发(triggered_at=1, sticky_until=2, cooldown_until=3)
+        let h1 = vec![message("user", "暗号")];
+        assert_eq!(run(&h1, &mut timing), 1);
+        // 第 2 轮: 无关键词但处于 sticky=1 粘性期 → 持续注入
+        let h2 = vec![message("user", "暗号"), message("user", "普通对话2")];
+        assert_eq!(run(&h2, &mut timing), 1);
+        // 第 3 轮: 即使再提暗号也处于 cooldown=1 冷却期 → 不触发
+        let h3 = vec![message("user", "暗号"), message("user", "普通对话2"), message("user", "暗号")];
+        assert_eq!(run(&h3, &mut timing), 0);
+        // 第 4 轮: 冷却结束 → 再次命中
+        let h4 = vec![
+            message("user", "暗号"),
+            message("user", "普通对话2"),
+            message("user", "普通对话3"),
+            message("user", "暗号"),
+        ];
+        assert_eq!(run(&h4, &mut timing), 1);
+        // 回滚到第 1 轮: future timing 自动清理,可正常触发
+        assert_eq!(run(&h1, &mut timing), 1);
+    }
+
+    /// C7: position=4(@D) 标记 at_depth 且默认角色为 system
+    #[test]
+    fn at_depth_position_marks_depth_metadata() {
+        let mut e = entry("格式约束", vec!["开始"], "遵循格式", false, true);
+        e.position = 4;
+        e.depth = 1;
+        let history = vec![message("user", "开始冒险")];
+        let mut vars = AssistantVars::new();
+        let grouped = collect_world_text_grouped(&[e], &history, &mut vars);
+        assert_eq!(grouped.triggered.len(), 1);
+        assert_eq!(grouped.triggered[0].at_depth, Some(1));
+        assert_eq!(grouped.triggered[0].role, "system");
     }
 }

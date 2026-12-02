@@ -214,7 +214,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         }
     }
 

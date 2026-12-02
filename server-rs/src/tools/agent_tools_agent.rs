@@ -357,15 +357,11 @@ async fn run_subtask_with_tools(
     use crate::agents::state_machine::StateMachine;
 
     // 白名单 ∩ 已注册工具(防御插件卸载等运行期变化);
-    // 白名单常量单一出处见 tools::tool_sets::SUBAGENT
-    let whitelist: Vec<String> = crate::tools::tool_sets::SUBAGENT
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    let tools: Vec<ToolDefinition> = crate::tools::tool_sets::filter_by_const(
-        engine.tool_definitions(),
-        crate::tools::tool_sets::SUBAGENT,
-    );
+    // 任务绑定工作区时额外开放工作区只读三件(fs_read/fs_glob/fs_grep),让 multi 子代理能直接读代码。
+    let allowed_names = crate::tools::tool_sets::subagent_tools(scope.is_some());
+    let whitelist: Vec<String> = allowed_names.iter().map(|s| (*s).to_string()).collect();
+    let tools: Vec<ToolDefinition> =
+        crate::tools::tool_sets::filter_by_const(engine.tool_definitions(), &allowed_names);
     // 子 agent 恒自动放行白名单工具(名单内视为已授权,与改造前一致);
     // 名单外(模型臆造调用)立即拒绝——子 agent 无 UI 授权上下文。
     let gate = crate::agents::engine::executor::ToolGate::listed(&whitelist);

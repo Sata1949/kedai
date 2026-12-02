@@ -13,6 +13,12 @@ import type { TaskDeliverySummary } from '../api';
 const props = defineProps<{
   delivery: TaskDeliverySummary | null;
   workspaceBound: boolean;
+  /** 终态任务允许一键填充修复追问指令 */
+  canFix?: boolean;
+}>();
+
+const emit = defineEmits<{
+  fix: [instruction: string];
 }>();
 
 // 旧服务端不下发这两个字段（SKY-6 新增）：按「无问题」容错。
@@ -22,6 +28,25 @@ const truncatedSteps = computed(() => props.delivery?.truncated ?? []);
 const hygieneIssues = computed(() => props.delivery?.hygiene_issues ?? []);
 // SKY-9-L1（2026-10-25）：运行期自检问题由后端持久化后下发，与错误条同源。
 const runtimeIssues = computed(() => props.delivery?.runtime_issues ?? []);
+const hasFixableIssues = computed(
+  () =>
+    !!props.delivery &&
+    (props.delivery.missing.length > 0 ||
+      contentIssues.value.length > 0 ||
+      runtimeIssues.value.length > 0 ||
+      truncatedSteps.value.length > 0),
+);
+
+function requestFix(): void {
+  const d = props.delivery;
+  if (!d) return;
+  const parts: string[] = ['请修复以下交付校验问题并完成验证：'];
+  if (d.missing.length > 0) parts.push(`- 补齐缺失文件：${d.missing.join('、')}`);
+  for (const item of contentIssues.value) parts.push(`- 交付内容问题：${item}`);
+  for (const item of runtimeIssues.value) parts.push(`- 运行期自检问题：${item}`);
+  if (truncatedSteps.value.length > 0) parts.push(`- 补完未完成子目标：${truncatedSteps.value.join('、')}`);
+  emit('fix', parts.join('\n'));
+}
 </script>
 
 <template>
@@ -46,6 +71,13 @@ const runtimeIssues = computed(() => props.delivery?.runtime_issues ?? []);
           v-if="truncatedSteps.length"
           class="sv-delivery-chip bad"
         >未完成 {{ truncatedSteps.length }}</span>
+        <button
+          v-if="props.canFix && hasFixableIssues"
+          type="button"
+          class="sv-btn primary sv-btn-sm sv-delivery-fix"
+          title="把缺失文件与校验问题填入底部追问栏一键修复"
+          @click="requestFix"
+        >一键补齐/修复</button>
       </div>
       <div v-if="truncatedSteps.length" class="sv-delivery-warn">
         未完成的子目标：{{ truncatedSteps.join('、') }}（成果可能不完整，可追加指令继续完成）
@@ -115,6 +147,9 @@ const runtimeIssues = computed(() => props.delivery?.runtime_issues ?? []);
 .sv-delivery-chip.bad {
   border-color: var(--sv-red);
   color: var(--sv-red-deep);
+}
+.sv-delivery-fix {
+  margin-left: auto;
 }
 .sv-delivery-hint {
   font-size: var(--text-xs);

@@ -90,6 +90,8 @@ pub(super) struct GuardState {
     budget_noticed: bool,
     /// 连续只读工具调用计数(写类/编排类工具出现即清零)。
     readonly_streak: usize,
+    /// 本段连续只读中已探索过的「工具+目标」指纹(读新文件/新检索每轮只记 +1,避免并发读多文件 2 轮被误杀)。
+    seen_readonly_targets: std::collections::HashSet<String>,
     /// 本段只读空转是否已提醒过(写类工具出现后重置)。
     readonly_nudged: bool,
     /// 连续「没有成功写入声明文件」的轮数。
@@ -182,29 +184,65 @@ impl GuardState {
             config,
             budget_noticed: false,
             readonly_streak: 0,
+            seen_readonly_targets: std::collections::HashSet::new(),
             readonly_nudged: false,
             no_progress_rounds: 0,
             no_progress_nudged: false,
         }
     }
 
+    /// 提取只读调用的目标键(path / pattern / query),用于区分「探索新文件」与「原地反复读同一目标」。
+    fn readonly_target_key(call: &ToolCallArgs) -> Option<String> {
+        let parsed: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
+        let obj = parsed.as_object()?;
+        for key in ["path", "pattern", "query", "record_id"] {
+            if let Some(val) = obj.get(key).and_then(|v| v.as_str()).map(str::trim) {
+                if !val.is_empty() {
+                    let offset = obj.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
+                    return Some(format!("{}:{key}={val}@{offset}", call.name));
+                }
+            }
+        }
+        None
+    }
+
     /// 按本轮**模型请求**的工具调用统计只读/写类(TMR-5)。
     ///
     /// 被拒绝的写调用也算「已尝试动手」——因此看的是 `tool_calls` 而不是执行输出;
     /// 中性工具(todo/sleep 等)不增不减。
+    /// 为避免正常并行读多个不同文件在 2 轮内被误熔断:本轮若出现未读过的新目标,
+    /// 全部新目标合并计 +1(按轮而非按个);重复读已看目标或无目标参数仍逐次计 +1。
     pub(super) fn observe_tool_calls(&mut self, calls: &[ToolCallArgs]) {
         if self.config.readonly_limit.is_none() {
             return;
         }
+        let mut had_new_target = false;
+        let mut had_write = false;
         for call in calls {
             if crate::tools::tool_sets::is_readonly_probe_tool(&call.name) {
-                self.readonly_streak += 1;
+                match Self::readonly_target_key(call) {
+                    Some(key) => {
+                        if self.seen_readonly_targets.insert(key) {
+                            had_new_target = true;
+                        } else {
+                            self.readonly_streak += 1;
+                        }
+                    }
+                    None => {
+                        self.readonly_streak += 1;
+                    }
+                }
             } else if crate::tools::tool_sets::is_write_like_tool(&call.name) {
                 // 一旦真的动手(或尝试派发新执行面),本次「只读空转段」结束:
                 // 清空计数并允许下一次空转段重新提醒。
                 self.readonly_streak = 0;
+                self.seen_readonly_targets.clear();
                 self.readonly_nudged = false;
+                had_write = true;
             }
+        }
+        if had_new_target && !had_write {
+            self.readonly_streak += 1;
         }
     }
 
@@ -612,6 +650,29 @@ mod tests {
         let out = reset.evaluate("s", facts(1));
         assert!(out.stop.is_none(), "写类工具应清零只读计数");
         assert!(out.notices.is_empty());
+
+        // 并行探索多个不同文件:单轮只记 +1,不应在一轮内读 3 个不同文件就提前熔断;
+        // 但原地反复读同一目标仍逐次累计并触发提醒。
+        let mut explore = GuardState::new(GuardConfig {
+            readonly_limit: Some(2),
+            ..base_config()
+        });
+        let read_call = |path: &str| ToolCallArgs {
+            id: format!("c-{path}"),
+            name: "fs_read".into(),
+            arguments: format!(r#"{{"path":"{path}"}}"#),
+        };
+        explore.observe_tool_calls(&[read_call("a.rs"), read_call("b.rs"), read_call("c.rs")]);
+        assert!(
+            explore.evaluate("s", facts(1)).notices.is_empty(),
+            "一轮并发读 3 个新文件应按轮只计 +1,不该误提醒"
+        );
+        explore.observe_tool_calls(&[read_call("a.rs")]);
+        assert_eq!(
+            explore.evaluate("s", facts(2)).notices.len(),
+            1,
+            "重复读已看过的目标应继续累加并触发提醒"
+        );
     }
 
     /// 决策表第 6 行:无进展守卫在第 limit/2 轮提醒、第 limit 轮硬收尾;有进展重置。

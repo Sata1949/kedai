@@ -237,14 +237,16 @@ function resolveScrollRoot(el: HTMLElement | null): HTMLElement | null {
   let node: HTMLElement | null = el?.parentElement ?? null;
   while (node) {
     const style = getComputedStyle(node);
-    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return node;
+    if (/(auto|scroll)/.test(style.overflowY)) return node;
     node = node.parentElement;
   }
   return null; // 退回视口:整页滚动时 IO 默认行为正确
 }
 
 function setupObserver(): void {
-  if (typeof IntersectionObserver === 'undefined') return;
+  observer?.disconnect();
+  observer = null;
+  if (typeof IntersectionObserver === 'undefined' || mode.value !== 'full' || !scrollArea.value) return;
   observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
@@ -263,21 +265,38 @@ function setupObserver(): void {
   for (const el of observedRows.values()) observer.observe(el);
 }
 
-/**
- * 挂载后再建观察器:此时 `.sv-transcript-scroll` 已入 DOM,向上找滚动祖先才拿得到
- * 真实的 `scrollHeight/clientHeight`(挂载前两者都是 0,`resolveScrollRoot` 会误判为「不可滚」)。
- */
+/** 上提手动展开态(按 seq),避免虚拟滚动卸载行后把用户手动点开的卡片洗回折叠态 */
+const traceExpandedOverride = ref<Map<number, boolean>>(new Map());
+function isTraceExpanded(row: { seq: number; kind: string; content: string }): boolean {
+  const custom = traceExpandedOverride.value.get(row.seq);
+  if (custom !== undefined) return custom;
+  return row.kind === 'reasoning' && row.content.length <= 600;
+}
+function toggleTraceItem(seq: number, row: { seq: number; kind: string; content: string }): void {
+  const next = new Map(traceExpandedOverride.value);
+  next.set(seq, !isTraceExpanded(row));
+  traceExpandedOverride.value = next;
+}
+
 onMounted(async () => {
   await nextTick();
   setupObserver();
-  // 行元素可能在首帧后才落地(轨迹是异步加载的),补挂一次
-  for (const el of observedRows.values()) observer?.observe(el);
 });
 
-/** 切任务时整体重置窗口(旧任务的高度缓存对新任务无意义) */
+/** 档位由 legacy 切入 full 或 scrollArea 晚就位时自动重建观察器 */
+watch([mode, scrollArea], async () => {
+  await nextTick();
+  setupObserver();
+});
+
+/** 切任务时整体重置窗口与展开态(旧任务的折叠/高度缓存对新任务无意义) */
 watch(taskId, async () => {
   vmState.reset();
   observedRows.clear();
+  expandedSteps.value = new Set();
+  expandedGroups.value = new Set();
+  collapsedGroupsByUser.clear();
+  traceExpandedOverride.value = new Map();
   observer?.disconnect();
   observer = null;
   await nextTick();
@@ -292,16 +311,43 @@ function stepNameAt(index: number): string | null {
 
 const groups = computed(() => groupTrace(taskTrace.value, stepNameAt));
 
-/** 已展开的组(默认全收:档 3 的卖点就是「先看结构」) */
+/** 已展开的组(最新一组默认自动展开,用户手动收起后尊重其选择) */
 const expandedGroups = ref<Set<string>>(new Set());
+const collapsedGroupsByUser = new Set<string>();
 function toggleGroup(key: string): void {
   const next = new Set(expandedGroups.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
+  if (next.has(key)) {
+    next.delete(key);
+    collapsedGroupsByUser.add(key);
+  } else {
+    next.add(key);
+    collapsedGroupsByUser.delete(key);
+  }
   expandedGroups.value = next;
 }
+const isTaskActive = computed(
+  () => props.detail.task.status === 'running' || props.detail.task.status === 'planning',
+);
+watch(
+  () => groups.value[groups.value.length - 1]?.key,
+  (latestKey, prevKey) => {
+    // 初始打开/切换 condensed 档保持各组整齐收起；执行中增量推进到新分组时自动展开该组
+    if (
+      isTaskActive.value &&
+      latestKey &&
+      prevKey !== undefined &&
+      latestKey !== prevKey &&
+      !collapsedGroupsByUser.has(latestKey) &&
+      !expandedGroups.value.has(latestKey)
+    ) {
+      const next = new Set(expandedGroups.value);
+      next.add(latestKey);
+      expandedGroups.value = next;
+    }
+  },
+);
 
-// ===== 「正在生成」活动指示(沿用 store 的流式缓冲)=====
+// ===== 「正在生成」活动指示(沿用 store 的流式缓冲) + 智能吸底 =====
 const liveRaw = computed(() => {
   const entries = [...store.liveBuffers.entries()];
   if (entries.length === 1) return entries[0][1];
@@ -312,13 +358,28 @@ const liveRaw = computed(() => {
 
 const liveText = ref(liveRaw.value);
 let liveTimer: ReturnType<typeof setTimeout> | null = null;
+function followBottomIfNear(): void {
+  const root = resolveScrollRoot(scrollArea.value);
+  if (!root) return;
+  const dist = root.scrollHeight - root.scrollTop - root.clientHeight;
+  if (dist < 120) {
+    root.scrollTop = root.scrollHeight;
+  }
+}
 watch(liveRaw, (v) => {
   if (liveTimer) return;
   liveText.value = v;
+  void nextTick(followBottomIfNear);
   liveTimer = setTimeout(() => {
     liveTimer = null;
-    if (liveRaw.value !== liveText.value) liveText.value = liveRaw.value;
+    if (liveRaw.value !== liveText.value) {
+      liveText.value = liveRaw.value;
+      void nextTick(followBottomIfNear);
+    }
   }, 100);
+});
+watch(() => fullRows.value.length, () => {
+  void nextTick(followBottomIfNear);
 });
 
 onUnmounted(() => {
@@ -364,7 +425,12 @@ onUnmounted(() => {
             class="sv-transcript-placeholder"
           />
           <div v-else :ref="(el) => bindRow(row.seq, el)">
-            <TaskTraceItem :trace="row" :step-name="stepNameAt" />
+            <TaskTraceItem
+              :trace="row"
+              :step-name="stepNameAt"
+              :expanded="isTraceExpanded(row)"
+              @toggle="(seq) => toggleTraceItem(seq, row)"
+            />
           </div>
         </template>
       </div>
@@ -389,7 +455,8 @@ onUnmounted(() => {
             :key="row.seq"
             :trace="row"
             :step-name="stepNameAt"
-            :default-open="true"
+            :expanded="isTraceExpanded(row)"
+            @toggle="(seq) => toggleTraceItem(seq, row)"
           />
         </div>
       </div>

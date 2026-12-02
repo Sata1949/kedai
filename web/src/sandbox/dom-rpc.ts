@@ -1,6 +1,7 @@
 // dom-rpc.ts — DOM RPC 宿主端:选择器解析/jQuery 操作应用/状态镜像采集/游离元素落 DOM,及数据 op 分发(全局变量与 localStorage 持久化桥)
 import sanitizeHtml from 'sanitize-html';
 import { SCRIPT_HTML_WHITELIST, sanitizeScriptHtmlWithStyles } from './sanitize';
+import { sanitizeCssDeclarations, sanitizeStyleAttribute } from '../cssSanitize';
 import { applyDraggable, bindGlobalEvents, type DomEventContext } from './draggable';
 import {
   CHANNEL,
@@ -339,12 +340,12 @@ function buildCreatedElement(
   tmp.innerHTML = sanitizeForContainer(container, String(spec.html ?? ''));
   const el = (tmp.firstElementChild as HTMLElement | null) ?? doc.createElement('div');
   if (spec.addClass) el.classList.add(...String(spec.addClass).split(/\s+/).filter(Boolean));
-  // attr/css 记录的属性与内联样式落 DOM(悬浮球 id/position:fixed/z-index 由此生效)
+  // attr/css 经与静态清洗同源的安全白名单校验后落 DOM(F-P0-1)
   if (spec.attrs && typeof spec.attrs === 'object') {
-    for (const [k, v] of Object.entries(spec.attrs)) el.setAttribute(k, String(v ?? ''));
+    for (const [k, v] of Object.entries(spec.attrs)) safeSetAttribute(el, k, v);
   }
   if (spec.css && typeof spec.css === 'object' && el.style) {
-    for (const [k, v] of Object.entries(spec.css)) el.style.setProperty(cssPropName(k), String(v ?? ''));
+    for (const [k, v] of Object.entries(spec.css)) safeSetCssProperty(el, k, v);
   }
   if (typeof spec.text === 'string') el.textContent = spec.text;
   else if (typeof spec.innerHtml === 'string') el.innerHTML = sanitizeForContainer(container, spec.innerHtml);
@@ -386,9 +387,83 @@ function buildCreatedElement(
   return el;
 }
 
-/** CSS 键名归一:JS 驼峰(zIndex)与 CSS 短横(z-index)都接受 */
+/** CSS 键名归一:自定义属性(--*)保留原始大小写,标准属性将 JS 驼峰(zIndex)转为短横小写(z-index) */
 function cssPropName(key: string): string {
-  return /[A-Z]/.test(key) ? key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`) : key;
+  const trimmed = key.trim();
+  if (trimmed.startsWith('--')) return trimmed;
+  return /[A-Z]/.test(trimmed) ? trimmed.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).toLowerCase() : trimmed.toLowerCase();
+}
+
+/** F-P0-1:允许脚本经 attr()/spec.attrs 写入的安全 HTML/SVG 属性白名单 */
+const SAFE_ATTR_WHITELIST = new Set(
+  'id class title role alt width height type name value placeholder checked disabled selected multiple readonly min max step maxlength size rows cols for colspan rowspan scope target rel tabindex open dir lang align valign border cellpadding cellspacing viewbox preserveaspectratio d fill stroke stroke-width stroke-linecap stroke-linejoin opacity fill-opacity stroke-opacity fill-rule clip-rule transform cx cy r rx ry x y x1 y1 x2 y2 points offset stop-color stop-opacity gradientunits gradienttransform spreadmethod'.split(' '),
+);
+
+/** F-P0-1:安全写入属性(拦截 on*、保留 data-kd-*、危险协议与未清洗 style) */
+function safeSetAttribute(el: HTMLElement, rawName: string, rawValue: unknown): void {
+  const name = rawName.trim();
+  const lower = name.toLowerCase();
+  if (!name || !/^[a-zA-Z][\w:-]*$/.test(name)) return;
+  if (lower.startsWith('on') || lower.startsWith('data-kd-') || lower === 'srcdoc' || lower === 'formaction' || lower === 'xlink:href') {
+    return;
+  }
+  const val = String(rawValue ?? '');
+  if (lower === 'style') {
+    const clean = sanitizeStyleAttribute(val);
+    if (clean) el.setAttribute('style', clean);
+    else el.removeAttribute('style');
+    return;
+  }
+  const tag = el.tagName ? el.tagName.toLowerCase() : '';
+  if (lower === 'href') {
+    const trimmed = val.trim();
+    if (tag === 'a' && (/^https?:\/\//i.test(trimmed) || /^#[\w-]*$/.test(trimmed))) {
+      el.setAttribute('href', trimmed);
+      if (el.getAttribute('target') === '_blank' && !el.getAttribute('rel')) {
+        el.setAttribute('rel', 'noopener noreferrer');
+      }
+    } else if (tag === 'use' && /^#[\w-]+$/.test(trimmed)) {
+      el.setAttribute('href', trimmed);
+    }
+    return;
+  }
+  if (lower === 'src') {
+    const trimmed = val.trim();
+    if (tag === 'img' && (/^https?:\/\//i.test(trimmed) || /^data:image\//i.test(trimmed))) {
+      el.setAttribute('src', trimmed);
+    }
+    return;
+  }
+  const allowed =
+    SAFE_ATTR_WHITELIST.has(lower) ||
+    /^aria-[a-z0-9-]+$/.test(lower) ||
+    (/^data-[a-z0-9_-]+$/.test(lower) && !lower.startsWith('data-kd-'));
+  if (!allowed) return;
+  el.setAttribute(name, val);
+  if (tag === 'a' && lower === 'target' && val.trim() === '_blank' && !el.getAttribute('rel')) {
+    el.setAttribute('rel', 'noopener noreferrer');
+  }
+}
+
+/** F-P0-1:安全写入单条内联 CSS(空值走 removeProperty 兼容 show/fadeIn;非空经 sanitizeCssDeclarations) */
+function safeSetCssProperty(el: HTMLElement, rawProp: string, rawValue: unknown): void {
+  if (!el.style) return;
+  const prop = cssPropName(rawProp);
+  if (!/^--[\w-]+$|^[a-z-]+$/.test(prop)) return;
+  const raw = String(rawValue ?? '').trim();
+  if (!raw) {
+    el.style.removeProperty(prop);
+    return;
+  }
+  const importantMatch = /\s*!important\s*$/i.exec(raw);
+  const pureVal = importantMatch ? raw.slice(0, importantMatch.index).trim() : raw;
+  const priority = importantMatch ? 'important' : '';
+  const cleaned = sanitizeCssDeclarations(`${prop}: ${pureVal}`);
+  if (!cleaned) return;
+  const colon = cleaned.indexOf(':');
+  if (colon <= 0) return;
+  const cleanVal = cleaned.slice(colon + 1).trim();
+  if (cleanVal) el.style.setProperty(prop, cleanVal, priority);
 }
 
 /** jQuery 风格 DOM 操作(经 RPC 转发到宿主容器;事件 target 仅使用本次执行内的受控句柄) */
@@ -421,6 +496,8 @@ export function applyJq(
     targetWindow,
     nonce,
     container,
+    targets,
+    nextTargetId,
     controlsProvider: () => gatherControls(container),
     registerEventListener,
     elementStateProvider: elementState,
@@ -453,7 +530,7 @@ export function applyJq(
         if (Number.isFinite(value)) for (const el of els) el[key] = value;
         return true;
       }
-      for (const el of els) el.style.setProperty(cssPropName(String(args[0])), String(args[1] ?? ''));
+      for (const el of els) safeSetCssProperty(el, String(args[0] ?? ''), args[1]);
       return true;
     case 'addClass':
       for (const el of els) el.classList.add(...String(args[0] ?? '').split(/\s+/).filter(Boolean));
@@ -478,27 +555,27 @@ export function applyJq(
       for (const el of els) (el as HTMLInputElement).value = String(args[0] ?? '');
       return true;
     case 'prop': {
-      // jQuery prop:checkbox/select 的 checked/disabled 等布尔属性
+      // F-P0-1:仅放行受控表单/UI 属性白名单,彻底阻断 innerHTML/outerHTML/onclick 等任意宿主属性写入
       const name = String(args[0] ?? '');
-      const value = args[1];
-      if (name === 'checked') {
-        for (const el of els) (el as HTMLInputElement).checked = Boolean(value);
-      } else if (name === 'disabled') {
-        for (const el of els) (el as HTMLInputElement).disabled = Boolean(value);
-      } else if (name === 'value') {
-        for (const el of els) (el as HTMLInputElement).value = String(value ?? '');
-      } else if (value === undefined) {
-        return first ? (first as HTMLInputElement)[name as keyof HTMLInputElement] : undefined;
-      } else {
-        // name 为脚本传入的动态属性名:keyof HTMLInputElement 的键集含 DOM lib 只读属性,直接索引赋值触发 TS2540;
-        // 断言为可变视图仅是类型层面放行(对齐项目内 as unknown as Record 惯例),运行时仍是 el[name] = value
-        for (const el of els) (el as unknown as Record<string, unknown>)[name] = value;
+      const hasVal = args.length >= 2 && args[1] !== undefined;
+      const setAll = (fn: (el: HTMLElement) => void) => { for (const el of els) fn(el); return true; };
+      if (name === 'checked' || name === 'disabled' || name === 'readOnly' || name === 'indeterminate') {
+        return hasVal ? setAll((el) => { (el as HTMLInputElement)[name] = Boolean(args[1]); }) : Boolean((first as HTMLInputElement | undefined)?.[name]);
       }
-      return true;
+      if (name === 'selected') return hasVal ? setAll((el) => { (el as HTMLOptionElement).selected = Boolean(args[1]); }) : Boolean((first as HTMLOptionElement | undefined)?.selected);
+      if (name === 'multiple') return hasVal ? setAll((el) => { (el as HTMLSelectElement).multiple = Boolean(args[1]); }) : Boolean((first as HTMLSelectElement | undefined)?.multiple);
+      if (name === 'open') return hasVal ? setAll((el) => { (el as HTMLDetailsElement).open = Boolean(args[1]); }) : Boolean((first as HTMLDetailsElement | undefined)?.open);
+      if (name === 'value') return hasVal ? setAll((el) => { (el as HTMLInputElement).value = String(args[1] ?? ''); }) : String((first as HTMLInputElement | undefined)?.value ?? '');
+      if (name === 'selectedIndex' || name === 'tabIndex') {
+        if (!hasVal) return Number((first as HTMLSelectElement | undefined)?.[name] ?? (name === 'selectedIndex' ? -1 : 0));
+        const n = Number(args[1]);
+        return Number.isFinite(n) ? setAll((el) => { (el as HTMLSelectElement)[name] = n; }) : true;
+      }
+      return hasVal ? false : undefined;
     }
     case 'attr':
       if (args.length === 1) return first ? first.getAttribute(String(args[0])) ?? '' : '';
-      for (const el of els) el.setAttribute(String(args[0]), String(args[1] ?? ''));
+      for (const el of els) safeSetAttribute(el, String(args[0] ?? ''), args[1]);
       return true;
     case 'trigger': {
       // 触发事件(change 等);宿主已注册的监听器(经 on RPC)会收到 dispatchEvent

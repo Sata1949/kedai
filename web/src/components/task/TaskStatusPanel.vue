@@ -28,6 +28,20 @@ const { runCurrent, stopCurrent, removeTask } = useTaskActions();
 const task = computed(() => props.detail.task);
 const taskMode = computed<TaskRunMode>(() => task.value.task_mode ?? 'legacy');
 const taskModeLabel = computed(() => MODE_LABELS[taskMode.value]);
+const isPlanned = computed(() => task.value.status === 'planned');
+const isTerminal = computed(() =>
+  task.value.status === 'done' ||
+  task.value.status === 'partial' ||
+  task.value.status === 'error' ||
+  task.value.status === 'ended',
+);
+/** 长目标在 sticky 表头默认折为 2 行，点击可切换展开全文 */
+const titleExpanded = ref(false);
+const titleLong = computed(() => task.value.title.length > 64 || task.value.title.includes('\n'));
+function scrollToApproval(): void {
+  const el = document.querySelector<HTMLElement>('.sv-task-approval');
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 /** 工具授权档位(2026-11-06):新任务恒有值;旧任务为 null/缺省 = 改动前的规则,
  *  此时不渲染该格(不把「旧行为」渲染成一行噪音)。 */
@@ -122,17 +136,34 @@ async function copyWorkspacePath(): Promise<void> {
     <div class="sv-task-head">
       <div class="sv-task-head-copy">
         <span class="sv-task-head-kicker">任务 / TASK</span>
-        <div class="sv-task-head-title">
+        <div
+          class="sv-task-head-title"
+          :class="{ clamped: titleLong && !titleExpanded, expandable: titleLong }"
+          :title="titleLong ? (titleExpanded ? '点击收起标题' : task.title) : undefined"
+          @click="titleLong && (titleExpanded = !titleExpanded)"
+        >
           <span class="sv-supreme pink-deep" />
-          {{ task.title }}
+          <span class="sv-task-head-title-text">{{ task.title }}</span>
         </div>
       </div>
       <div class="sv-task-head-actions">
         <button
-          v-if="!running"
+          v-if="isPlanned"
+          class="sv-btn primary sv-btn-sm"
+          title="前往审批区批准或修订计划"
+          @click="scrollToApproval"
+        >↓ 去审批</button>
+        <button
+          v-else-if="!running && isTerminal"
+          class="sv-btn ghost sv-btn-sm"
+          title="清空当前进度与结果并从头重跑(需确认)"
+          @click="runCurrent(true)"
+        >↺ 重跑</button>
+        <button
+          v-else-if="!running"
           class="sv-btn primary sv-btn-sm"
           title="执行(重新)此任务"
-          @click="runCurrent"
+          @click="runCurrent(false)"
         >▶ 执行</button>
         <button
           v-else
@@ -296,6 +327,14 @@ async function copyWorkspacePath(): Promise<void> {
   letter-spacing: -0.01em;
 }
 .sv-task-head-title .sv-supreme { flex: none; margin-top: var(--space-1-5); }
+.sv-task-head-title.expandable { cursor: pointer; }
+.sv-task-head-title-text { min-width: 0; }
+.sv-task-head-title.clamped .sv-task-head-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .sv-task-head-actions .sv-btn { min-height: var(--control-h-sm); }
 
 /* 状态矩阵:一格一项,发丝分隔;状态色只改文字/左侧记号,不画彩色盒子。

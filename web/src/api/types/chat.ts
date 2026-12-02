@@ -18,8 +18,10 @@ export type SseEvent =
   | { type: 'token'; text: string }
   /** 隐藏草稿(deep/agent 流程第 1 步产物,RPFLOW):不进消息气泡,仅 Agent 面板折叠展示 */
   | { type: 'draft'; text: string }
-  /** 思考正文增量(TMSHOW-1):仅任务侧透出(后端 emit_reasoning 开关),聊天侧恒不发送 */
+  /** 思考正文增量(推理模型 reasoning_content / reasoning / <think> 分块,由 emit_reasoning 开关控制) */
   | { type: 'reasoning'; text: string }
+  /** 正文整段替换(RP Flow 反思定点修正或回退重试清屏) */
+  | { type: 'content_replace'; content: string; clear_thinking?: boolean }
   | { type: 'step'; step: string; detail?: string; index?: number; total?: number }
   | { type: 'tool_call'; name: string; input: unknown; call_id?: string; render_kind?: string; origin?: string }
   | {

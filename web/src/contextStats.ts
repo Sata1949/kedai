@@ -29,9 +29,9 @@ export interface RecommendedSetting {
 export const RECOMMENDED_SETTINGS: RecommendedSetting[] = [
   {
     key: 'mvu_vars_position',
-    label: '变量状态注入 system',
-    value: 'system',
-    desc: 'mvu 状态块并入 system 角色,system + 早期历史前缀保持稳定,前缀缓存友好',
+    label: '变量状态注入用户消息尾部',
+    value: 'user_tail',
+    desc: 'mvu 状态块放到最新用户消息尾部，变量更新不污染 system + 早期历史，前缀缓存友好',
   },
   {
     key: 'render_html',

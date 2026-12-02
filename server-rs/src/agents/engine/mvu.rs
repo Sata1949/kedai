@@ -112,12 +112,15 @@ fn compute_first_message_update(slot: &FirstMessageStatusSlot, text: &str) -> Op
     Some(slot.content.replacen(last, text, 1))
 }
 
-/// 本轮状态栏文本返回决策(纯函数):只要存在首楼槽位(含占位符 / 无锚点首楼 /
-/// 有锚点可替换),状态文本就作为本轮气泡显示(extra.status_bar);仅当找不到首楼
-/// 槽位时返回 None。防止「无锚点首轮」把状态文本吞掉(碧蓝卡开场无占位符场景)。
-fn round_status_bar_text(slot: Option<&FirstMessageStatusSlot>, text: &str) -> Option<String> {
-    slot?;
-    Some(text.to_string())
+/// 本轮状态栏文本返回决策(纯函数):无论是否存在首楼槽位(含无开场白首轮),
+/// 只要状态文本非空即返回作为本轮气泡显示(extra.status_bar),防止无开场白首轮被静默吞掉。
+fn round_status_bar_text(_slot: Option<&FirstMessageStatusSlot>, text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
 }
 
 /// 更新首楼状态栏:返回状态栏文本作为本轮气泡显示(extra.status_bar)。
@@ -200,13 +203,14 @@ fn mvu_status_tools() -> Vec<ToolDefinition> {
     ]
 }
 
-/// 第二次输出(静默)生成结果:正文文本 + 工具调用(不向客户端流式转发协议内容)
+/// 第二次输出(静默)生成结果:正文文本 + 工具调用 + Token 用量(不向客户端流式转发协议内容)
 struct StatusCallOutput {
     text: String,
     tool_calls: Vec<ToolCallArgs>,
+    usage: TokenUsage,
 }
 
-/// 调连接器生成状态更新(拼接 Token 分块 + 收集工具调用;协议内容不流式转发给客户端)
+/// 调连接器生成状态更新(拼接 Token 分块 + 收集工具调用与 TokenUsage;协议内容不流式转发给客户端)
 async fn generate_status_call(
     connector: &Connector,
     messages: &[LlmMessage],
@@ -219,16 +223,50 @@ async fn generate_status_call(
         .map_err(|e| format!("状态更新生成失败:{e}"))?;
     let mut text = String::new();
     let mut tool_calls = Vec::new();
+    let mut usage = TokenUsage::default();
     for c in chunks {
         match c {
             LlmStreamChunk::Token(t) => text.push_str(&t),
-            LlmStreamChunk::ToolCall(call) if !call.id.is_empty() && !call.name.is_empty() => {
+            LlmStreamChunk::ToolCall(mut call) if !call.name.is_empty() => {
+                if call.id.is_empty() {
+                    call.id = format!("mvu_call_{}", tool_calls.len());
+                }
                 tool_calls.push(call);
+            }
+            LlmStreamChunk::Usage {
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+                prompt_cache_hit_tokens,
+                prompt_cache_miss_tokens,
+                ..
+            } => {
+                usage.prompt_tokens = prompt_tokens;
+                usage.completion_tokens = completion_tokens;
+                usage.total_tokens = if total_tokens > 0 {
+                    total_tokens
+                } else {
+                    prompt_tokens + completion_tokens
+                };
+                usage.prompt_cache_hit_tokens = prompt_cache_hit_tokens;
+                usage.prompt_cache_miss_tokens = prompt_cache_miss_tokens;
             }
             _ => {}
         }
     }
-    Ok(StatusCallOutput { text, tool_calls })
+    Ok(StatusCallOutput {
+        text,
+        tool_calls,
+        usage,
+    })
+}
+
+fn add_mvu_usage(acc: &mut TokenUsage, delta: &TokenUsage) {
+    acc.prompt_tokens += delta.prompt_tokens;
+    acc.completion_tokens += delta.completion_tokens;
+    acc.total_tokens += delta.total_tokens;
+    acc.prompt_cache_hit_tokens += delta.prompt_cache_hit_tokens;
+    acc.prompt_cache_miss_tokens += delta.prompt_cache_miss_tokens;
 }
 
 /// 状态栏/变量生成所用连接器(HB-7 接线,纯函数便于单测):
@@ -271,6 +309,7 @@ pub(super) async fn generate_mvu_status(
     flag: &AbortFlag,
     contract: Option<&crate::contracts::Contract>,
     turn_id: u64,
+    total_usage: &mut TokenUsage,
 ) -> Result<
     (
         Option<Value>,
@@ -320,19 +359,22 @@ pub(super) async fn generate_mvu_status(
     };
     p.temperature = mvu_temperature.unwrap_or(0.3);
     p.tools = mvu_status_tools();
-    // 结构化输出意图(2026-10-03 VISION-L6 首批消费点):本调用产出本就是工具的 JSON
-    // 参数,连接声明 supports_structured_output 时由连接器按方言下发(response_format /
-    // text.format);anthropic 或位关路径自动跳过,工具调用与既有回退协议不受影响。
-    p.response_format = Some(crate::models::types::ResponseFormat::Json);
+    // 有 tools 时不得同时下发 ResponseFormat::Json(OpenAI/DeepSeek 等兼容端点会 400 或抑制 tool_calls)
+    p.response_format = None;
     let base = engine.connector.read().await.clone();
     // HB-7:变量两步生成的独立模型档(此前是「可落盘、无通路、无消费」的死配置)。
     // 非空时用 with_model 复制一个连接器(保留 base_url/api_key),只影响这一次调用。
     let connector = status_call_connector(&base, mvu_model.as_deref());
     let mut out = generate_status_call(&connector, &messages, &p, abort).await?;
-    // deepseek 偶发空输出:提高温度重试一次(重试兜底固定 0.7,与独立温度档语义分离)
+    add_mvu_usage(total_usage, &out.usage);
+    // 空输出兜底重试:提高温度(若推理烧光预算则同步翻倍 max_tokens),重试用量同样计入 total_usage
     if out.text.trim().is_empty() && out.tool_calls.is_empty() {
         p.temperature = 0.7;
+        if out.usage.completion_tokens > 0 {
+            p.max_tokens = (p.max_tokens.saturating_mul(2)).clamp(2048, 8192);
+        }
         out = generate_status_call(&connector, &messages, &p, abort).await?;
+        add_mvu_usage(total_usage, &out.usage);
     }
     drop(connector);
     let mut vars_snapshot: Option<Value> = None;
@@ -473,22 +515,20 @@ pub(super) async fn generate_mvu_status(
 fn status_bar_tag_re() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r"(?is)<StatusBar\b[^>]*>[\s\S]*?</StatusBar\s*>")
+        regex::Regex::new(r"(?is)<\s*StatusBar\b[^>]*>([\s\S]*?)</\s*StatusBar\s*>")
             .expect("StatusBar 剥离正则为常量,编译必然成功")
     })
 }
 
-/// 提取 <StatusBar>...</StatusBar> 中的状态栏文本(容错:无匹配返回 None)
 /// 剥离正文中的 <StatusBar>…</StatusBar> 协议标签(状态栏文本由两步生成单独落库)。
 pub(super) fn strip_status_bar_tag(text: &str) -> String {
     status_bar_tag_re().replace_all(text, "").to_string()
 }
 
+/// 提取 <StatusBar>...</StatusBar> 中的状态栏文本(大小写不敏感,容忍属性与空白)。
 fn extract_status_bar(text: &str) -> Option<String> {
-    let start = text.find("<StatusBar>")?;
-    let rest = &text[start + "<StatusBar>".len()..];
-    let end = rest.find("</StatusBar>")?;
-    let bar = rest[..end].trim();
+    let cap = status_bar_tag_re().captures(text)?;
+    let bar = cap.get(1)?.as_str().trim();
     if bar.is_empty() {
         None
     } else {
@@ -748,8 +788,9 @@ mod tests {
             round_status_bar_text(Some(&slot_no_anchor), "好感度 0→3").as_deref(),
             Some("好感度 0→3")
         );
-        // 无首楼槽位 → None
-        assert_eq!(round_status_bar_text(None, "状态"), None);
+        // 无首楼槽位(无开场白首轮)同样应保留状态栏供本轮气泡显示;仅空文本返回 None
+        assert_eq!(round_status_bar_text(None, "状态").as_deref(), Some("状态"));
+        assert_eq!(round_status_bar_text(None, "   "), None);
     }
 
     /// mvu_status_tools:两个工具、必填参数形状
@@ -794,5 +835,11 @@ mod tests {
         assert_eq!(strip_status_bar_tag("x<statusbar>s</statusbar>y"), "xy");
         // 无标签原样返回
         assert_eq!(strip_status_bar_tag("普通正文"), "普通正文");
+        // extract_status_bar 大小写不敏感且容忍属性与空白
+        assert_eq!(
+            extract_status_bar("前文<statusbar type=\"hud\"> 好感度+1 </StatusBar >后文").as_deref(),
+            Some("好感度+1")
+        );
+        assert_eq!(extract_status_bar("<STATUSBAR>  </statusbar>"), None);
     }
 }

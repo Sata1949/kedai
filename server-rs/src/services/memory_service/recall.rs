@@ -5,18 +5,15 @@ use std::collections::HashSet;
 // 子模块内统一用 super::* 拿到 mod.rs 的公共词汇(类型/常量)与 re-export 的自由函数。
 use super::*;
 
-/// 注入候选精选(纯函数):selected=1 的条目按
-/// (pinned DESC, usage_count DESC, last_usage DESC, id DESC) 排序取前 limit 条。
-/// id 作最终 tie-break 保证确定性——记忆集合未变时输出顺序逐字节稳定(前缀缓存前提)。
+/// 通道 2 向量混合召回最低相似度阈值:过滤高维嵌入空间中无关句子的非零余弦噪音
+pub const RECALL_MIN_SIMILARITY: f64 = 0.35;
+
+/// 注入候选精选(纯函数):selected=1 的条目按 (pinned DESC, id ASC) 稳定排序取前 limit 条。
+/// 刻意不依赖 usage_count / last_usage:每轮 touch() 递增计数时不再扰动前部记忆槽顺序,
+/// 保证 system + 早期历史前缀逐字节稳定(Prompt Cache 命中率关键前提)。
 pub fn select_for_injection(entries: &[MemoryEntry], limit: usize) -> Vec<&MemoryEntry> {
     let mut picked: Vec<&MemoryEntry> = entries.iter().filter(|e| e.selected).collect();
-    picked.sort_by(|a, b| {
-        b.pinned
-            .cmp(&a.pinned)
-            .then(b.usage_count.cmp(&a.usage_count))
-            .then(b.last_usage.cmp(&a.last_usage))
-            .then(b.id.cmp(&a.id))
-    });
+    picked.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(a.id.cmp(&b.id)));
     picked.truncate(limit);
     picked
 }
@@ -73,16 +70,20 @@ pub fn select_recall_hybrid<'a>(
             } else {
                 jaccard_similarity(&query_tokens, &tokenize_for_similarity(&e.content))
             };
-            let score = match (query_vec, entry_vecs.get(&e.id)) {
+            let (score, threshold) = match (query_vec, entry_vecs.get(&e.id)) {
                 (Some(qv), Some(ev)) if !qv.is_empty() && !ev.is_empty() => {
                     let cos = crate::services::embedding_service::cosine_similarity(qv, ev) as f64;
                     // 余弦可能为负(方向相反);钳到 0 避免负分压过词面匹配
                     let cos = cos.max(0.0);
-                    cos * RECALL_VEC_WEIGHT + jac * RECALL_JACCARD_WEIGHT
+                    (
+                        cos * RECALL_VEC_WEIGHT + jac * RECALL_JACCARD_WEIGHT,
+                        RECALL_MIN_SIMILARITY,
+                    )
                 }
-                _ => jac,
+                // 纯词面回退(无向量):任意正 Jaccard 交集即命中(中文 bigram 词面匹配天然偏低)
+                _ => (jac, f64::EPSILON),
             };
-            (score > 0.0).then_some((score, e))
+            (score >= threshold).then_some((score, e))
         })
         .collect();
     scored.sort_by(|(sa, a), (sb, b)| {

@@ -72,6 +72,9 @@ pub(super) fn apply(
     if let Some(v) = body.undo_enabled {
         s.undo_enabled = v;
     }
+    if let Some(v) = body.emit_reasoning {
+        s.emit_reasoning = v;
+    }
     // 子智能体嵌套深度上限(1..=4,越界拒绝)。TM-SET-3:直写扁平(全局字段)——
     // agentgo 工具运行期读全局快照,模式覆盖永不生效。
     if let Some(v) = body.subagent_max_depth {

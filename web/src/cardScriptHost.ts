@@ -19,7 +19,8 @@ import { emptyVariables } from './mvu/variables';
 import { getCharacterWorldEntries, saveCharacterWorldEntries } from './api/worldbooks';
 import { getPromptInject, savePromptInject } from './api/settings';
 import type { WorldBookEntry } from './api/types';
-import type { CardScript } from './cardScripts';
+import { visibleCardScriptButtonsOf, type CardScript } from './cardScripts';
+import { clearCardScriptButtons, setStaticCardScriptButtons } from './utils/cardScriptButtons';
 
 /** 聊天消息视图(getChatMessages 的数据源;由调用方注入以便测试与解耦 store) */
 export interface CardChatMessage {
@@ -208,6 +209,16 @@ export function makeCardScriptRpcExtensions(
         if (idx < 0 || idx >= msgs.length) return { handled: true, value: [] };
         return { handled: true, value: [toHelperChatMessage(msgs[idx])] };
       }
+      case 'chat-last-id': {
+        const msgs = opts.readMessages();
+        return { handled: true, value: msgs.length - 1 };
+      }
+      case 'chat-messages-set': {
+        return {
+          handled: true,
+          value: { ok: false, reason: '当前隔离沙箱为只读消息视图，未开启直接改写历史消息' },
+        };
+      }
       case 'floors-get': {
         return { handled: true, value: await readFloorSummaries() };
       }
@@ -249,6 +260,7 @@ let queue: Promise<unknown> = Promise.resolve();
 export function cleanupCardScriptSandbox(): void {
   const prev = active;
   active = null;
+  clearCardScriptButtons();
   for (const cleanup of prev?.cleanups ?? []) {
     try {
       cleanup();
@@ -312,6 +324,7 @@ async function ensureInner(opts: CardScriptHostOptions): Promise<void> {
     return true;
   });
   if (runnable.length === 0) return;
+  setStaticCardScriptButtons(visibleCardScriptButtonsOf(runnable));
   // 运行期 <style> 通道的作用域锚点:容器带上 data-kd-scope 后,脚本注入的样式段
   // 经声明级清洗 + 容器作用域化落 DOM(dom-rpc sanitizeForContainer;测试 mock 容器
   // 未必实现 setAttribute,缺失时跳过作用域化只清洗)

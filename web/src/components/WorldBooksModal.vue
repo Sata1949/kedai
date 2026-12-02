@@ -9,6 +9,8 @@ import * as api from '../api';
 import SkeletonBlock from './SkeletonBlock.vue';
 import WorldBookEntryEditor from './WorldBookEntryEditor.vue';
 import { diffEntryIds, isRenderableEntry } from '../utils/worldBookEntryDiff';
+import { useDialogFocus } from '../composables/useDialogFocus';
+import { askConfirm } from '../composables/useFeedback';
 
 const store = useAppStore();
 const { worldBooks, characters, currentCharacter, currentCharacterId } = storeToRefs(store);
@@ -24,9 +26,28 @@ const bindCurrent = ref(true);
 const charEntries = ref<api.WorldBookEntry[]>([]);
 const charEntriesLoaded = ref(false);
 const charSaving = ref(false);
+const charDirty = ref(false);
+const charQuery = ref('');
+const charRenderLimit = ref(30);
 const charMsg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null);
 /** 打开时的条目 id 基线:保存时用它算显式 removed/added,不能靠「视图内没有」猜删除 */
 const charBaseline = ref<Set<number>>(new Set());
+
+function matchesEntryQuery(e: api.WorldBookEntry, q: string): boolean {
+  const kw = q.trim().toLowerCase();
+  if (!kw) return true;
+  if ((e.comment ?? '').toLowerCase().includes(kw)) return true;
+  if ((e.keys ?? []).some((k) => k.toLowerCase().includes(kw))) return true;
+  if ((e.keys_secondary ?? []).some((k) => k.toLowerCase().includes(kw))) return true;
+  return (e.content ?? '').toLowerCase().includes(kw);
+}
+
+const filteredCharEntries = computed(() =>
+  charEntries.value
+    .map((entry, rawIndex) => ({ entry, rawIndex }))
+    .filter(({ entry }) => matchesEntryQuery(entry, charQuery.value)),
+);
+const visibleCharEntries = computed(() => filteredCharEntries.value.slice(0, charRenderLimit.value));
 
 function idSet(entries: api.WorldBookEntry[]): Set<number> {
   return new Set(entries.map((e) => e.id));
@@ -68,6 +89,8 @@ async function loadCharacterEntries(): Promise<void> {
     charEntries.value = await api.getCharacterWorldEntries(cid);
     normalizeRoles(charEntries.value);
     charBaseline.value = idSet(charEntries.value);
+    charDirty.value = false;
+    charRenderLimit.value = 30;
   } catch (err) {
     charMsg.value = { kind: 'err', text: `加载角色卡世界书失败:${(err as Error).message}` };
   } finally {
@@ -93,6 +116,7 @@ async function saveCharacterEntries(): Promise<void> {
     const merged = mergeSavedDraft(draft, saved, charBaseline.value);
     charEntries.value = merged.entries;
     charBaseline.value = merged.baseline;
+    charDirty.value = false;
     charMsg.value = { kind: 'ok', text: '角色卡世界书已保存(下次发送生效)' };
     setTimeout(() => (charMsg.value = null), 2500);
   } catch (err) {
@@ -110,6 +134,9 @@ const entryDrafts = ref<Record<string, api.WorldBookEntry[]>>({});
 /** 打开编辑器时的条目 id 基线:保存时算显式 removed/added */
 const entryBaselines = ref<Record<string, Set<number>>>({});
 const entrySaving = ref<Record<string, boolean>>({});
+const bookDirty = ref(false);
+const bookQuery = ref('');
+const bookRenderLimit = ref(30);
 const entryMsg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
 const editCount = computed(() => (editingBookId.value && entryDrafts.value[editingBookId.value] ? entryDrafts.value[editingBookId.value].length : 0));
@@ -119,6 +146,12 @@ const editingBook = computed(() => worldBooks.value.find((b) => b.id === editing
 const editingEntries = computed(() =>
   editingBookId.value ? entryDrafts.value[editingBookId.value] ?? [] : [],
 );
+const filteredEditingEntries = computed(() =>
+  editingEntries.value
+    .map((entry, rawIndex) => ({ entry, rawIndex }))
+    .filter(({ entry }) => matchesEntryQuery(entry, bookQuery.value)),
+);
+const visibleEditingEntries = computed(() => filteredEditingEntries.value.slice(0, bookRenderLimit.value));
 /** 当前草稿是否保存中(模板不再直接索引可能为 null 的 id) */
 const editingSaving = computed(() =>
   editingBookId.value ? !!entrySaving.value[editingBookId.value] : false,
@@ -136,6 +169,9 @@ async function openEntries(b: api.WorldBookRecord): Promise<void> {
     entryDrafts.value[b.id] = entries;
     entryBaselines.value[b.id] = idSet(entries);
     editingBookId.value = b.id;
+    bookDirty.value = false;
+    bookQuery.value = '';
+    bookRenderLimit.value = 30;
   } catch (err) {
     delete entryBaselines.value[b.id];
     listOpError.value = `加载条目失败:${(err as Error).message}`;
@@ -148,34 +184,46 @@ function addEntryRow(): void {
   if (!draft) return;
   const maxId = draft.reduce((m, e) => Math.max(m, e.id), 0);
   draft.push({ id: maxId + 1, comment: '新条目', keys: [], regex: null, use_regex: false, constant: false, enabled: true, content: '', position: 1 });
+  bookDirty.value = true;
+  if (draft.length > bookRenderLimit.value) bookRenderLimit.value = draft.length;
 }
 
 function addCharEntryRow(): void {
   const maxId = charEntries.value.reduce((m, e) => Math.max(m, e.id), 0);
   charEntries.value.push({ id: maxId + 1, comment: '新条目', keys: [], regex: null, use_regex: false, constant: false, enabled: true, content: '', position: 1 });
+  charDirty.value = true;
+  if (charEntries.value.length > charRenderLimit.value) charRenderLimit.value = charEntries.value.length;
 }
 
-function removeEntryRow(draft: api.WorldBookEntry[], i: number): void {
+function removeEntryRow(draft: api.WorldBookEntry[], i: number, isChar = false): void {
   draft.splice(i, 1);
+  if (isChar) charDirty.value = true;
+  else bookDirty.value = true;
 }
 
 /** 子组件字段补丁：写回父级草稿对象（两套编辑器共用;不改数组引用,保存逻辑照旧读草稿） */
-function applyEntryPatch(entry: api.WorldBookEntry, key: keyof api.WorldBookEntry, value: unknown): void {
+function applyEntryPatch(entry: api.WorldBookEntry, key: keyof api.WorldBookEntry, value: unknown, isChar = false): void {
   Object.assign(entry, { [key]: value });
+  if (isChar) charDirty.value = true;
+  else bookDirty.value = true;
 }
 
 /** 常驻/触发切换并联动注入位置:常驻 → 位置3(常态),触发 → 位置1(激发),与 6 层规范对齐 */
-function toggleConstant(en: api.WorldBookEntry): void {
+function toggleConstant(en: api.WorldBookEntry, isChar = false): void {
   en.constant = !en.constant;
   en.position = en.constant ? 3 : 1;
+  if (isChar) charDirty.value = true;
+  else bookDirty.value = true;
 }
 
 /** 组内上移/下移(常态/激发各一组,不跨组);移动后重排 order */
-function moveEntryRow(draft: api.WorldBookEntry[], i: number, dir: -1 | 1): void {
+function moveEntryRow(draft: api.WorldBookEntry[], i: number, dir: -1 | 1, isChar = false): void {
   const to = i + dir;
   if (to < 0 || to >= draft.length) return;
   [draft[i], draft[to]] = [draft[to], draft[i]];
   draft.forEach((e, idx) => (e.order = idx));
+  if (isChar) charDirty.value = true;
+  else bookDirty.value = true;
 }
 
 // `_b` 为调用点签名保留(整本记录当前不需要),故以 _ 前缀表达有意未用
@@ -198,6 +246,7 @@ async function saveEntries(_b: api.WorldBookRecord): Promise<void> {
     const merged = mergeSavedDraft(draft, saved, baseline);
     entryDrafts.value[id] = merged.entries;
     entryBaselines.value[id] = merged.baseline;
+    bookDirty.value = false;
     entryMsg.value = { kind: 'ok', text: '条目已保存(下次发送生效)' };
     setTimeout(() => (entryMsg.value = null), 2500);
   } catch (err) {
@@ -207,9 +256,20 @@ async function saveEntries(_b: api.WorldBookRecord): Promise<void> {
   }
 }
 
-const close = (): void => {
+const modalMask = ref<HTMLElement | null>(null);
+const close = async (): Promise<void> => {
+  if (charDirty.value || bookDirty.value) {
+    const ok = await askConfirm({
+      title: '放弃未保存修改',
+      message: '世界书有未保存的修改，确定放弃并关闭？',
+      confirmText: '放弃并关闭',
+      danger: true,
+    });
+    if (!ok) return;
+  }
   store.worldBooksOpen = false;
 };
+useDialogFocus(modalMask, () => void close());
 
 function sourceLabel(source: string): string {
   return source === 'character_card' ? '角色卡内嵌' : '独立';
@@ -263,6 +323,73 @@ const listLoadError = ref<string>('');
 /** 列表区操作错误(打开条目/启停/绑定/删除),就近显示在列表上方 */
 const listOpError = ref<string>('');
 
+/** C10: 检测独立世界书与角色卡内嵌世界书（或与其他已启用独立书）同名/疑似重复启用风险 */
+interface DuplicateBookConflict {
+  book: api.WorldBookRecord;
+  reason: string;
+}
+
+function normBookName(s: string | null | undefined): string {
+  return (s ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/(?:世界书|lorebook|world\s*info|worldbook|\.json)$/gi, '')
+    .trim();
+}
+
+const charEmbeddedBookName = computed<string>(() => {
+  const raw = currentCharacter.value?.data_raw as Record<string, unknown> | undefined;
+  const cb = (raw?.character_book ?? (raw?.data as Record<string, unknown> | undefined)?.character_book) as
+    | { name?: unknown }
+    | undefined;
+  return typeof cb?.name === 'string' && cb.name.trim()
+    ? cb.name.trim()
+    : currentCharacter.value?.chara_name ?? '';
+});
+
+const duplicateBookWarnings = computed<DuplicateBookConflict[]>(() => {
+  const out: DuplicateBookConflict[] = [];
+  const cid = currentCharacterId.value;
+  const hasCharBook = charEntries.value.length > 0;
+  const charNorm = normBookName(charEmbeddedBookName.value);
+  const activeStandalone = worldBooks.value.filter(
+    (b) => b.enabled && (!b.character_id || b.character_id === cid),
+  );
+  const seenNames = new Map<string, api.WorldBookRecord>();
+  for (const b of activeStandalone) {
+    const bNorm = normBookName(b.name);
+    if (
+      hasCharBook &&
+      bNorm &&
+      charNorm &&
+      (bNorm === charNorm ||
+        (bNorm.length >= 2 && (bNorm.includes(charNorm) || charNorm.includes(bNorm))) &&
+        Math.abs(b.entry_count - charEntries.value.length) <= Math.max(2, Math.round(charEntries.value.length * 0.25)))
+    ) {
+      out.push({
+        book: b,
+        reason: `「${b.name}」（${b.entry_count} 条）疑似与当前角色卡内嵌世界书（${charEntries.value.length} 条）重复，同时启用会双份注入并浪费上下文。`,
+      });
+      continue;
+    }
+    const prev = bNorm ? seenNames.get(bNorm) : undefined;
+    if (prev) {
+      out.push({
+        book: b,
+        reason: `「${b.name}」与已启用的独立世界书「${prev.name}」同名，可能产生重复注入。`,
+      });
+    } else if (bNorm) {
+      seenNames.set(bNorm, b);
+    }
+  }
+  return out;
+});
+
+async function disableDuplicateBook(b: api.WorldBookRecord): Promise<void> {
+  if (!b.enabled) return;
+  await toggleEnabled(b);
+}
+
 async function toggleEnabled(b: api.WorldBookRecord): Promise<void> {
   try {
     listOpError.value = '';
@@ -284,7 +411,13 @@ async function onBindChange(e: Event, b: api.WorldBookRecord): Promise<void> {
 }
 
 async function removeBook(b: api.WorldBookRecord): Promise<void> {
-  if (!confirm(`确定删除世界书「${b.name}」?删除后不再注入。`)) return;
+  const ok = await askConfirm({
+    title: '删除世界书',
+    message: `确定删除世界书「${b.name}」？删除后不再注入。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   try {
     listOpError.value = '';
     await store.deleteWorldBook(b.id);
@@ -314,7 +447,7 @@ async function loadWorldBooksChecked(): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal wb-modal">
       <!-- 头部 -->
       <div class="sv-modal-head">
@@ -405,19 +538,36 @@ async function loadWorldBooksChecked(): Promise<void> {
           </div>
           <template v-else>
             <div class="sv-wb-edit">
+              <div v-if="charEntries.length > 5" class="sv-inp-row" style="margin-bottom: var(--space-2)">
+                <input
+                  v-model="charQuery"
+                  type="search"
+                  class="sv-input"
+                  placeholder="搜索条目名称、关键词或正文…"
+                  spellcheck="false"
+                />
+                <span class="sv-note" style="white-space: nowrap">
+                  显示 {{ visibleCharEntries.length }} / {{ filteredCharEntries.length }}（共 {{ charEntries.length }} 条）
+                </span>
+              </div>
               <WorldBookEntryEditor
-                v-for="(en, i) in charEntries"
-                :key="`c-${en.id}-${i}`"
-                :entry="en"
-                :index="i"
+                v-for="item in visibleCharEntries"
+                :key="`c-${item.entry.id}-${item.rawIndex}`"
+                :entry="item.entry"
+                :index="item.rawIndex"
                 :total="charEntries.length"
                 keys-placeholder="逗号分隔;命中最近对话中的任意词即注入"
                 regex-placeholder="可选;填写并勾选正则后优先于关键词匹配"
-                @patch="(k, v) => applyEntryPatch(en, k, v)"
-                @toggle-constant="toggleConstant(en)"
-                @move="(d) => moveEntryRow(charEntries, i, d)"
-                @remove="removeEntryRow(charEntries, i)"
+                @patch="(k, v) => applyEntryPatch(item.entry, k, v, true)"
+                @toggle-constant="toggleConstant(item.entry, true)"
+                @move="(d) => moveEntryRow(charEntries, item.rawIndex, d, true)"
+                @remove="removeEntryRow(charEntries, item.rawIndex, true)"
               />
+              <div v-if="visibleCharEntries.length < filteredCharEntries.length" class="sv-wb-edit-foot">
+                <button class="sv-btn ghost sv-btn-sm" @click="charRenderLimit += 40">
+                  展开更多（剩余 {{ filteredCharEntries.length - visibleCharEntries.length }} 条）
+                </button>
+              </div>
               <div class="sv-wb-edit-foot">
                 <button class="sv-btn ghost sv-btn-sm" @click="addCharEntryRow">＋ 新增条目</button>
                 <button class="sv-btn primary sv-btn-sm" :disabled="charSaving" @click="saveCharacterEntries">
@@ -456,7 +606,13 @@ async function loadWorldBooksChecked(): Promise<void> {
           </div>
           <div v-if="listLoadError" class="sv-feedback err" style="margin: var(--space-2) 0">{{ listLoadError }}</div>
           <div v-else-if="listOpError" class="sv-feedback err" style="margin: var(--space-2) 0">{{ listOpError }}</div>
-          <div v-else-if="worldBooks.length === 0" class="sv-empty" style="padding: 28px var(--space-3)">
+          <div v-if="duplicateBookWarnings.length > 0" class="sv-stack" style="margin: var(--space-2) 0">
+            <div v-for="w in duplicateBookWarnings" :key="w.book.id" class="sv-feedback err" style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-2)">
+              <span>⚠ {{ w.reason }}</span>
+              <button type="button" class="sv-btn ghost sv-btn-sm" @click="disableDuplicateBook(w.book)">停用此独立书</button>
+            </div>
+          </div>
+          <div v-if="!listLoadError && !listOpError && worldBooks.length === 0" class="sv-empty" style="padding: 28px var(--space-3)">
             <div class="sv-empty-geo mb10">
               <span class="sq black" />
               <span class="sq pink" />
@@ -515,22 +671,39 @@ async function loadWorldBooksChecked(): Promise<void> {
             <code>常驻</code> = 始终注入，归位「位置3(常态)」并入系统提示词；<code>触发</code> = 激活且非常驻时按关键词/正则命中，归位「位置1(激发)」追加到最新用户消息尾部。<br />
             注入顺序：同位置内按列表顺序注入(可 ↑↓ 排序);关键词/副关键词：逗号分隔，命中最近对话即注入；
             插入深度：酒馆 <code>depth</code>,仅作注入位置(atDepth)与窗口兜底；扫描窗口：酒馆 <code>scanDepth</code>,关键词只扫最近 N 条消息(0 = 全部，留空 = 保持原值);
-            命中概率：按百分比随机决定是否注入；粘性/冷却：酒馆 sticky/cooldown 字段，当前版本尚未参与注入判定(编辑值仅原样保留)。
+            命中概率：按百分比随机决定是否注入；粘性/冷却：按会话回合自动生效（并支持前瞻正则、selectiveLogic、有界递归与 @D 深度注入）。
           </p>
           <div class="sv-wb-edit">
+              <div v-if="editingEntries.length > 5" class="sv-inp-row" style="margin-bottom: var(--space-2)">
+                <input
+                  v-model="bookQuery"
+                  type="search"
+                  class="sv-input"
+                  placeholder="搜索条目名称、关键词或正文…"
+                  spellcheck="false"
+                />
+                <span class="sv-note" style="white-space: nowrap">
+                  显示 {{ visibleEditingEntries.length }} / {{ filteredEditingEntries.length }}（共 {{ editingEntries.length }} 条）
+                </span>
+              </div>
               <WorldBookEntryEditor
-                v-for="(en, i) in editingEntries"
-                :key="`e-${editingBookId}-${en.id}-${i}`"
-                :entry="en"
-                :index="i"
+                v-for="item in visibleEditingEntries"
+                :key="`e-${editingBookId}-${item.entry.id}-${item.rawIndex}`"
+                :entry="item.entry"
+                :index="item.rawIndex"
                 :total="editingEntries.length"
                 keys-placeholder="逗号分隔;留空且非常驻则需正则命中"
                 regex-placeholder="可选;填写并开启后优先于关键词"
-                @patch="(k, v) => applyEntryPatch(en, k, v)"
-                @toggle-constant="toggleConstant(en)"
-                @move="(d) => moveEntryRow(editingEntries, i, d)"
-                @remove="removeEntryRow(editingEntries, i)"
+                @patch="(k, v) => applyEntryPatch(item.entry, k, v, false)"
+                @toggle-constant="toggleConstant(item.entry, false)"
+                @move="(d) => moveEntryRow(editingEntries, item.rawIndex, d, false)"
+                @remove="removeEntryRow(editingEntries, item.rawIndex, false)"
               />
+              <div v-if="visibleEditingEntries.length < filteredEditingEntries.length" class="sv-wb-edit-foot">
+                <button class="sv-btn ghost sv-btn-sm" @click="bookRenderLimit += 40">
+                  展开更多（剩余 {{ filteredEditingEntries.length - visibleEditingEntries.length }} 条）
+                </button>
+              </div>
             <div class="sv-wb-edit-foot">
               <button class="sv-btn ghost sv-btn-sm" @click="addEntryRow">＋ 新增条目</button>
               <button

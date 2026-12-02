@@ -228,7 +228,10 @@ pub fn is_write_like_tool(name: &str) -> bool {
 /// 拿它判「写类」会静默恒假。
 pub fn state_anchor_arg(name: &str) -> Option<&'static str> {
     match name {
-        "fs_write" | "fs_edit" | "fs_inline_html" | "write" | "replace" | "create" => Some("path"),
+        "fs_write" | "fs_edit" | "fs_inline_html" | "fs_read" | "write" | "replace" | "create" => {
+            Some("path")
+        }
+        "fs_glob" | "fs_grep" => Some("pattern"),
         "bash" => Some("command"),
         _ => None,
     }
@@ -249,6 +252,17 @@ pub fn exclude_meta(defs: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
 /// 避免「白名单常量改了、装配点没改」的漂移。
 pub fn scout_tools(has_workspace: bool) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = READONLY_SCOUT.to_vec();
+    if has_workspace {
+        names.extend_from_slice(WORKSPACE_READONLY_TOOLS);
+    }
+    names
+}
+
+/// 子智能体白名单(按「是否绑定工作区作用域」求值):
+/// 聊天路径(无工作区)保持既有 SUBAGENT 冻结集;任务路径绑定工作区时额外开放
+/// `WORKSPACE_READONLY_TOOLS`(fs_read/fs_glob/fs_grep),让 multi 子代理能直接调研源码。
+pub fn subagent_tools(has_workspace: bool) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = SUBAGENT.to_vec();
     if has_workspace {
         names.extend_from_slice(WORKSPACE_READONLY_TOOLS);
     }

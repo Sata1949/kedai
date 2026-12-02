@@ -202,6 +202,8 @@ export interface RuntimeSettings {
   subagent_result_max_chars: number;
   /** 回退快照(undo)开关(批次 6.1b;默认 true):开时写工具执行前自动存档,可回退 */
   undo_enabled: boolean;
+  /** 思考模型流式透传开关(Phase 2;默认 true):聊天路径透出 reasoning 并在气泡折叠展示 */
+  emit_reasoning: boolean;
   /** MCP stdio 客户端总开关(批次 6.2;默认 false;仅启动时装配,改后重启生效) */
   mcp_enabled: boolean;
   /** MCP 服务器列表(stdio 托管子进程;默认空) */
@@ -377,6 +379,7 @@ export interface PromptInjectConfig {
 export interface PromptPresetImportResult {
   ok: boolean;
   imported: number;
+  imported_regex?: number;
   config: PromptInjectConfig;
 }
 

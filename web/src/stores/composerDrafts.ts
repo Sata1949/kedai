@@ -8,9 +8,18 @@ export interface ChatDraft {
   sending: boolean;
 }
 
+export interface FollowupDraft {
+  text: string;
+  mode: 'append' | 'replace';
+}
+
+const EMPTY_FOLLOWUP_DRAFT: Readonly<FollowupDraft> = Object.freeze({ text: '', mode: 'append' });
+
 export const useComposerDraftsStore = defineStore('composerDrafts', () => {
   const chatDrafts = reactive(new Map<string, ChatDraft>());
   const taskDraft = reactive({ title: '', workspace: '', executorId: '', creating: false });
+  /** 按任务 id 暂存追加指令草稿(仅存内存,切任务不丢稿) */
+  const followupDrafts = reactive(new Map<string, FollowupDraft>());
 
   function chatDraft(characterId: string | null, sessionId: string | null): ChatDraft {
     const key = JSON.stringify([characterId, sessionId]);
@@ -42,6 +51,36 @@ export const useComposerDraftsStore = defineStore('composerDrafts', () => {
   function setTaskDraft(patch: Partial<typeof taskDraft>): void {
     Object.assign(taskDraft, patch);
   }
+  function getFollowupDraft(taskId: string | null | undefined): Readonly<FollowupDraft> {
+    if (!taskId) return EMPTY_FOLLOWUP_DRAFT;
+    return followupDrafts.get(taskId) ?? EMPTY_FOLLOWUP_DRAFT;
+  }
+  function setFollowupDraft(taskId: string, patch: Partial<FollowupDraft>): void {
+    if (!taskId) return;
+    const prev = followupDrafts.get(taskId) ?? { text: '', mode: 'append' };
+    const next: FollowupDraft = { ...prev, ...patch };
+    if (!next.text && next.mode === 'append') {
+      followupDrafts.delete(taskId);
+    } else {
+      followupDrafts.set(taskId, next);
+    }
+  }
+  function clearFollowupDraft(taskId: string): void {
+    followupDrafts.delete(taskId);
+  }
 
-  return { chatDrafts, taskDraft, chatDraft, setChatText, setChatAttachments, setSending, acceptChatSend, setTaskDraft };
+  return {
+    chatDrafts,
+    taskDraft,
+    followupDrafts,
+    chatDraft,
+    setChatText,
+    setChatAttachments,
+    setSending,
+    acceptChatSend,
+    setTaskDraft,
+    getFollowupDraft,
+    setFollowupDraft,
+    clearFollowupDraft,
+  };
 });

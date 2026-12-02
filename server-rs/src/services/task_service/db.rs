@@ -208,24 +208,6 @@ impl TaskService {
 
     // ===== 状态写入(内部) =====
 
-    pub(super) fn reset_task(&self, id: &str) -> bool {
-        Self::blocking(|| {
-            let conn = self.db.write();
-            // PRODCAP-1:事实写 + 事件落库**同事务**,提交后广播(见 exec_with_event)
-            self.exec_with_event(
-                &conn,
-                Some(id),
-                "UPDATE tasks SET status = 'planning', plan = '[]', result = '', error = '', \
-                 runtime_issues = '[]', updated_at = ?1 WHERE id = ?2",
-                params![now_iso(), id],
-                TaskEventKind::Status,
-                None,
-                Some(TaskStatus::Planning),
-                Some("任务进入规划阶段".into()),
-            )
-        })
-    }
-
     /// pub(crate):任务引擎(task_engine)solo/plan 执行器推进任务状态用。
     pub(crate) fn set_status(&self, id: &str, status: TaskStatus) -> bool {
         Self::blocking(|| {
@@ -396,23 +378,6 @@ impl TaskService {
                 None,
                 Some("已保存已完成步骤的产出(任务未完成)".into()),
             )
-        })
-    }
-
-    /// 清空 result(提交 2,plan 批准续跑入口用):planned 态写入的计划清单是「待批准预览」,
-    /// 批准后即过期——留着会让续跑的失败/取消兜底(判据是「result 为空才补写」)整条跳过,
-    /// 成果卡里就只剩一份计划被当成「已完成部分的成果」。
-    /// 只更新 result 列,不动 status/error;**不发事件**:调用点(approve)紧随其后就会写
-    /// status(planning)/plan,前端由那些事件刷新,多一帧无信息量的事件反而无益。
-    pub(super) fn clear_result(&self, id: &str) -> bool {
-        Self::blocking(|| {
-            let conn = self.db.write();
-            conn.execute(
-                "UPDATE tasks SET result = '', updated_at = ?1 WHERE id = ?2",
-                params![now_iso(), id],
-            )
-            .map(|n| n > 0)
-            .unwrap_or(false)
         })
     }
 

@@ -7,6 +7,7 @@ import { useAppStore } from '../store';
 import * as api from '../api';
 import { MACRO_HINTS } from '../composables/usePromptInject';
 import { parseVarsLines } from '../api/macros';
+import { useDialogFocus } from '../composables/useDialogFocus';
 
 const store = useAppStore();
 
@@ -19,9 +20,11 @@ const expanded = ref('');
 const expanding = ref(false);
 const msg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.macrosOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 async function expandNow(): Promise<void> {
   if (expanding.value) return;
@@ -48,7 +51,7 @@ async function expandNow(): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal macros-modal">
       <!-- 头部 -->
       <div class="sv-modal-head">

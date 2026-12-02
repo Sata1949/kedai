@@ -18,11 +18,14 @@ export const useRegexScriptsStore = defineStore('app.regexScripts', () => {
   const regexScripts = ref<api.RegexScript[]>([]);
   /** 是否已成功加载过(避免每次角色切换都重新拉取;失败保持 false 以便重试) */
   const regexScriptsLoaded = ref(false);
+  /** 显示层渲染版本号:全局正则加载/保存后递增,驱动主聊天缓存即时失效而不误吊销 JS 授权 */
+  const renderScriptVersion = ref(0);
 
   /** 拉取全局正则库(整体替换);失败抛错由调用方决定提示方式,且不置 loaded(可重试) */
   async function loadRegexScripts(): Promise<void> {
     regexScripts.value = await api.getRegexScripts();
     regexScriptsLoaded.value = true;
+    renderScriptVersion.value += 1;
   }
 
   /** 幂等加载(并发调用共享同一次在飞请求);失败只记日志、不置 loaded(下次重试) */
@@ -45,12 +48,14 @@ export const useRegexScriptsStore = defineStore('app.regexScripts', () => {
     const res = await api.saveRegexScripts(next);
     regexScripts.value = res.scripts;
     regexScriptsLoaded.value = true;
+    renderScriptVersion.value += 1;
     return { count: res.count, skipped: res.skipped };
   }
 
   return {
     regexScripts,
     regexScriptsLoaded,
+    renderScriptVersion,
     loadRegexScripts,
     ensureRegexScriptsLoaded,
     saveRegexScripts,

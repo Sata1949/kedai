@@ -12,6 +12,10 @@ pub(crate) enum Tok {
         exprs: Vec<Vec<Tok>>,
     },
     Ident(String),
+    Regex {
+        pattern: String,
+        flags: String,
+    },
     Kw(Kw),
     P(P),
     Eof,
@@ -36,6 +40,11 @@ pub(crate) enum Kw {
     False,
     Null,
     Undefined,
+    Typeof,
+    Try,
+    Catch,
+    Finally,
+    Throw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,7 +100,7 @@ fn lex_until_rbrace(src: &str, pos: &mut usize) -> Result<Vec<Tok>, String> {
             *pos += 1;
             return Ok(toks);
         }
-        let (tok, end) = lex_one(src, *pos)?;
+        let (tok, end) = lex_one(src, *pos, prev_allows_regex(toks.last()))?;
         if matches!(tok, Tok::P(P::RBrace)) {
             depth = depth.saturating_sub(1);
         } else if matches!(tok, Tok::P(P::LBrace)) {
@@ -158,8 +167,80 @@ fn unescape_char(c: char) -> char {
     }
 }
 
+/// 上一个 token 后紧跟 `/` 时,是否应按正则字面量解析(而非除法运算符)。
+fn prev_allows_regex(prev: Option<&Tok>) -> bool {
+    match prev {
+        None => true,
+        Some(Tok::P(p)) => !matches!(
+            p,
+            P::RParen | P::RBracket | P::PlusPlus | P::MinusMinus | P::Dot
+        ),
+        Some(Tok::Kw(k)) => !matches!(k, Kw::True | Kw::False | Kw::Null | Kw::Undefined),
+        Some(Tok::Num(_) | Tok::Str(_) | Tok::Tpl { .. } | Tok::Ident(_) | Tok::Regex { .. }) => {
+            false
+        }
+        Some(Tok::Eof) => true,
+    }
+}
+
+/// 解析正则字面量 `/pattern/flags`(当前字符为起始 `/`)
+fn lex_regex(src: &str, start: usize) -> Result<(Tok, usize), String> {
+    let bytes = src.as_bytes();
+    let mut j = start + 1;
+    let mut pattern = String::new();
+    let mut in_class = false;
+    let mut closed = false;
+    while j < bytes.len() {
+        let c = src[j..].chars().next().expect("j 在界内,必有下一字符");
+        match c {
+            '\\' => {
+                j += 1;
+                if j >= bytes.len() {
+                    return Err("正则表达式未闭合".into());
+                }
+                let e = src[j..].chars().next().expect("j 在界内,必有下一字符");
+                if e == '\n' || e == '\r' {
+                    return Err("正则表达式未闭合".into());
+                }
+                pattern.push('\\');
+                pattern.push(e);
+                j += e.len_utf8();
+            }
+            '[' => {
+                in_class = true;
+                pattern.push(c);
+                j += 1;
+            }
+            ']' => {
+                in_class = false;
+                pattern.push(c);
+                j += 1;
+            }
+            '/' if !in_class => {
+                j += 1;
+                closed = true;
+                break;
+            }
+            '\n' | '\r' => return Err("正则表达式未闭合".into()),
+            _ => {
+                pattern.push(c);
+                j += c.len_utf8();
+            }
+        }
+    }
+    if !closed {
+        return Err("正则表达式未闭合".into());
+    }
+    let flags_start = j;
+    while j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+        j += 1;
+    }
+    let flags = src[flags_start..j].to_string();
+    Ok((Tok::Regex { pattern, flags }, j))
+}
+
 /// 解析一个 token;返回 (token, 结束位置(绝对索引))
-fn lex_one(src: &str, start: usize) -> Result<(Tok, usize), String> {
+fn lex_one(src: &str, start: usize, allow_regex: bool) -> Result<(Tok, usize), String> {
     let bytes = src.as_bytes();
     let mut i = start;
     // 跳过空白与注释
@@ -307,6 +388,11 @@ fn lex_one(src: &str, start: usize) -> Result<(Tok, usize), String> {
                 "false" => Some(Kw::False),
                 "null" => Some(Kw::Null),
                 "undefined" => Some(Kw::Undefined),
+                "typeof" => Some(Kw::Typeof),
+                "try" => Some(Kw::Try),
+                "catch" => Some(Kw::Catch),
+                "finally" => Some(Kw::Finally),
+                "throw" => Some(Kw::Throw),
                 _ => None,
             };
             match kw {
@@ -314,15 +400,30 @@ fn lex_one(src: &str, start: usize) -> Result<(Tok, usize), String> {
                 None => Ok((Tok::Ident(word.to_string()), j)),
             }
         }
+        '/' if allow_regex => lex_regex(src, i),
         _ => {
+            let three: Option<(P, usize)> = if i + 2 < bytes.len()
+                && bytes[i].is_ascii()
+                && bytes[i + 1].is_ascii()
+                && bytes[i + 2].is_ascii()
+            {
+                match &src[i..i + 3] {
+                    "===" => Some((P::EqEqEq, i + 3)),
+                    "!==" => Some((P::NotEqEq, i + 3)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some((p, end)) = three {
+                return Ok((Tok::P(p), end));
+            }
             let two: Option<(P, usize)> =
                 if i + 1 < bytes.len() && bytes[i].is_ascii() && bytes[i + 1].is_ascii() {
                     let two_chars = &src[i..i + 2];
                     match two_chars {
                         "==" => Some((P::EqEq, i + 2)),
                         "!=" => Some((P::NotEq, i + 2)),
-                        "===" => Some((P::EqEqEq, i + 2)), // 下面三字符优先处理
-                        "!==" => Some((P::NotEqEq, i + 2)),
                         "<=" => Some((P::Le, i + 2)),
                         ">=" => Some((P::Ge, i + 2)),
                         "&&" => Some((P::AndAnd, i + 2)),
@@ -340,22 +441,6 @@ fn lex_one(src: &str, start: usize) -> Result<(Tok, usize), String> {
                     None
                 };
             if let Some((p, end)) = two {
-                return Ok((Tok::P(p), end));
-            }
-            let three: Option<(P, usize)> = if i + 2 < bytes.len()
-                && bytes[i].is_ascii()
-                && bytes[i + 1].is_ascii()
-                && bytes[i + 2].is_ascii()
-            {
-                match &src[i..i + 3] {
-                    "===" => Some((P::EqEqEq, i + 3)),
-                    "!==" => Some((P::NotEqEq, i + 3)),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            if let Some((p, end)) = three {
                 return Ok((Tok::P(p), end));
             }
             let one = match ch {
@@ -391,7 +476,7 @@ pub(super) fn lex(src: &str) -> Result<Vec<Tok>, String> {
     let mut toks = Vec::new();
     let mut pos = 0usize;
     loop {
-        let (tok, end) = lex_one(src, pos)?;
+        let (tok, end) = lex_one(src, pos, prev_allows_regex(toks.last()))?;
         if matches!(tok, Tok::Eof) {
             break;
         }

@@ -108,6 +108,39 @@ impl RegexScriptService {
         self.store = store;
         Ok((n, skipped))
     }
+
+    /// 用已归一化的正则脚本全量替换并落盘;返回落盘条数。
+    pub fn set_scripts(&mut self, scripts: Vec<RegexScript>) -> Result<usize, String> {
+        let store = RegexScriptStore { scripts };
+        store.save(&self.data_dir)?;
+        let n = store.scripts.len();
+        self.store = store;
+        Ok(n)
+    }
+
+    /// 追加已归一化的正则脚本（按 `script_name + find_regex` 去重）并落盘;返回实际新增条数。
+    pub fn append_scripts(&mut self, incoming: Vec<RegexScript>) -> Result<usize, String> {
+        use std::collections::HashSet;
+        let dedupe_key = |s: &RegexScript| -> String {
+            format!("{}\0{}", s.script_name.trim(), s.find_regex.trim())
+        };
+        let mut seen: HashSet<String> = self.store.scripts.iter().map(dedupe_key).collect();
+        let mut next = self.store.scripts.clone();
+        let mut added = 0usize;
+        for s in incoming {
+            let key = dedupe_key(&s);
+            if key != "\0" && seen.contains(&key) {
+                continue;
+            }
+            seen.insert(key);
+            next.push(s);
+            added += 1;
+        }
+        let store = RegexScriptStore { scripts: next };
+        store.save(&self.data_dir)?;
+        self.store = store;
+        Ok(added)
+    }
 }
 
 #[cfg(test)]

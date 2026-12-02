@@ -118,6 +118,9 @@ pub struct WorldEntry {
     /// 未识别的装饰器也保留在此(兼容层不丢信息)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decorators: Vec<String>,
+    /// ST 扩展匹配与递归控制标记(selective / selective_logic / match_whole_words / recursion)
+    #[serde(flatten, default)]
+    pub st: super::world_book_match::WorldStFlags,
 }
 
 fn default_depth() -> i64 {
@@ -427,6 +430,7 @@ fn normalize_entry(v: &Value) -> Option<WorldEntry> {
         .unwrap_or(false);
     // 注入角色(system / user / assistant;缺省 None = 按位置语义决定)
     let role = read_role(v);
+    let st = super::world_book_match::read_st_flags(v);
     Some(WorldEntry {
         id,
         comment,
@@ -448,26 +452,13 @@ fn normalize_entry(v: &Value) -> Option<WorldEntry> {
         use_probability,
         role,
         decorators,
+        st,
     })
 }
 
-/// 读取 position:数字 0-4,或 ST originalData 导出的字符串
-/// (0=before_char, 1=top, 2=normal, 3=bottom, 4=after_char;数字字符串直接转)
+/// 读取 position:优先顶层数字,其次 extensions.position(ST V2/V3 真实位 0..=4),最后兜底顶层字符串
 fn read_position(v: &Value) -> i64 {
-    if let Some(n) = v.get("position").and_then(|p| p.as_i64()) {
-        return n;
-    }
-    if let Some(s) = v.get("position").and_then(|p| p.as_str()) {
-        return match s.trim() {
-            "before_char" | "0" => 0,
-            "top" | "1" => 1,
-            "normal" | "2" => 2,
-            "bottom" | "3" => 3,
-            "after_char" | "4" => 4,
-            other => other.parse().unwrap_or(0),
-        };
-    }
-    0
+    super::world_book_convert::read_entry_position(v)
 }
 
 /// 读取注入角色:接受字符串 system/user/assistant,或 ST 数字 0/1/2
@@ -555,40 +546,10 @@ pub(crate) fn entry_matches_texts_prepared(
     texts: &[String],
     lowered: Option<&[String]>,
 ) -> bool {
-    if texts.is_empty() {
-        return false;
-    }
-    if e.use_regex {
-        return regex_matches(e, texts);
-    }
-    let needles = needles_of(e);
-    if needles.is_empty() {
-        return false;
-    }
-    let needs_lowered = needles.iter().any(|(_, sensitive)| !*sensitive);
-    if !needs_lowered {
-        return matches_needles(&needles, texts, &[]);
-    }
-    match lowered {
-        Some(lowered) => {
-            debug_assert_eq!(lowered.len(), texts.len(), "小写池必须与文本池逐条对齐");
-            matches_needles(&needles, texts, lowered)
-        }
-        None => {
-            // 大小写不敏感的消息侧只小写化**一次**(2026-09-14 修复):
-            // 此前在 needle 内层循环里对每条消息反复 to_lowercase(),
-            // 同一消息被小写化「needle 数」遍。实测 0.406 ms → 0.051 ms。
-            let lowered: Vec<String> = texts.iter().map(|m| m.to_lowercase()).collect();
-            matches_needles(&needles, texts, &lowered)
-        }
-    }
+    super::world_book_match::entry_matches_texts_st(e, texts, lowered)
 }
 
 /// 该条目在子串分支是否可能消费小写池(ALGO-6,2026-11-05)。
-///
-/// 仅作 `WorldScanPool` 的构建提示,不参与正确性判定:正则需要原文本、大小写敏感
-/// 走原文本、无有效关键词直接不命中,都不需要小写池。调用方保守预判(条目可能被
-/// 装饰器跳过)只会多构建,不会影响命中结果;漏判时池实现会本地现算。
 pub(crate) fn entry_needs_lowered(e: &WorldEntry) -> bool {
     if e.use_regex || e.case_sensitive {
         return false;
@@ -597,58 +558,6 @@ pub(crate) fn entry_needs_lowered(e: &WorldEntry) -> bool {
         .iter()
         .chain(e.keys_secondary.iter())
         .any(|k| !k.trim().is_empty())
-}
-
-/// 正则分支:独立 regex 字段优先;否则按 ST 语义把 keys/keys_secondary 当正则。
-fn regex_matches(e: &WorldEntry, texts: &[String]) -> bool {
-    let mut patterns: Vec<&str> = Vec::new();
-    if let Some(r) = e.regex.as_deref() {
-        if !r.is_empty() {
-            patterns.push(r);
-        }
-    }
-    // ST 语义:无独立 regex 字段时 keys 即正则模式(吸血鬼卡 system log 条目等)
-    if patterns.is_empty() {
-        for k in e.keys.iter().chain(e.keys_secondary.iter()) {
-            let t = k.trim();
-            if !t.is_empty() {
-                patterns.push(t);
-            }
-        }
-    }
-    // 编译结果走进程级缓存(2026-09-14):此前每轮每 pattern 现场编译,
-    // 实测 9.293 ms/轮 → 缓存后 0.026 ms/轮(99.7% 的时间是重复编译)
-    patterns.iter().any(|pat| {
-        compile_regex_cached(pat, e.case_sensitive)
-            .is_some_and(|re| texts.iter().any(|m| re.is_match(m)))
-    })
-}
-
-/// 子串分支的待匹配词表:(needle, 是否大小写敏感);keys + 副关键词并列命中。
-fn needles_of(e: &WorldEntry) -> Vec<(String, bool)> {
-    let mut needles: Vec<(String, bool)> = Vec::new();
-    for k in e.keys.iter().chain(e.keys_secondary.iter()) {
-        let t = k.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if e.case_sensitive {
-            needles.push((t.to_string(), true));
-        } else {
-            needles.push((t.to_lowercase(), false));
-        }
-    }
-    needles
-}
-
-fn matches_needles(needles: &[(String, bool)], texts: &[String], lowered: &[String]) -> bool {
-    needles.iter().any(|(needle, sensitive)| {
-        if *sensitive {
-            texts.iter().any(|m| m.contains(needle.as_str()))
-        } else {
-            lowered.iter().any(|m| m.contains(needle.as_str()))
-        }
-    })
 }
 
 /// 命中后的概率闸(use_probability + probability%;0 永不过,100 恒过)
@@ -1210,7 +1119,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         };
         // 重复调用应稳定命中(走缓存路径后语义不变)
         for _ in 0..5 {
@@ -1246,7 +1155,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         };
         // 关键词大小写与消息大小写任意组合都应命中
         assert!(entry_matches_texts(&e, &["xx keyword yy".into()]));
@@ -1365,7 +1274,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         };
         // 未声明:用调用方兜底(此处 0 = 全部)
         assert_eq!(scan_window_len(&e, 7, 0), 7);
@@ -1716,7 +1625,7 @@ mod tests {
             decorators: vec![
                 "@@if variables.affection > 50".into(),
                 "@@var emotion".into(),
-            ],
+            ], st: Default::default(),
         };
         let d = parse_entry_decorators(&e);
         assert!(d.has("@@if"));
@@ -1761,7 +1670,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: vec![],
+            decorators: vec![], st: Default::default(),
         };
         let d = parse_entry_decorators(&e);
         assert!(!d.has("@@if"));

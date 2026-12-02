@@ -15,6 +15,9 @@ import {
   stableFrameNonce,
   demoteInlineHandlers,
   sanitizeMessageHtml,
+  sanitizeVisibleHtml,
+  extractScripts,
+  stripHiddenPlaceholders,
 } from './render';
 import type { RegexScript } from './api';
 
@@ -98,9 +101,13 @@ describe('sanitizeScopedCss', () => {
     expect(safe).toContain('data:image/svg+xml');
   });
 
-  it('拒绝外部资源和非白名单 at-rule', () => {
-    const safe = sanitizeScopedCss('@import "x"; @font-face{x:y} @media(max-width:1px){.x{color:red}} @keyframes k{from{opacity:0}}');
-    expect(safe).not.toMatch(/@import|@font-face|@media/i);
+  it('拒绝外部资源和非白名单 at-rule,安全保留 @media/@supports 并递归清洗内部危险声明', () => {
+    const safe = sanitizeScopedCss(
+      '@import "x"; @font-face{x:y} @media(max-width:600px){.x{color:red;behavior:url(x.htc)}} @keyframes k{from{opacity:0}}',
+    );
+    expect(safe).not.toMatch(/@import|@font-face|behavior/i);
+    expect(safe).toContain('@media(max-width:600px)');
+    expect(safe).toContain('color: red');
     expect(safe).toContain('@keyframes k');
   });
 });
@@ -778,5 +785,116 @@ describe('sanitizeMessageHtml(酒馆式消息白名单,RPFLOW 提交 3)', () => 
   it('注释剥除;s 标签放行(删除线卡片常用)', () => {
     expect(sanitizeMessageHtml('a<!-- 隐藏 -->b')).toBe('ab');
     expect(sanitizeMessageHtml('原价<s>99</s>现价')).toContain('<s>99</s>');
+  });
+
+  it('C2: display:none 隐藏 AI 指导块在剥 style 前整块移除,不泄露正文', () => {
+    const raw =
+      '可见正文<div style="display: none;"><p>这是给AI看的指导</p><div>嵌套秘密</div></div>后文' +
+      '<span style="color:red; display:none !important;">密语</span>';
+    const out = sanitizeMessageHtml(raw);
+    expect(out).toContain('可见正文');
+    expect(out).toContain('后文');
+    expect(out).not.toContain('给AI看的指导');
+    expect(out).not.toContain('嵌套秘密');
+    expect(out).not.toContain('密语');
+  });
+
+  it('C2: 保护独立占位标签 <USER>/<user> 不被 discard 吞掉(宅女日志)', () => {
+    const out = sanitizeMessageHtml('<p>欢迎回来，<USER>！你好 <user>。</p>');
+    expect(out).toContain('&lt;USER&gt;');
+    expect(out).toContain('&lt;user&gt;');
+  });
+});
+
+describe('C1/C2 社区卡渲染与白名单兼容', () => {
+  it('C1a: extractScripts 跳过 text/plain、application/json 数据脚本,并剥离 export', () => {
+    const html =
+      '<script class="polar-raw-data" type="text/plain">选项A\n<img onerror=alert(1)></script>' +
+      '<script type="application/json">{"k":1}</script>' +
+      '<script type="text/javascript">import { z } from "zod"; export const run = () => 1;</script>';
+    const scripts = extractScripts(html);
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]).toBe('const run = () => 1;');
+
+    const scoped = buildScopedScriptHtml(html, 'inert1');
+    expect(scoped.scripts).toEqual(['const run = () => 1;']);
+    expect(scoped.html).not.toContain('<script');
+    expect(scoped.html).toContain('class="polar-raw-data"');
+    expect(scoped.html).toContain('data-kd-raw-script="1"');
+    expect(scoped.html).toMatch(/display:\s*none/);
+    // 内容经 HTML 转义,无 XSS 执行面
+    expect(scoped.html).toContain('&lt;img onerror=alert(1)&gt;');
+  });
+
+  it('C1b: 行内词替换保持单一连续段落,不拆出块级 <div data-kd-scope>(赛马娘 牡蛎/baka)', () => {
+    const scripts: RegexScript[] = [
+      { id: '1', script_name: '牡蛎', find_regex: '/不行了/g', replace_string: '牡蛎', markdown_only: true, enabled: true },
+      { id: '2', script_name: 'baka', find_regex: '/笨蛋/g', replace_string: 'baka', markdown_only: true, enabled: true },
+    ];
+    const r = renderScopedScripts('我真的不行了，你这个笨蛋！', scripts, 'uma');
+    expect(r).not.toBeNull();
+    expect(r?.html.trim()).toBe('<p>我真的牡蛎，你这个baka！</p>');
+    expect(r?.html).not.toContain('data-kd-scope');
+    expect(r?.blocks).toHaveLength(0);
+  });
+
+  it('C1b: 行内 HTML 替换保留在段落内且清洗危险属性', () => {
+    const scripts: RegexScript[] = [
+      {
+        id: '1',
+        script_name: '高亮',
+        find_regex: '/关键/g',
+        replace_string: '<span class="hl" style="color:red">关键</span>',
+        markdown_only: true,
+        enabled: true,
+      },
+    ];
+    const r = renderScopedScripts('这是一段关键文本。', scripts, 'hl1');
+    expect(r).not.toBeNull();
+    expect(r?.html).toMatch(/^<p>这是一段<span class="hl" style="color:red">关键<\/span>文本。<\/p>\s*$/);
+  });
+
+  it('C1c: prompt_only=true 且 markdown_only=false 的脚本在显示层与 stripHiddenPlaceholders 中跳过', () => {
+    const scripts: RegexScript[] = [
+      {
+        id: 'p1',
+        script_name: '仅提示词替换',
+        find_regex: '/正文/g',
+        replace_string: 'AI专用',
+        markdown_only: false,
+        prompt_only: true,
+        enabled: true,
+      },
+      {
+        id: 'p2',
+        script_name: '对AI隐藏小剧场',
+        find_regex: '/<theater>[\\s\\S]*?<\\/theater>/g',
+        replace_string: '',
+        markdown_only: false,
+        prompt_only: true,
+        enabled: true,
+      },
+    ];
+    expect(renderScopedScripts('这是正文', scripts, 'po1')).toBeNull();
+    expect(stripHiddenPlaceholders('主文<theater>剧场</theater>', scripts)).toContain('剧场');
+  });
+
+  it('C2: sanitizeVisibleHtml 保留安全静态 SVG(含 viewBox/linearGradient)与 button[disabled],拒绝危险 SVG 标签', () => {
+    const input =
+      '<svg viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg">' +
+      '<defs><linearGradient id="g1"><stop offset="0%" stop-color="#fff"/></linearGradient></defs>' +
+      '<path d="M0 0 L10 10" fill="url(#g1)" stroke="#000" stroke-width="2"/>' +
+      '<use href="#ok-icon"/><use href="https://evil.test/x.svg#a"/>' +
+      '<foreignObject><div>evil</div></foreignObject><script>alert(1)</script><animate attributeName="x"/>' +
+      '</svg><button type="button" disabled value="v1">不可点</button>';
+    const out = sanitizeVisibleHtml(input);
+    expect(out).toContain('<svg ');
+    expect(out).toContain('viewBox="0 0 24 24"');
+    expect(out).toContain('<linearGradient id="g1">');
+    expect(out).toContain('<path d="M0 0 L10 10"');
+    expect(out).toContain('<use href="#ok-icon"');
+    expect(out).not.toContain('evil.test');
+    expect(out).not.toMatch(/<foreignObject|<script|<animate/i);
+    expect(out).toContain('<button type="button" disabled value="v1">不可点</button>');
   });
 });

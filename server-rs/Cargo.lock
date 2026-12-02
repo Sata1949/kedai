@@ -1108,6 +1108,8 @@ dependencies = [
  "chrono",
  "dotenvy",
  "encoding_rs",
+ "fancy-regex",
+ "flate2",
  "futures",
  "http-body-util",
  "image",

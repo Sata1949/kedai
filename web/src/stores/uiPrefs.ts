@@ -400,6 +400,69 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     agentPanelAutoSuppressed.value = false;
   }
 
+  // ===== 角色库置顶与排序偏好(Phase 3) =====
+  type CharacterSortMode = 'default' | 'name' | 'recent';
+  const PINNED_CHARS_KEY = 'kedai.pinnedCharacters';
+  const CHAR_SORT_KEY = 'kedai.characterSort';
+
+  function readPinnedCharacters(): string[] {
+    try {
+      const raw = localStorage.getItem(PINNED_CHARS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function readCharacterSortMode(): CharacterSortMode {
+    try {
+      const raw = localStorage.getItem(CHAR_SORT_KEY);
+      if (raw === 'name' || raw === 'recent' || raw === 'default') return raw;
+    } catch {
+      // 忽略存储不可用
+    }
+    return 'default';
+  }
+
+  const pinnedCharacterIds = ref<string[]>(readPinnedCharacters());
+  const characterSortMode = ref<CharacterSortMode>(readCharacterSortMode());
+
+  function persistPinnedCharacters(ids: string[]): void {
+    try {
+      localStorage.setItem(PINNED_CHARS_KEY, JSON.stringify(ids));
+    } catch {
+      // 忽略存储配额错误
+    }
+  }
+
+  function togglePinCharacter(characterId: string): void {
+    if (!characterId) return;
+    const exists = pinnedCharacterIds.value.includes(characterId);
+    const next = exists
+      ? pinnedCharacterIds.value.filter((id) => id !== characterId)
+      : [characterId, ...pinnedCharacterIds.value];
+    pinnedCharacterIds.value = next;
+    persistPinnedCharacters(next);
+  }
+
+  function removePinnedCharacter(characterId: string): void {
+    if (!pinnedCharacterIds.value.includes(characterId)) return;
+    const next = pinnedCharacterIds.value.filter((id) => id !== characterId);
+    pinnedCharacterIds.value = next;
+    persistPinnedCharacters(next);
+  }
+
+  function setCharacterSortMode(mode: CharacterSortMode): void {
+    characterSortMode.value = mode;
+    try {
+      localStorage.setItem(CHAR_SORT_KEY, mode);
+    } catch {
+      // 忽略存储不可用
+    }
+  }
+
   return {
     settingsOpen,
     promptsOpen,
@@ -451,5 +514,10 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     setRenderHtml,
     toggleRenderHtml,
     removeRenderHtmlOverride,
+    pinnedCharacterIds,
+    characterSortMode,
+    togglePinCharacter,
+    removePinnedCharacter,
+    setCharacterSortMode,
   };
 });

@@ -3,21 +3,25 @@
 // 提到侧边栏一级入口。内容与优化面板内的 MemoryPanel 完全一致(同一组件、同一数据源
 // /api/memory),此处只负责弹窗外壳 + 按当前角色/会话传参。
 // 无角色时面板自身显示「请先选择角色」提示,不在此处重复判断。
+import { ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import MemoryPanel from './MemoryPanel.vue';
 
 const store = useAppStore();
 // 记忆按角色维度共享(跨会话),会话 id 仅用于「蒸馏当前会话」
 const { currentCharacterId, currentSessionId } = storeToRefs(store);
 
+const modalMask = ref<HTMLElement | null>(null);
 function close(): void {
   store.memoryOpen = false;
 }
+useDialogFocus(modalMask, close);
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal memory-modal">
       <div class="sv-modal-head">
         <h2 class="flex items-center gap-2">

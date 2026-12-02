@@ -8,7 +8,8 @@ use crate::agents::engine::compaction::{
     project_history, should_snip, snip_tuples, ProjectedHistory,
 };
 use crate::agents::engine::worldbook::{
-    collect_world_text_grouped_with, make_state_block_with_contract, WorldInjection,
+    collect_world_text_grouped_with_opts, make_state_block_with_contract, WorldInjection,
+    WorldScanOptions,
 };
 use crate::agents::engine::{AgentEngine, AgentRunRequest, RunContext};
 use crate::models::types::MessageRecord;
@@ -16,8 +17,14 @@ use crate::parsing::assistant::{
     collect_generate_entries_with, collect_init_vars, render_assistant_content_with, CharacterCtx,
     PresetPromptCtx, RenderCtx, RenderCtxData,
 };
+use crate::parsing::macros::{expand_macros, MacroCtx};
+use crate::parsing::regex_script::{
+    apply_prompt_regex_scripts, extract_regex_scripts, RegexMacroCtx, RegexScript,
+    PLACEMENT_AI_OUTPUT, PLACEMENT_USER_INPUT,
+};
 use crate::parsing::world_book::WorldEntry;
 use crate::services::prompt_inject_service::PromptInjectConfig;
+use crate::services::prompt_kit::untrusted_boundary;
 use serde_json::Value;
 
 use super::{
@@ -71,6 +78,8 @@ pub(in crate::agents::engine) struct CollectedCtx {
     pub(in crate::agents::engine) initial_vars_tree: Value,
     pub(in crate::agents::engine) world_constant: Vec<WorldInjection>,
     pub(in crate::agents::engine) world_triggered: Vec<WorldInjection>,
+    /// C7:ST `@D`（position=4）深度注入世界书条目,在 finalize_messages 展开宏后按 depth+role 插入消息流
+    pub(in crate::agents::engine) world_at_depth: Vec<WorldInjection>,
     pub(in crate::agents::engine) inject_insertions: Vec<(InjectInsertion, String)>,
     pub(in crate::agents::engine) generate_before: Vec<String>,
     pub(in crate::agents::engine) generate_after: Vec<String>,
@@ -90,7 +99,7 @@ impl AgentEngine {
         // 开场白(first_mes)由 create_session/ensure_session 作为首条 assistant 消息写入会话,
         // 历史中天然包含,不再重复注入 system(避免同一段文本出现两次)
         // 同步 SQLite 读取(角色/历史/压缩摘要)合并挪进阻塞线程池(DB 并发改造)
-        let (character, history, compaction) = {
+        let (character, mut history, mut compaction) = {
             let characters = self.characters.clone();
             let sessions = self.sessions.clone();
             let character_id = req.character_id.clone();
@@ -104,6 +113,12 @@ impl AgentEngine {
             .await
             .unwrap_or((None, Vec::new(), None))
         };
+        // 重生成隔离(P0-1):在历史投影、世界书扫描与 EJS 渲染之前截除锚点及之后消息,
+        // 避免新回复把被重生成的旧回复当成前文上下文。
+        if let Some(regen_id) = req.regenerate_assistant_id {
+            history.retain(|m| m.id < regen_id);
+            compaction = compaction.filter(|(upto, _)| *upto < regen_id);
+        }
         // 历史压缩投影:读已存在的摘要(若曾压缩过),模型可见历史 = 摘要 + 截止点之后的原文。
         // 原文 history 保持不变,继续供 EJS 渲染与世界书分组读取完整历史。
         let projected: ProjectedHistory = project_history(&history, compaction);
@@ -122,11 +137,11 @@ impl AgentEngine {
         let tuples = if snip_mode == "auto" && snip_bytes > 0 && !projected.tuples.is_empty() {
             let history_tokens = {
                 let mut ts = self.token_service.lock().unwrap_or_else(|e| e.into_inner());
-                let mut total: i64 = 0;
-                for m in &history {
-                    total += ts.count_tokens(&m.content, &self.model()) + 4;
-                }
-                total + 2
+                crate::agents::engine::compaction::count_projected_tokens(
+                    &projected,
+                    &mut ts,
+                    &self.model(),
+                )
             };
             if should_snip(history_tokens, snip_max_context) {
                 snip_tuples(&projected.tuples, snip_bytes as usize)
@@ -175,8 +190,9 @@ impl AgentEngine {
                 crate::contracts::apply_contract_defaults(contract, &mut tree);
                 *rctx.assistant_vars = crate::parsing::assistant::AssistantVars::from_value(tree);
             }
-            if !rctx.assistant_vars.is_empty() {
-                // 初始变量树落库(同步 SQLite 写)挪进阻塞线程池(DB 并发改造)
+            if !rctx.assistant_vars.is_empty() && req.regenerate_assistant_id.is_none() {
+                // 初始变量树落库(同步 SQLite 写)挪进阻塞线程池(DB 并发改造);
+                // 重生成路径延迟到收尾成功落库,避免中途失败/空中断覆写旧变量状态。
                 let save_result = {
                     let sessions = self.sessions.clone();
                     let sid = session_id.to_string();
@@ -302,9 +318,48 @@ impl AgentEngine {
             }
             world_entries.push(e);
         }
-        // 世界书分组:常态(位置3,并入 system 提示词)+ 激发(位置1,追加最新用户消息尾部)
-        // @@ 装饰器(if/unless/var/set)与 injectPrompt 登记在分组阶段一并处理
-        let mut world = collect_world_text_grouped_with(&world_entries, &history, &mut render_ctx);
+        // 世界书分组(C7):常温 + 激发 + 有界递归(深度3) + 会话级粘性/冷却 + 字符预算裁剪
+        let max_triggered_chars = Some((((snip_max_context.max(4096) / 4).max(4096)) as usize) * 3);
+        let mut world = {
+            let mut timing_map = self
+                .world_timing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let session_timing = timing_map.entry(session_id.to_string()).or_default();
+            collect_world_text_grouped_with_opts(
+                &world_entries,
+                &history,
+                &mut render_ctx,
+                WorldScanOptions {
+                    max_recursion_depth: 3,
+                    timing: Some(session_timing),
+                    max_triggered_chars,
+                },
+            )
+        };
+        // C7:@D(position=4) 条目在存在对话历史时分流到精准深度插入通道;无非 system 历史时保留原位兜底
+        let has_dialog_history = history.iter().any(|m| m.role != "system");
+        let mut world_at_depth: Vec<WorldInjection> = Vec::new();
+        if has_dialog_history {
+            let mut kept_const = Vec::with_capacity(world.constant.len());
+            for inj in world.constant.drain(..) {
+                if inj.at_depth.is_some() {
+                    world_at_depth.push(inj);
+                } else {
+                    kept_const.push(inj);
+                }
+            }
+            world.constant = kept_const;
+            let mut kept_trig = Vec::with_capacity(world.triggered.len());
+            for inj in world.triggered.drain(..) {
+                if inj.at_depth.is_some() {
+                    world_at_depth.push(inj);
+                } else {
+                    kept_trig.push(inj);
+                }
+            }
+            world.triggered = kept_trig;
+        }
         // GENERATE 注入分类:BEFORE 拼 system 开头、AFTER 拼 system 末尾;
         // GENERATE:idx / GENERATE:REGEX 转 @INJECT 插入消息数组。
         // RENDER:BEFORE / RENDER:AFTER 与 GENERATE 同路并入 system 首/尾(酒馆原版
@@ -406,8 +461,55 @@ impl AgentEngine {
             }
         }
         // 模型可见历史 = 投影(摘要截止点之后)经 snip 零成本裁剪后的视图;
-        // 原文 history(完整)继续供世界书/EJS 等读取
-        let history_tuples: Vec<(String, String)> = tuples;
+        // 原文 history(完整)继续供世界书/EJS 等读取。
+        // C8:后端提示词侧正则管线(全局在前 + 角色卡在后,按 placement 与 min_depth/max_depth 过滤)
+        let mut prompt_regex: Vec<RegexScript> = Vec::new();
+        if let Some(ref regex_svc) = self.regex_service {
+            let global = regex_svc
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get()
+                .scripts
+                .clone();
+            prompt_regex.extend(global);
+        }
+        if let Some(raw) = character.as_ref().and_then(|c| c.data_raw.as_ref()) {
+            prompt_regex.extend(extract_regex_scripts(raw));
+        }
+        prompt_regex.retain(|s| s.enabled && (s.prompt_only || !s.markdown_only));
+        let history_tuples: Vec<(String, String)> = if prompt_regex.is_empty() {
+            tuples
+        } else {
+            let non_sys_total = tuples.iter().filter(|(r, _)| r != "system").count();
+            let macro_ctx = RegexMacroCtx {
+                user_name: &user_name,
+                char_name: &chara_name,
+            };
+            let mut non_sys_idx = 0usize;
+            tuples
+                .into_iter()
+                .map(|(role, content)| {
+                    if role == "system" {
+                        return (role, content);
+                    }
+                    let depth = non_sys_total.saturating_sub(1 + non_sys_idx) as u32;
+                    non_sys_idx += 1;
+                    let placement = if role == "user" {
+                        PLACEMENT_USER_INPUT
+                    } else {
+                        PLACEMENT_AI_OUTPUT
+                    };
+                    let cleaned = apply_prompt_regex_scripts(
+                        &content,
+                        &prompt_regex,
+                        placement,
+                        depth,
+                        Some(macro_ctx),
+                    );
+                    (role, cleaned)
+                })
+                .collect()
+        };
         // 视觉能力包 D2:图像引用随历史携带(与 history_tuples 逐条对齐,project_history
         // 用同一过滤条件产出)。只保留最近 4 张并解析成 data URL——读盘走 park_worker
         // 让出 async worker(与 finalize_messages 里读运行时提示词同款纪律);
@@ -493,6 +595,7 @@ impl AgentEngine {
             initial_vars_tree,
             world_constant: world.constant,
             world_triggered: world.triggered,
+            world_at_depth,
             inject_insertions,
             generate_before,
             generate_after,
@@ -527,6 +630,7 @@ impl AgentEngine {
                 user_description: &ctx.user_description,
                 block: ctx.user_persona_block.as_deref(),
             },
+            &req.user_input,
             &ctx.world_constant,
             &ctx.world_triggered,
             &ctx.history_tuples,
@@ -715,10 +819,50 @@ impl AgentEngine {
                 }
             }
         }
-        // @INJECT / GENERATE:idx / GENERATE:REGEX 精确消息插入:在上下文裁剪之前应用
-        // (位置以构建期消息数组为准;裁剪后再插入会被切掉或定位漂移)。
-        if !ctx.inject_insertions.is_empty() {
-            apply_inject_insertions(&mut llm_messages, &ctx.inject_insertions);
+        // @INJECT / GENERATE:idx / GENERATE:REGEX 与 C7 世界书 @D(position=4) 精确消息插入:
+        // 在上下文裁剪之前应用(位置以构建期消息数组为准;裁剪后再插入会被切掉或定位漂移)。
+        let mut all_insertions = ctx.inject_insertions.clone();
+        if !ctx.world_at_depth.is_empty() {
+            let mut scopes_guard = rctx.scopes.lock().unwrap_or_else(|e| e.into_inner());
+            let mut depth_mctx = MacroCtx {
+                character_name: &ctx.chara_name,
+                character_description: &ctx.chara_desc,
+                user_name: &ctx.user_name,
+                user_description: &ctx.user_description,
+                user_input: &req.user_input,
+                personality: &ctx.personality,
+                scenario: &ctx.scenario,
+                mes_example: &ctx.mes_example,
+                history: &ctx.history_tuples,
+                vars: rctx.session_vars,
+                assistant_vars: Some(rctx.assistant_vars),
+                scopes: Some(&mut *scopes_guard),
+            };
+            for inj in &ctx.world_at_depth {
+                let Some(d) = inj.at_depth else { continue };
+                let expanded = expand_macros(&inj.text, &mut depth_mctx);
+                if expanded.trim().is_empty() {
+                    continue;
+                }
+                all_insertions.push((
+                    InjectInsertion::Depth {
+                        depth: d.max(0) as usize,
+                        role: inj.role.clone(),
+                    },
+                    untrusted_boundary("world_book", &expanded),
+                ));
+            }
+        }
+        if !all_insertions.is_empty() {
+            apply_inject_insertions(&mut llm_messages, &all_insertions);
+        }
+        // Phase 3 Continue:在待续写 assistant 后追加轻量 user 续写指令,避免不支持 assistant
+        // prefill 的上游模型(Claude thinking/DeepSeek-R1/Responses)拒单或复读。
+        if req.continue_assistant_id.is_some() {
+            llm_messages.push(crate::models::types::LlmMessage::plain(
+                "user",
+                super::trim::CONTINUE_USER_PROMPT,
+            ));
         }
         // 按上下文窗口裁剪历史(始终保留角色系统提示;从最旧消息起丢弃;
         // system 超限时优先保留尾部注入块 protected_tail)

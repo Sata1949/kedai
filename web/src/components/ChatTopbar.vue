@@ -71,25 +71,59 @@ function dismissJsAuthHint(): void {
   jsHintDismissed.value = next;
 }
 
+import { askConfirm, askPrompt, showToast } from '../composables/useFeedback';
+
 // 会话切换
 async function onSessionChange(e: Event): Promise<void> {
   const id = (e.target as HTMLSelectElement).value;
   if (id) await store.switchSession(id);
 }
 
-function confirmScriptAuthorization(): void {
-  if (currentScriptAuthorized.value) {
-    if (confirm(`撤销“${currentCharacterName.value}”当前脚本版本的执行授权？\n\n安全 HTML 仍可显示，但角色卡 JavaScript 将停止执行。`)) {
-      store.revokeCharacterScripts(currentCharacter.value?.id ?? '');
-    }
+/** 重命名当前会话(Phase 3) */
+async function onRenameCurrentSession(): Promise<void> {
+  const sid = currentSessionId.value;
+  if (!sid) return;
+  const cur = sessions.value.find((s) => s.id === sid);
+  const next = await askPrompt({
+    title: '重命名会话',
+    defaultValue: cur?.title ?? '',
+    placeholder: '输入新的会话标题',
+    confirmText: '保存',
+  });
+  if (next === null) return;
+  const trimmed = next.trim();
+  if (!trimmed) {
+    showToast('会话标题不能为空', 'error');
     return;
   }
-  const accepted = confirm(
-    `允许“${currentCharacterName.value}”执行角色卡 JavaScript？\n\n` +
-    '脚本可能修改消息卡片并读取当前会话变量。Kedai 会隔离宿主 window/document,并遮蔽网络、存储与 API token，' +
-    '但兼容执行器不是浏览器级安全沙箱。仅在信任角色卡来源时开启。\n\n' +
-    '授权仅适用于此角色与当前脚本内容；脚本变化后会自动失效。',
-  );
+  try {
+    await store.renameSession(sid, trimmed);
+    showToast('会话已重命名', 'success');
+  } catch (e) {
+    showToast(`重命名失败：${(e as Error).message}`, 'error');
+  }
+}
+
+async function confirmScriptAuthorization(): Promise<void> {
+  if (currentScriptAuthorized.value) {
+    const ok = await askConfirm({
+      title: '撤销脚本授权',
+      message: `撤销“${currentCharacterName.value}”当前脚本版本的执行授权？\n\n安全 HTML 仍可显示，但角色卡 JavaScript 将停止执行。`,
+      confirmText: '撤销授权',
+      danger: true,
+    });
+    if (ok) store.revokeCharacterScripts(currentCharacter.value?.id ?? '');
+    return;
+  }
+  const accepted = await askConfirm({
+    title: '授权角色卡脚本',
+    message:
+      `允许“${currentCharacterName.value}”执行角色卡 JavaScript？\n\n` +
+      '脚本可能修改消息卡片并读取当前会话变量。Kedai 会隔离宿主 window/document,并遮蔽网络、存储与 API token，' +
+      '但兼容执行器不是浏览器级安全沙箱。仅在信任角色卡来源时开启。\n\n' +
+      '授权仅适用于此角色与当前脚本内容；脚本变化后会自动失效。',
+    confirmText: '允许执行',
+  });
   if (accepted) store.authorizeCurrentCharacterScripts();
 }
 
@@ -161,7 +195,7 @@ onBeforeUnmount(() => {
     </span>
 
     <span class="sv-topbar-right">
-      <!-- 会话操作:会话切换 + 开场切换 -->
+      <!-- 会话操作:会话切换 + 新建会话 + 开场切换 -->
       <div class="sv-topbar-group">
         <template v-if="sessions.length > 1">
           <label class="sv-topbar-sub" for="session-select">会话</label>
@@ -175,12 +209,20 @@ onBeforeUnmount(() => {
               {{ s.title }} · {{ new Date(s.updated_at).toLocaleString('zh-CN', { hour12: false }) }}
             </option>
           </select>
-          <button
-            class="sv-icon-btn"
-            title="新建会话(多开场角色可先选开场)"
-            @click="currentGreetings.length > 1 ? emit('open-greeting-picker', 'new') : store.newSession()"
-          >＋</button>
         </template>
+        <button
+          v-if="currentSessionId"
+          type="button"
+          class="sv-btn ghost sv-btn-sm"
+          title="重命名当前会话"
+          @click="onRenameCurrentSession"
+        >重命名</button>
+        <button
+          v-if="currentCharacterId"
+          class="sv-icon-btn"
+          title="新建会话(多开场角色可先选开场)"
+          @click="currentGreetings.length > 1 ? emit('open-greeting-picker', 'new') : store.newSession()"
+        >＋</button>
         <!-- 开场切换(多开场角色:重置当前会话并以所选开场重新开始) -->
         <button
           v-if="currentGreetings.length > 1"

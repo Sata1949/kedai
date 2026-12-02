@@ -4,7 +4,7 @@
 // 契约：本组件只渲染单条条目，**不改 prop 对象**；所有字段变更以 patch(key, value)
 // 上抛，由父组件写回自己的草稿数组（角色卡内嵌 / 独立世界书两套数据源共用）。
 // move/remove 也由父组件执行——组内排序与差集保存逻辑仍只有一份。
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { WorldBookEntry } from '../api';
 
 const props = defineProps<{
@@ -62,6 +62,29 @@ function numberValue(ev: Event): number | '' {
   return raw === '' ? '' : Number(raw);
 }
 
+function sameKeys(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+const keysDraft = ref(keysToText(props.entry.keys));
+const secondaryDraft = ref(keysToText(props.entry.keys_secondary ?? []));
+watch(
+  () => props.entry.keys,
+  (next) => {
+    const list = next ?? [];
+    if (!sameKeys(textToKeys(keysDraft.value), list)) keysDraft.value = keysToText(list);
+  },
+  { deep: true },
+);
+watch(
+  () => props.entry.keys_secondary,
+  (next) => {
+    const list = next ?? [];
+    if (!sameKeys(textToKeys(secondaryDraft.value), list)) secondaryDraft.value = keysToText(list);
+  },
+  { deep: true },
+);
+
 function patchText(key: keyof WorldBookEntry, ev: Event): void {
   emit('patch', key, textValue(ev));
 }
@@ -69,7 +92,10 @@ function patchNumber(key: keyof WorldBookEntry, ev: Event): void {
   emit('patch', key, numberValue(ev));
 }
 function patchKeys(key: 'keys' | 'keys_secondary', ev: Event): void {
-  emit('patch', key, textToKeys(textValue(ev)));
+  const raw = textValue(ev);
+  if (key === 'keys') keysDraft.value = raw;
+  else secondaryDraft.value = raw;
+  emit('patch', key, textToKeys(raw));
 }
 function patchPosition(ev: Event): void {
   emit('patch', 'position', Number((ev.target as HTMLSelectElement).value));
@@ -95,6 +121,7 @@ const canMoveDown = computed(() => props.index < props.total - 1);
         @input="patchText('comment', $event)"
       />
       <select
+        :value="entry.position"
         class="sv-wb-select"
         title="注入位置(酒馆 position):常驻→位置3(并入系统提示词),激发→位置1(追加最新用户消息尾部)"
         @change="patchPosition"
@@ -103,10 +130,10 @@ const canMoveDown = computed(() => props.index < props.total - 1);
           v-for="opt in POSITION_OPTIONS"
           :key="String(opt.value)"
           :value="opt.value"
-          :selected="entry.position === opt.value"
         >{{ opt.label }}</option>
       </select>
       <select
+        :value="entry.role ?? ''"
         class="sv-wb-select"
         title="注入角色:自动 = 常驻→系统提示词,激发→用户"
         @change="patchRole"
@@ -115,7 +142,6 @@ const canMoveDown = computed(() => props.index < props.total - 1);
           v-for="opt in ROLE_OPTIONS"
           :key="String(opt.value)"
           :value="opt.value ?? ''"
-          :selected="(entry.role ?? null) === opt.value"
         >{{ opt.label }}</option>
       </select>
       <button
@@ -149,7 +175,7 @@ const canMoveDown = computed(() => props.index < props.total - 1);
     <div class="sv-wb-entry-fields">
       <label class="sv-wb-field-tag">关键词</label>
       <input
-        :value="keysToText(entry.keys)"
+        :value="keysDraft"
         type="text"
         class="sv-input"
         :placeholder="keysPlaceholder"
@@ -160,7 +186,7 @@ const canMoveDown = computed(() => props.index < props.total - 1);
     <div class="sv-wb-entry-fields">
       <label class="sv-wb-field-tag">副关键词</label>
       <input
-        :value="keysToText(entry.keys_secondary ?? [])"
+        :value="secondaryDraft"
         type="text"
         class="sv-input"
         placeholder="可选;与主关键词并列,命中其一即注入(酒馆 keysecondary)"

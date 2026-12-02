@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::agent_tools::ToolDeps;
 use super::agent_tools_shared::{
-    character_file_root, read_file_checked, safe_rel_path, write_file_checked,
+    character_file_root, read_file_checked, resolve_character_file_rel, write_file_checked,
 };
 
 // ==================== write:写入主对话气泡/文件 ====================
@@ -212,7 +212,7 @@ fn replace_file(
     search: &str,
     create_if_missing: bool,
 ) -> Result<Value, String> {
-    let rel = safe_rel_path(path)?;
+    let rel = resolve_character_file_rel(&ctx.session_id, path)?;
     // remove:删除文件本身(与 delete 清空内容语义区分)。不存在时明确报错,不静默成功。
     if action == "remove" {
         let full = character_file_root(deps, &ctx.character_id).join(&rel);
@@ -224,13 +224,13 @@ fn replace_file(
             Err(e) => Err(format!("删除文件 {rel} 失败: {e}")),
         };
     }
-    let existing = match read_file_checked(deps, ctx, &rel) {
+    let existing = match read_file_checked(deps, ctx, path) {
         Ok(value) => value,
         Err(_error) if create_if_missing => String::new(),
         Err(error) => return Err(error),
     };
     let new_content = apply_text_action(&existing, action, content, search)?;
-    write_file_checked(deps, ctx, &rel, &new_content)?;
+    write_file_checked(deps, ctx, path, &new_content)?;
     Ok(
         json!({ "target": "file", "path": rel, "action": action, "ok": true, "length": new_content.chars().count() }),
     )
@@ -272,7 +272,7 @@ pub(super) fn register_create(registry: &ToolRegistry, deps: Arc<ToolDeps>) {
                 for it in &items {
                     let ty = it.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let path = it.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let rel = match safe_rel_path(&path) {
+                    let rel = match resolve_character_file_rel(&ctx.session_id, &path) {
                         Ok(r) => r,
                         Err(e) => {
                             results.push(json!({ "path": path, "type": ty, "ok": false, "error": e }));

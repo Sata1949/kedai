@@ -292,13 +292,19 @@ pub async fn update(
             return validation("记忆内容不能为空");
         }
     }
+    let content_changed = body.content.is_some();
     let svc = state.memory.clone();
     let updated = state
         .db_call(move || svc.update(id, body.content.as_deref(), body.selected, body.pinned))
         .await;
     match updated {
         Err(e) => db_err(&e),
-        Ok(Some(entry)) => Json(json!({ "ok": true, "memory": entry })).into_response(),
+        Ok(Some(entry)) => {
+            if content_changed {
+                embed_one_entry(&state, entry.id).await;
+            }
+            Json(json!({ "ok": true, "memory": entry })).into_response()
+        }
         Ok(None) => not_found(format!("记忆 {id} 不存在或更新被拒绝")),
     }
 }

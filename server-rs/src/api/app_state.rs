@@ -277,6 +277,7 @@ impl AppState {
             settings.clone(),
             config.data_dir.clone(),
         ));
+        undo.set_world_books(world_books.clone());
         tool_registry.set_undo(undo.clone());
 
         // 契约注册表:引擎与多步工具共享同一实例(缓存一致;改卡后写路径 invalidate)。
@@ -433,7 +434,8 @@ impl AppState {
                 script_authorizations: script_authorizations.clone(),
                 slash: slash.clone(),
             },
-        ));
+        )
+        .with_regex_service(regex.clone()));
         let engine_model = engine.model();
         // 批次 4.3b:引擎弱引用注入 ToolDeps(子 agent 工具化经 run_tool_loop 跑
         // 白名单工具循环);OnceLock 仅此处 set 一次,set 失败说明重复装配(不应发生)

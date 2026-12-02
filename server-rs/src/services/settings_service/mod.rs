@@ -68,7 +68,8 @@ use params::{
     default_subagent_max_depth, default_subagent_result_max_chars, default_task_idle_timeout_secs,
     default_task_step_budget_secs, default_task_team_budget_secs, default_task_tool_policy,
     default_task_total_budget_secs, default_tool_authorization_timeout_secs,
-    default_tool_history_budget_tokens, default_tool_history_keep_rounds, default_undo_enabled,
+    default_emit_reasoning, default_tool_history_budget_tokens, default_tool_history_keep_rounds,
+    default_undo_enabled,
     default_user_role, default_worldbook_sync_character_enabled,
 };
 
@@ -332,6 +333,9 @@ pub struct RuntimeSettings {
     /// Agent 面板「回退到此处」按快照逆序恢复;关闭后不再产生新快照(存量快照仍可恢复)
     #[serde(default = "default_undo_enabled")]
     pub undo_enabled: bool,
+    /// 思考模型流式透传开关(Phase 2 · P2-2;默认开启):聊天路径透出 reasoning 增量并落库 extra.thinking
+    #[serde(default = "default_emit_reasoning")]
+    pub emit_reasoning: bool,
     /// 子智能体最大嵌套深度(落地项 3;TPROF-2 起默认 4 = 上限,钳 1..=4;主 Agent 为第 0 层)
     #[serde(default = "default_subagent_max_depth")]
     pub subagent_max_depth: u32,

@@ -164,15 +164,22 @@ export async function saveUserPersona(config: UserPersonaConfig): Promise<UserPe
 }
 
 /** POST /api/prompt-inject/import:导入酒馆(SillyTavern)预设 JSON。
- *  `mode='append'` 追加到现有楼层之后;缺省/`replace` = 替换(后端 multipart mode 字段)。 */
+ *  `mode='append'` 追加到现有楼层之后;缺省/`replace` = 替换(后端 multipart mode 字段)。
+ *  `opts.strictOrder` 启用严格 prompt_order 白名单(未列入顺序的孤立条目默认关闭)。
+ *  `opts.importRegex` 可选由后端同步导入预设附带的 `extensions.regex_scripts`。 */
 export async function importPromptPreset(
   file: File,
   mode?: 'replace' | 'append',
+  opts?: { strictOrder?: boolean; importRegex?: 'replace' | 'append' },
 ): Promise<PromptPresetImportResult> {
+  const fields: Record<string, string> = {};
+  if (mode) fields.mode = mode;
+  if (opts?.strictOrder) fields.strict_order = 'true';
+  if (opts?.importRegex) fields.import_regex = opts.importRegex;
   return uploadForm<PromptPresetImportResult>(
     '/prompt-inject/import',
     file,
-    mode ? { mode } : {},
+    fields,
   );
 }
 

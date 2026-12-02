@@ -783,16 +783,15 @@ pub enum SseEvent {
     Draft {
         text: String,
     },
-    /// 思考正文增量(TMSHOW-1,2026-11-01):推理模型的 `reasoning_content` 分块。
-    ///
-    /// 此前该分块在 `process_chunk` 里只累进局部变量后丢弃——聊天侧靠 `Step` 事件展示
-    /// 推理链(那是**步骤标题**不是正文),任务侧连字符数都只进日志,于是「全消息显示」
-    /// 无数据可渲染。本事件是该内容第一次上线。
-    ///
-    /// **只在任务侧透出**(`emit_reasoning` 开关,对齐既有 `emit_tokens` 双开关范式):
-    /// 聊天侧保持关闭,推理链渲染契约不变,避免本批顺带改动角色扮演观感。
+    /// 思考正文增量(推理模型的 reasoning_content / reasoning / <think> 分块,默认由设置项 emit_reasoning 控制透出)
     Reasoning {
         text: String,
+    },
+    /// 正文整段替换(RP Flow 反思定点修正或回退重试清屏):前端直接替换流式气泡正文,无需等到 Finish 才刷新。
+    ContentReplace {
+        content: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clear_thinking: Option<bool>,
     },
     Step {
         step: String,

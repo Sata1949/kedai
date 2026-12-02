@@ -168,9 +168,11 @@ watch([taskMode, currentTaskId], ensureFlowLib);
               <span class="sv-task-pending-kicker">已创建 · 等待执行</span>
               <p>任务已创建，点右上「执行」开始；也可以用下面的按钮立即执行。</p>
             </div>
-            <button type="button" class="sv-btn ghost sv-btn-sm" @click="runCurrent">▶ 立即执行</button>
+            <button type="button" class="sv-btn ghost sv-btn-sm" @click="runCurrent(false)">▶ 立即执行</button>
           </div>
         </template>
+
+        <div v-else-if="currentTaskId" class="sv-task-loading" role="status">正在加载任务详情…</div>
 
         <TaskBoardEmpty v-else />
       </div>
@@ -268,6 +270,11 @@ watch([taskMode, currentTaskId], ensureFlowLib);
   text-transform: uppercase;
 }
 .sv-task-pending p { margin: var(--space-1) 0 0; font-size: var(--text-sm); }
+.sv-task-loading {
+  padding: var(--space-6) 0;
+  font-size: var(--text-sm);
+  color: var(--sv-ink-faint);
+}
 
 @media (max-width: 767px) {
   .sv-task-detail { padding: var(--space-3); }

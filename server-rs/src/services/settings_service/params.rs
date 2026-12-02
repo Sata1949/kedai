@@ -371,6 +371,7 @@ pub(super) fn default_worldbook_sync_character_enabled() -> bool {
 pub(super) fn default_undo_enabled() -> bool {
     true
 }
+pub(super) fn default_emit_reasoning() -> bool { true }
 
 /// 默认子智能体最大嵌套深度(落地项 3;TPROF-2 起 4 层 = 上限)。
 pub(super) fn default_subagent_max_depth() -> u32 {
@@ -763,7 +764,7 @@ impl RuntimeSettings {
             // 路径按用户已保存的开关值生效——出口唯一,杜绝第三份副本)
             agent_system_prompt: RoleplayPromptConfig(String::new()),
             search_endpoint: DEFAULT_SEARCH_ENDPOINT.to_string(),
-            mvu_vars_position: "system".to_string(),
+            mvu_vars_position: "user_tail".to_string(),
             mvu_temperature: None,
             mvu_model: None,
             // 反思提示词占位(空串):函数尾经唯一判据入口物化——LIT-4 起该判据随文学包开关
@@ -814,6 +815,7 @@ impl RuntimeSettings {
             embedding_dim: 0,
             skill_progressive_disclosure: default_skill_progressive_disclosure(),
             undo_enabled: default_undo_enabled(),
+            emit_reasoning: default_emit_reasoning(),
             subagent_max_depth: default_subagent_max_depth(),
             subagent_max_concurrency: default_subagent_max_concurrency(),
             subagent_result_max_chars: default_subagent_result_max_chars(),

@@ -216,27 +216,24 @@ impl<'a> WorldScanPool<'a> {
     }
 }
 
-/// 激发条目的概率 roll(单点):返回 `0..100` 的整数。
-///
-/// 收敛前 ② 用引擎的 `simple_roll()`、③ 用 `SystemTime::subsec_nanos() % 100`——
-/// 两者分布等价但**来源不同**,导致同一轮多条目行为不可复现地分叉。
-/// 现统一走本函数;阈值判定仍由 `entry_probability_pass` 负责。
+/// 激发条目的概率 roll(0..100,SplitMix64 PRNG 消除 Windows 时钟碰撞)
 pub fn world_entry_roll() -> i64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    (SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0)
-        % 100) as i64
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut cur = STATE.load(Ordering::Relaxed);
+    if cur == 0 {
+        let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0x9E37_79B9_7F4A_7C15);
+        let _ = STATE.compare_exchange(0, (n ^ ((&STATE as *const AtomicU64) as u64).rotate_left(17) ^ 0xA076_1D64_78BD_642F) | 1, Ordering::Relaxed, Ordering::Relaxed);
+        cur = STATE.load(Ordering::Relaxed);
+    }
+    let mut z = (STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed) ^ cur).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    (((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) ^ ((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) >> 31)) % 100) as i64
 }
 
 /// 世界书条目注入文本格式化(单点):`[comment]\ncontent`。
-///
-/// `keep_empty_bracket` 表达两种既有约定,**调用方须显式选择**:
-/// - `true`(引擎侧):comment 为空也输出 `[]\ncontent` —— 保持存量卡的逐字节行为;
-/// - `false`(generate-raw 侧):comment 为空时只输出 content,不产生空 `[]` 行。
-///
-/// 收敛前这是两处**隐式分叉**的格式化;现改为显式参数,使差异成为调用点的可见决策。
+/// `keep_empty_bracket`: true(引擎侧空 comment 仍出 `[]`); false(generate-raw 侧省略空 `[]`)。
 pub fn world_entry_text(comment: &str, content: &str, keep_empty_bracket: bool) -> String {
     let content = content.trim();
     if comment.is_empty() && !keep_empty_bracket {
@@ -654,7 +651,7 @@ mod tests {
             probability,
             use_probability: true,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         }
     }
 
@@ -682,7 +679,7 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(),
+            decorators: Vec::new(), st: Default::default(),
         }
     }
 

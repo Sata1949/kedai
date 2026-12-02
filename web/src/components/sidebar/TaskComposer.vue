@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { inTauri, isAndroidTauri } from '../../platform';
-import { MODE_LABELS } from '../../api/labels';
+import { MODE_LABELS, TASK_AUTHORIZATION_TIER_LABELS } from '../../api/labels';
 import { probeWorkspace } from '../../api/workspace';
 import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
 import type { WorkspaceProfile } from '../../api';
@@ -15,12 +15,16 @@ import TaskFlowSelect from '../TaskFlowSelect.vue';
 import TaskConnectionSelect from '../TaskConnectionSelect.vue';
 import TaskAuthorizationSelect from '../TaskAuthorizationSelect.vue';
 import { useTaskAttachments } from '../../composables/useTaskAttachments';
+import { taskAuthorizationTierState } from '../../composables/useTaskAuthorizationTier';
 import { useComposerDraftsStore } from '../../stores/composerDrafts';
 
 const store = useAppStore();
 const { appMode, executors } = storeToRefs(store);
 /** 待上传附件队列(ATTACH-1):用户没选中任务时先在这里攒着 */
 const taskAttachments = useTaskAttachments();
+const authTier = taskAuthorizationTierState();
+const pendingFileInput = ref<HTMLInputElement | null>(null);
+const dragOver = ref(false);
 
 const drafts = useComposerDraftsStore();
 const taskTitle = computed({ get: () => drafts.taskDraft.title, set: (title: string) => drafts.setTaskDraft({ title }) });
@@ -39,14 +43,50 @@ const wsHintVisible = computed(
   () => store.taskCodingBundleEnabled && !workspacePath.value.trim(),
 );
 
-/** 「执行设置」折叠行摘要:当前模式 + 执行者,让高级项收起时仍可见关键决策。 */
+/** 「执行设置」折叠行摘要:展示模式 + 授权档位 + 工作区/执行者,防粘性配置盲跑。 */
 const taskSettingsSummary = computed(() => {
   const mode = MODE_LABELS[store.taskRunMode] ?? store.taskRunMode;
+  const auth = TASK_AUTHORIZATION_TIER_LABELS[authTier.value] ?? authTier.value;
+  const ws = workspacePath.value.trim();
+  if (ws) {
+    const seg = ws.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ws;
+    return `${mode} · ${auth} · ${seg}`;
+  }
   const executor = executorId.value
     ? executors.value.find((e) => e.id === executorId.value)?.name ?? '自定义执行者'
     : '通用执行者';
-  return `${mode} · ${executor}`;
+  return `${mode} · ${auth} · ${executor}`;
 });
+
+function pickPendingFiles(): void {
+  taskAttachments.dismissError();
+  pendingFileInput.value?.click();
+}
+
+function onPendingFilesPicked(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  if (files.length > 0) taskAttachments.enqueue(files);
+}
+
+function onComposerKeydown(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    void createAndRun();
+  }
+}
+
+function onComposerPaste(e: ClipboardEvent): void {
+  const files = Array.from(e.clipboardData?.files ?? []);
+  if (files.length > 0) taskAttachments.enqueue(files);
+}
+
+function onComposerDrop(e: DragEvent): void {
+  dragOver.value = false;
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  if (files.length > 0) taskAttachments.enqueue(files);
+}
 
 /** 最近工作区(CODE-1;localStorage,去重 + 上限 8 + 最多展示 3 条)。
  *  失效路径不静默删——点了由后端 400 说明原因,与「手填」同一条错误路径。 */
@@ -191,17 +231,40 @@ watch(
     <textarea
       v-model="taskTitle"
       class="sv-input sv-task-new-input"
+      :class="{ 'is-dragover': dragOver }"
       rows="4"
-      placeholder="描述要完成的任务,例如:把这份接口文档整理成对照表,并核对字段命名…"
+      placeholder="描述要完成的任务（Ctrl+Enter 创建并执行，支持粘贴/拖拽文件作附件）…"
       spellcheck="false"
+      @keydown="onComposerKeydown"
+      @paste="onComposerPaste"
+      @dragover.prevent="dragOver = true"
+      @dragleave="dragOver = false"
+      @drop.prevent="onComposerDrop"
     />
-    <button
-      class="sv-btn primary sv-task-new-submit"
-      :disabled="creatingTask || !taskTitle.trim()"
-      @click="createAndRun"
-    >
-      {{ creatingTask ? '创建中…' : '▶ 创建并执行' }}
-    </button>
+    <div class="sv-task-new-bar">
+      <button
+        type="button"
+        class="sv-btn ghost sv-btn-sm sv-task-new-attach"
+        title="给即将创建的新任务添加附件(不会误传给已选中的历史任务)"
+        :disabled="creatingTask"
+        @click="pickPendingFiles"
+      >＋ 附件</button>
+      <button
+        class="sv-btn primary sv-task-new-submit"
+        title="创建并立即执行(Ctrl+Enter)"
+        :disabled="creatingTask || !taskTitle.trim()"
+        @click="createAndRun"
+      >
+        {{ creatingTask ? '创建中…' : '▶ 创建并执行' }}
+      </button>
+    </div>
+    <input
+      ref="pendingFileInput"
+      type="file"
+      multiple
+      class="hidden"
+      @change="onPendingFilesPicked"
+    />
 
     <!-- 待上传附件(ATTFIX-6):未选中任务时导入的文件此前完全不可见、不可移除。
          这里是它们唯一的可见面;创建任务时由 createAndRun 一并刷上去。 -->
@@ -418,10 +481,27 @@ watch(
   border-color: var(--sv-ink);
   border-top: 3px solid var(--sv-red);
 }
-.sv-task-new-submit {
-  width: 100%;
-  min-height: 44px;
+.sv-task-new-input.is-dragover {
+  border-style: dashed;
+  border-color: var(--sv-red);
+}
+.sv-task-new-bar {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
   margin-top: var(--space-2-5);
+}
+.sv-task-new-bar .sv-task-new-attach {
+  flex: none;
+  width: auto;
+  margin-top: 0;
+  min-height: 44px;
+}
+.sv-task-new-bar .sv-task-new-submit {
+  flex: 1;
+  width: auto;
+  min-height: 44px;
+  margin-top: 0;
 }
 .sv-task-advanced {  margin-top: var(--space-3);
   border-top: 1px solid var(--sv-line);

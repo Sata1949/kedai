@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // 任务成果区:成果汇总 / 交付校验 / 文件变更 / 审计 / 最终计划 / 对话记录 / 追加指令
 // （C-2A，2026-10-25；原 TaskBoard 1139-1249）。
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
+import { useComposerDraftsStore } from '../../stores/composerDrafts';
 import { splitTaskResult } from '../../taskResult';
 import { renderMarkdownCached } from '../../utils/markdownCache';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -93,12 +94,19 @@ function renderMessageHtml(m: { content: string }): string {
   return renderMarkdownCached(m.content);
 }
 
-// ----- 追加指令(批次 R2a;R2b+ 扩 mode) -----
-/** 追加指令输入草稿与发送中标记 */
-const followupDraft = ref('');
+// ----- 追加指令(批次 R2a;R2b+ 扩 mode;按 taskId 持久化草稿防切换丢稿) -----
+const drafts = useComposerDraftsStore();
+const followupInput = ref<HTMLTextAreaElement | null>(null);
 const followupSending = ref(false);
+const followupDraft = computed({
+  get: () => drafts.getFollowupDraft(props.detail.task.id).text,
+  set: (text: string) => drafts.setFollowupDraft(props.detail.task.id, { text }),
+});
 /** 追加模式(2026-09-10 实跑修复 F5):append=追加进成果,replace=整体重写成果。 */
-const followupMode = ref<'append' | 'replace'>('append');
+const followupMode = computed<'append' | 'replace'>({
+  get: () => drafts.getFollowupDraft(props.detail.task.id).mode,
+  set: (mode: 'append' | 'replace') => drafts.setFollowupDraft(props.detail.task.id, { mode }),
+});
 
 /** 非终态时的禁用提示(按状态给出可操作的下一步) */
 const followupDisabledHint = computed(() => {
@@ -108,6 +116,21 @@ const followupDisabledHint = computed(() => {
   return '任务执行中:完成或停止后可追加指令';
 });
 
+function onFollowupKeydown(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    void sendFollowup();
+  }
+}
+
+function prefillFixFollowup(instruction: string): void {
+  followupDraft.value = instruction;
+  void nextTick(() => {
+    followupInput.value?.focus();
+    followupInput.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+}
+
 /** 发送追加指令:成功后草稿清空(详情经 store.followupTask 内刷新带出 messages/result) */
 async function sendFollowup(): Promise<void> {
   const id = currentTaskId.value;
@@ -116,23 +139,13 @@ async function sendFollowup(): Promise<void> {
   followupSending.value = true;
   try {
     await store.followupTask(id, content, followupMode.value);
-    followupDraft.value = '';
-    followupMode.value = 'append';
+    drafts.clearFollowupDraft(id);
   } catch (err) {
     alert(`追加失败:${(err as Error).message}`);
   } finally {
     followupSending.value = false;
   }
 }
-
-// 切换任务时清空追加草稿(与原 watch 语义一致)
-watch(
-  () => props.detail.task.id,
-  () => {
-    followupDraft.value = '';
-    followupMode.value = 'append';
-  },
-);
 </script>
 
 <template>
@@ -163,6 +176,8 @@ watch(
     <TaskDeliveryPanel
       :delivery="detail.delivery ?? null"
       :workspace-bound="!!detail.task.workspace"
+      :can-fix="taskTerminal"
+      @fix="prefillFixFollowup"
     />
   </div>
   <!-- 文件变更(批次 4c,PRODCAP-4):数据自取 store;空清单也不隐藏卡片。 -->
@@ -202,7 +217,7 @@ watch(
 
   <!-- 追加指令(批次 R2a;R2b+ 扩 mode):终态任务可继续下达;
        追加=在既有成果后附加新段(不改原文),重写=用新产出整体替换成果。 -->
-  <div class="sv-task-section sv-task-followup">
+  <div class="sv-task-section sv-task-followup sv-task-followup-sticky">
     <div class="sv-task-section-title">
       追加指令
       <select
@@ -217,17 +232,19 @@ watch(
     </div>
     <div class="sv-task-followup-bar">
       <textarea
+        ref="followupInput"
         v-model="followupDraft"
         class="sv-input"
         rows="2"
         :disabled="!taskTerminal || followupSending"
-        :placeholder="taskTerminal ? (followupMode === 'replace' ? '用本轮产出整体替换成果,例如:把全文压缩到 200 字以内…' : '在既有成果基础上继续补充,例如:再润色一遍结尾…') : followupDisabledHint"
+        :placeholder="taskTerminal ? (followupMode === 'replace' ? '用本轮产出整体替换成果（Ctrl+Enter 发送）…' : '在既有成果基础上继续补充或修复（Ctrl+Enter 发送）…') : followupDisabledHint"
         spellcheck="false"
+        @keydown="onFollowupKeydown"
       />
       <button
         class="sv-btn primary sv-btn-sm"
         :disabled="!taskTerminal || followupSending || !followupDraft.trim()"
-        :title="taskTerminal ? (followupMode === 'replace' ? '发送并整体替换成果' : '发送追加指令,任务将继续执行') : followupDisabledHint"
+        :title="taskTerminal ? (followupMode === 'replace' ? '发送并整体替换成果(Ctrl+Enter)' : '发送追加指令,任务将继续执行(Ctrl+Enter)') : followupDisabledHint"
         @click="sendFollowup"
       >{{ followupSending ? '发送中…' : '发送' }}</button>
     </div>
@@ -238,3 +255,16 @@ watch(
     <div v-if="!taskTerminal" class="sv-task-followup-hint">{{ followupDisabledHint }}</div>
   </div>
 </template>
+
+<style scoped>
+.sv-task-followup-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-bottom: 0;
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-top: var(--bw-thin) solid var(--sv-line-strong);
+  background: var(--sv-paper);
+}
+</style>

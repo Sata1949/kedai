@@ -169,6 +169,16 @@ impl AgentEngine {
                                     content = rebuild_content_keeping_blocks(&content, &trimmed);
                                     reflect_text = trimmed;
                                     send_event(
+                                        SseEvent::ContentReplace {
+                                            content: reflect_text.clone(),
+                                            clear_thinking: None,
+                                        },
+                                        tx,
+                                        abort,
+                                        flag,
+                                    )
+                                    .await?;
+                                    send_event(
                                         step_evt(
                                             "反思修正",
                                             Some(format!("已定点修改 {} 次", outcome.revisions)),
@@ -244,6 +254,16 @@ impl AgentEngine {
                                 if !trimmed.is_empty() && trimmed != reflect_text {
                                     content = rebuild_content_keeping_blocks(&content, &trimmed);
                                     reflect_text = trimmed;
+                                    send_event(
+                                        SseEvent::ContentReplace {
+                                            content: reflect_text.clone(),
+                                            clear_thinking: None,
+                                        },
+                                        tx,
+                                        abort,
+                                        flag,
+                                    )
+                                    .await?;
                                     send_event(
                                         step_evt(
                                             "反思修正",
@@ -373,6 +393,17 @@ impl AgentEngine {
                     continue;
                 }
                 reflect_retries += 1;
+                rctx.last_thinking.clear();
+                send_event(
+                    SseEvent::ContentReplace {
+                        content: String::new(),
+                        clear_thinking: Some(true),
+                    },
+                    tx,
+                    abort,
+                    flag,
+                )
+                .await?;
                 send_event(
                     step_evt(
                         "重新生成",
@@ -585,88 +616,31 @@ impl AgentEngine {
                 continue;
             }
 
-            // ===== 归档步(deep/agent 流程第 4 步,RPFLOW-2)=====
-            // 产物不进正文(emit_tokens=false,最终文本丢弃):本步只做副作用——
-            // 更新角色文件区 大纲.md/人物关系.md,并按开关同步世界书词条(RPFLOW-2)。
-            // 失败绝不影响本轮正文(仅告警);工具调用经 Agent 面板可见。
+            // ===== 归档步(Phase 2 · P1-3:延后至 Finish 后异步后台执行,不再阻塞前端)=====
             if step.action == "archive" {
-                // 无正文可归档 / 轮内已中断 / token 预算已越线(无论 stop/warn 档):
-                // 跳过归档——预算超额后不再追加自动调用(判定与 executor 轮末闸门
-                // 同源:单一实现 budget_reached)。
                 let budget = self.settings_snapshot().session_token_budget;
                 let used = rctx.total_usage.prompt_tokens + rctx.total_usage.completion_tokens;
-                if content.trim().is_empty() || rctx.budget_stopped || budget_reached(used, budget)
+                if !content.trim().is_empty()
+                    && !rctx.budget_stopped
+                    && !budget_reached(used, budget)
                 {
-                    idx += 1;
-                    continue;
-                }
-                state_machine.transition(AgentState::Executing, session_id)?;
-                self.agent_sessions
-                    .update(
-                        &agent_session.id,
-                        Some("executing"),
-                        None,
-                        Some((idx + 1) as i64),
-                        None,
-                    )
-                    .map_err(|e| e.to_string())?;
-                send_event(
-                    step_evt(
-                        "归档与词条同步中…",
-                        Some("更新大纲/人物关系,并同步世界书词条".into()),
-                        progress.0,
-                        progress.1,
-                    ),
-                    tx,
-                    abort,
-                    flag,
-                )
-                .await?;
-                let mut step_msgs = step_messages(rctx, ctx, user_input, step);
-                // 归档模型需要看到本轮最终正文(生成侧产物不在 llm_messages 里)。
-                // 以 **system** 角色注记(同草稿注记口径):不占据「末条 user」位,
-                // 用户原文对下游工具钩子/模型保持可见。
-                step_msgs.push(LlmMessage::plain(
-                    "system",
-                    &format!("【本轮最终正文·供归档】\n{}", content.trim()),
-                ));
-                let step_params = step_params_for(&req.params, step, &self.tool_registry);
-                // 步骤白名单闸门(同 custom 用法):名单内自动放行,名单外回到等待授权
-                let gate = match step.tools.as_deref() {
-                    Some(list) if !list.is_empty() => crate::agents::engine::executor::ToolGate {
-                        whitelist: Some(list),
-                        no_ui_authorization: false,
-                        hard_exclude_outside: false,
-                    },
-                    _ => crate::agents::engine::executor::ToolGate::wait(),
-                };
-                match run_tool_loop(ToolLoopRequest {
-                    engine: self,
-                    state_machine,
-                    agent_session: Some(agent_session),
-                    session_id,
-                    llm_messages: &mut step_msgs,
-                    params: &step_params,
-                    tool_ctx,
-                    tx,
-                    abort,
-                    flag,
-                    total_usage: rctx.total_usage,
-                    self_heals: &mut Vec::new(),
-                    run_id: &run_id.to_string(),
-                    gate,
-                    // 聊天路径无节点级超时;emit_tokens=false(产物不进气泡)
-                    call_timeout: None,
-                    emit_tokens: false,
-                    emit_reasoning: false, // 聊天侧不透出思考正文(TMSHOW-1)
-                })
-                .await
-                {
-                    Ok(_res) => {
-                        logging::agent_step(session_id, "archive", Some("归档与词条同步完成"));
-                    }
-                    // 归档失败不影响本轮正文:仅告警(中断会在循环顶 check_aborted 兜住)
-                    Err(e) => tracing::warn!(error = %e, "归档步执行失败(不影响本轮正文)"),
+                    let mut step_msgs = step_messages(rctx, ctx, user_input, step);
+                    step_msgs.push(LlmMessage::plain(
+                        "system",
+                        &format!("【本轮最终正文·供归档】\n{}", content.trim()),
+                    ));
+                    let step_params = step_params_for(&req.params, step, &self.tool_registry);
+                    rctx.deferred_archive = Some(DeferredArchive {
+                        session_id: session_id.to_string(),
+                        agent_session: agent_session.clone(),
+                        step: step.clone(),
+                        step_msgs,
+                        step_params,
+                        tool_ctx: tool_ctx.clone(),
+                        run_id: run_id.to_string(),
+                        step_number: (idx + 1) as i64,
+                        progress,
+                    });
                 }
                 idx += 1;
                 continue;
@@ -819,10 +793,11 @@ impl AgentEngine {
                     // 聊天路径无节点级超时(A 批 A1):恒走宿主既有判定(聊天侧本无总时长上限)
                     call_timeout: None,
                     emit_tokens: true,
-                    emit_reasoning: false, // 聊天侧不透出思考正文(TMSHOW-1)
+                    emit_reasoning: self.settings_snapshot().emit_reasoning,
                 })
                 .await?
             } else if req.mode == "custom" {
+                let emit_reasoning = self.settings_snapshot().emit_reasoning;
                 let r = if step_params.tools.is_empty() {
                     execute_generation(
                         self,
@@ -834,7 +809,7 @@ impl AgentEngine {
                         abort,
                         flag,
                         true,
-                        false, // 聊天 custom 步骤单次生成不透出思考(TMSHOW-1)
+                        emit_reasoning,
                         None,
                     )
                     .await?
@@ -871,7 +846,7 @@ impl AgentEngine {
                         // `PlanStep`);恒走宿主既有判定
                         call_timeout: None,
                         emit_tokens: true,
-                        emit_reasoning: false, // 聊天侧不透出思考正文(TMSHOW-1)
+                        emit_reasoning,
                     })
                     .await?
                 };
@@ -881,6 +856,7 @@ impl AgentEngine {
                 r
             } else {
                 // deep / fast:应用步骤级消息视图([本步指令])与步骤级温度/输出上限(无工具)
+                let emit_reasoning = self.settings_snapshot().emit_reasoning;
                 execute_generation(
                     self,
                     session_id,
@@ -891,16 +867,16 @@ impl AgentEngine {
                     abort,
                     flag,
                     true,
-                    false, // deep/fast 步骤单次生成不透出思考(TMSHOW-1)
+                    emit_reasoning,
                     None,
                 )
                 .await?
             };
             if result.interrupted {
-                // 中断语义统一(HB-3):部分正文与中断轮 usage 必须流到收尾端——
-                // 此前 break 发生在 content/usage 赋值之前,两者随 run 返回被丢弃,
-                // 「保留部分产出 + 中断轮记账」无从实现。
                 content = result.content;
+                if !result.reasoning.trim().is_empty() {
+                    rctx.last_thinking = result.reasoning.trim().to_string();
+                }
                 rctx.total_usage.prompt_tokens += result.usage.prompt_tokens;
                 rctx.total_usage.completion_tokens += result.usage.completion_tokens;
                 rctx.total_usage.total_tokens += result.usage.total_tokens;
@@ -908,8 +884,6 @@ impl AgentEngine {
                 rctx.total_usage.prompt_cache_miss_tokens += result.usage.prompt_cache_miss_tokens;
                 break;
             }
-            // update_variables 通过工具注册表直接持久化当前会话变量树;工具循环结束后
-            // 必须同步回引擎内存副本,否则后续文本协议或状态栏生成会用旧树覆盖工具结果。
             if req.mode == "custom" && !step_params.tools.is_empty() {
                 let persisted_vars = self.sessions.load_assistant_vars(session_id);
                 if persisted_vars.tree() != rctx.assistant_vars.tree() {
@@ -918,10 +892,8 @@ impl AgentEngine {
                 }
             }
             content = result.content;
-            // finish_reason 与 content 同生命周期:逐轮覆盖,收尾即为「最终采纳那一步」
-            // 的上游结束原因(可观测性问题①;聊天截断提示依此判定)。
+            rctx.last_thinking = result.reasoning.trim().to_string();
             rctx.last_finish_reason = result.finish_reason.clone();
-            // 预算停止标记同样逐轮覆盖(HB-1):最终采纳的那一步才是收尾依据
             rctx.budget_stopped = result.budget_stopped;
             // custom 模式:每步生成后立即解析并应用 mvu <UpdateVariable> 补丁。
             // 中间步骤的内容不保留(循环内被覆盖、不在收尾解析),延迟应用会丢;

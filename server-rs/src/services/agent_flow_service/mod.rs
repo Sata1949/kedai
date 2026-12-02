@@ -30,7 +30,7 @@ pub use graph::{
     effective_inputs, effective_max_parallel, is_linear_compat, output_index, resolve_graph,
     validate_flow,
 };
-pub use library::builtin_flow;
+pub use library::{builtin_flow, builtin_task_flow};
 // 内置流程并入缝(CODE-5 包流程 + FLOW-DEMO-1 示范流程 + LIT-5 文学包流程):
 // 生产侧由 service.rs 经 super::* 使用;`coding_pack_flows` / `literary_pack_flows`
 // 只有测试直接引用(生产只经 pack_flows 间接消费),故单独标 cfg(test) 免 unused 告警

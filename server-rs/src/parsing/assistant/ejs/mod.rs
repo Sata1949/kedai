@@ -39,9 +39,12 @@
 use super::{AssistantVars, RenderCtx};
 
 mod ast;
+#[cfg(test)]
+mod compat_tests;
 mod env;
 mod eval;
 mod exec;
+mod exec_ext;
 mod lexer;
 mod parser;
 mod value;

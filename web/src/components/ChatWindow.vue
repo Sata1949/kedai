@@ -13,14 +13,16 @@ import { useActiveThemeId } from '../composables/useActiveTheme';
 import { useVirtualMessages } from '../composables/useVirtualMessages';
 import { useResourceFrames } from '../composables/useResourceFrames';
 import { useUserPersona } from '../composables/useUserPersona';
+import { showToast } from '../composables/useFeedback';
 import { createScriptBlocksRender } from '../scriptBlocksRender';
 import { mergedRegexScripts } from '../utils/regexMerge';
 import type { UiMessage } from '../sseReducer';
 import ChatInput from './ChatInput.vue';
 import ChatMessageItem from './ChatMessageItem.vue';
 import ChatTopbar from './ChatTopbar.vue';
-import GreetingPickerModal from './GreetingPickerModal.vue';
 import RenderPanelHost from './RenderPanelHost.vue';
+const CardScriptButtonsBar = defineAsyncComponent(() => import('./CardScriptButtonsBar.vue'));
+const GreetingPickerModal = defineAsyncComponent(() => import('./GreetingPickerModal.vue'));
 /** 环境层懒加载:shader/WebGL 生命周期不进首屏 index chunk(预算见 check-bundle)。 */
 const AmbientField = defineAsyncComponent(() => import('./AmbientField.vue'));
 
@@ -28,10 +30,12 @@ const store = useAppStore();
 const activeThemeId = useActiveThemeId();
 const { userName } = useUserPersona();
 const {
-  messages, generating, currentSessionId, currentCharacterId, currentCharacter, currentCharacterName,
-  renderHtml, currentScriptHash, currentScriptAuthorized, mvuVariables, initVarEntries, lastError,
+  messages, loadingHistory, generating, currentSessionId, currentCharacterId, currentCharacter, currentCharacterName,
+  renderHtml, currentScriptHash, currentScriptAuthorized, renderScriptVersion, mvuVariables, initVarEntries, lastError,
   regexScripts, characters, sessions, model, connStatus,
 } = storeToRefs(store);
+/** 显示层渲染版本键(拼接全局正则版本号,改全局正则即刷新缓存且不吊销 JS 授权) */
+const renderScriptHash = computed(() => `${currentScriptHash.value}:${renderScriptVersion.value}`);
 
 /** 空态快捷角色:最多 3 个,复用列表已有数据,不额外请求 */
 const quickStartCharacters = computed(() => characters.value.slice(0, 3));
@@ -55,22 +59,27 @@ function requestCharacterImport(): void {
   window.dispatchEvent(new Event('kedai:open-character-import'));
 }
 
-/** 回到底部浮钮:离底超过 400px 才出现,避免在正常阅读时制造噪音。 */
+/** 回到底部浮钮与智能吸底态:离底 ≤80px 自动跟滚,用户上滚自动松手 */
 const showScrollButton = ref(false);
+const isPinnedToBottom = ref(true);
 const SCROLL_BOTTOM_THRESHOLD = 400;
 
 function updateScrollButton(): void {
   const el = scrollArea.value;
   if (!el) {
     showScrollButton.value = false;
+    isPinnedToBottom.value = true;
     return;
   }
-  showScrollButton.value = el.scrollHeight - el.scrollTop - el.clientHeight > SCROLL_BOTTOM_THRESHOLD;
+  const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+  isPinnedToBottom.value = dist <= 80;
+  showScrollButton.value = dist > SCROLL_BOTTOM_THRESHOLD;
 }
 
 function scrollToLatest(): void {
   const el = scrollArea.value;
   if (!el) return;
+  isPinnedToBottom.value = true;
   const reduce = typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
@@ -132,27 +141,18 @@ function statusBar(m: { extra?: Record<string, unknown> }): string | null {
   return typeof bar === 'string' && bar.trim() ? bar : null;
 }
 
-/**
- * 消息渲染文本:正文 + 状态栏占位符。
- * 带状态栏(extra.status_bar)且角色卡存在 HTML 状态栏脚本时,追加 <StatusPlaceHolderImpl/>
- * 使状态栏被「状态栏」正则脚本识别,渲染为 HTML 卡片(脚本用变量树填充动态数据);
- * 否则原样返回正文(状态栏走纯文本气泡)。渲染与脚本执行共用,保证两者看到的文本一致。
- */
+/** 消息渲染文本:正文 + 状态栏占位符(供渲染与脚本执行共用) */
 function renderTextFor(m: { id: number; content: string; content_display?: string; extra?: Record<string, unknown> }): string {
   return buildMessageRenderText(displayText(m), statusBar(m), hasStatusScript.value);
 }
 
-// 脚本块解析缓存(流式性能优化;实现与键纪律见 scriptBlocksRender.ts,USERPERSONA-1 起下沉)
 const renderScriptsCached = createScriptBlocksRender({
-  scriptHash: () => currentScriptHash.value,
+  scriptHash: () => renderScriptHash.value,
   charName: () => currentCharacter.value?.chara_name ?? currentCharacter.value?.name ?? '',
   userName: () => userName.value,
 });
 
-// 消息级沙箱只读 RPC 扩展(世界书读取 / 聊天消息读取),供首楼脚本获取聊天上下文。
-// 实跑问题 7 主因:此前不注入,数据 RPC 落到 DOM 白名单分发抛错 → 沙箱 cleanup
-// 摘除全部事件监听。复用卡级沙箱同一实现(opts 与卡级一致:一角色一内嵌世界书 +
-// 当前消息列表),不扩大写权限(消息级仍无世界书写入口)。
+// 消息级沙箱只读 RPC 扩展(世界书读取 / 聊天消息读取)
 function messageRpcExtensions(): SandboxRpcExtensions | undefined {
   const id = currentCharacter.value?.id;
   if (!id) return undefined;
@@ -234,27 +234,27 @@ const listEpoch = ref(0);
 /** 编辑中的消息 id(单编辑语义;编辑文本由子组件本地管理,击键不触发列表重渲染) */
 const editingId = ref<number | null>(null);
 
-/** 滚到最后一条:等 DOM/虚拟行高度稳定后再补一帧(首屏/切会话时 watch 可能早于布局)。 */
-async function scrollToBottom(): Promise<void> {
+async function scrollToBottom(force = false): Promise<void> {
   await nextTick();
   const el = scrollArea.value;
   if (!el) return;
-  // 空态不是消息流:它需要从顶部读起。旧实现无条件吸底,移动端会把标题/引导滚出视口。
   if (messages.value.length === 0) {
     el.scrollTop = 0;
     showScrollButton.value = false;
+    isPinnedToBottom.value = true;
     return;
   }
+  if (!force && !isPinnedToBottom.value) return;
   el.scrollTop = el.scrollHeight;
   showScrollButton.value = false;
   requestAnimationFrame(() => {
-    if (scrollArea.value) scrollArea.value.scrollTop = scrollArea.value.scrollHeight;
+    if (scrollArea.value && (force || isPinnedToBottom.value)) {
+      scrollArea.value.scrollTop = scrollArea.value.scrollHeight;
+    }
   });
 }
 
-// 消息变化时自动滚到底部
-// 签名 O(1):仅读「长度 + 最后一条消息 + 生成态 + 编辑态 + 纪元」,
-// 替代原 messages.map(displayText).join('|') 的全量遍历(流式每 token 拼全量字符串)。
+// 智能吸底:仅在贴近底部或刚发送新用户消息时跟滚;剔除 editingId/listEpoch 防编辑历史楼弹飞到底
 watch(
   () => {
     const arr = messages.value;
@@ -262,27 +262,27 @@ watch(
     return [
       arr.length,
       last?.id ?? 0,
+      last?.role ?? '',
       last?.streaming ? 1 : 0,
       typeof last?.extra?.swipe_id === 'number' ? last.extra.swipe_id : -1,
       last ? displayText(last) : '',
       generating.value,
-      editingId.value ?? 0,
-      listEpoch.value,
     ].join('\u0001');
   },
   async () => {
+    const last = messages.value[messages.value.length - 1];
+    if (last?.role === 'user' && last.id < 0) isPinnedToBottom.value = true;
     await scrollToBottom();
   },
 );
 
-// 切会话:历史尚未到达时先滚一次,消息到达后上面的 watch 再补一次
 watch(currentSessionId, async () => {
-  await scrollToBottom();
+  isPinnedToBottom.value = true;
+  scriptRunner.cleanup();
+  await scrollToBottom(true);
 });
 
-// 渲染后副作用(脚本执行 + 资源卡片/渲染面板投递)
-// 签名同样 O(1):最后一条消息渲染文本 + HTML 开关 + 脚本版本(hash/长度/授权)+ 编辑态 + 纪元;
-// 历史消息内容不可变(编辑/swipe 走纪元),脚本列表变化经 hash/长度捕获。
+// 渲染后副作用:流式进行中跳过逐 token 全量脚本扫描,终态/切换后再统一执行
 watch(
   () => {
     const arr = messages.value;
@@ -291,26 +291,29 @@ watch(
       arr.length,
       last?.id ?? 0,
       last?.streaming ? 1 : 0,
-      last ? renderTextFor(last) : '',
+      last?.streaming ? '' : (last ? renderTextFor(last) : ''),
       renderHtml.value,
       currentScripts.value.length,
-      currentScriptHash.value,
+      renderScriptHash.value,
       currentScriptAuthorized.value,
       editingId.value ?? 0,
       listEpoch.value,
     ].join('\u0001');
   },
   async () => {
+    const last = messages.value[messages.value.length - 1];
+    if (last?.streaming) return;
     await nextTick();
     await Promise.allSettled([executeCurrentMessageScripts(), frames.hydrate(), hydrateRenderPanels()]);
   },
   { flush: 'post', immediate: true },
 );
 
-// 卡级脚本(角色卡内嵌酒馆助手脚本)长驻沙箱:随角色选中常驻,监听 swipe 事件流、
-// 读写内嵌世界书(舰娘卡「随开场白切换世界书」)。只过 JS 授权门禁,不要求 renderHtml
-// 开关(它不是渲染)。键 = characterId:scriptHash(哈希含卡级脚本正文):换卡/卡更新
-// 脚本/授权变化→重建或销毁,由 ensureCardScriptSandbox 内部幂等处理。
+watch([currentCharacterId, renderHtml, currentScriptAuthorized], ([_cid, htmlOn, authed], [prevCid]) => {
+  if (_cid !== prevCid || !htmlOn || !authed) scriptRunner.cleanup();
+});
+
+// 卡级脚本(tavern_helper)长驻沙箱:按 characterId:scriptHash 幂等管理生命周期
 async function syncCardScriptSandbox(force = false): Promise<void> {
   const id = currentCharacterId.value;
   const authorized = currentScriptAuthorized.value;
@@ -345,9 +348,7 @@ watch([currentCharacterId, currentScriptAuthorized, currentScriptHash], () => {
   void syncCardScriptSandbox();
 });
 
-// 实跑问题 7 R5:卡级脚本常在 boot 时扫描聊天历史注入界面。历史尚未就绪时启动会
-// 读到空列表且不再补跑 → 首屏空。这里在「历史首次变为非空」时为当前会话强制重建一次;
-// 会话切换后重置闩锁,下一次历史就绪同样补跑。
+// 历史首次非空时重建一次卡级脚本沙箱(使启动期扫描历史的脚本拿到首屏消息)
 let cardSandboxHistoryReady = false;
 watch(
   () => `${currentSessionId.value ?? ''}\u0001${messages.value.length}`,
@@ -400,7 +401,7 @@ async function saveEdit(payload: { id: number; text: string; resend: boolean }):
       await store.updateMessage(payload.id, payload.text);
     }
   } catch (err) {
-    alert(`编辑失败:${(err as Error).message}`);
+    showToast(`编辑失败：${(err as Error).message}`, 'error');
     return;
   }
   editingId.value = null;
@@ -416,12 +417,7 @@ watch(
   },
 );
 
-/**
- * 消息列表虚拟滚动(轻量实现,无依赖):长会话(>80 条)时视口缓冲区外的消息
- * 渲染为等高占位 div(实测高度缓存/角色估算),进入缓冲区再真实挂载;
- * 尾部 30 条常驻真实挂载,流式自动吸底行为不变。行挂载状态变化后补跑
- * 脚本执行与资源/面板水合(新挂载的消息可能含脚本容器或 iframe)。
- */
+// 轻量虚拟滚动(>80 条启,尾部 30 条常驻);行切换后补跑脚本与资源/面板水合
 const vm = useVirtualMessages({
   messages,
   scrollArea,
@@ -432,9 +428,6 @@ const vm = useVirtualMessages({
   },
 });
 
-// 模板 ref 回调参数被 Vue 推断为 Element | ComponentPublicInstance | null,
-// 与虚拟滚动 bindRow 期望的 RowRefTarget(HTMLElement 或带 rootEl 的组件暴露,
-// 未导出)不直接兼容;此处仅做类型收窄,运行时透传(resolveRowEl 内部读 rootEl)。
 type VmRowTarget = Parameters<typeof vm.bindRow>[1];
 function bindRowRef(id: number, target: unknown): void {
   vm.bindRow(id, target as VmRowTarget);
@@ -456,9 +449,8 @@ function bindRowRef(id: number, target: unknown): void {
         :paused="generating || store.overlayOpen"
       />
 
-      <!-- 消息画布(渲染面板折叠切换与水合由宿主组件承载) -->
       <RenderPanelHost ref="panelHost" transparent>
-        <div v-if="messages.length === 0" class="sv-start">
+        <div v-if="messages.length === 0 && !loadingHistory" class="sv-start">
           <div class="sv-start-grid">
             <div class="sv-start-copy">
               <div class="sv-start-kicker">
@@ -577,7 +569,7 @@ function bindRowRef(id: number, target: unknown): void {
             :character-name="currentCharacterName"
             :render-html="renderHtml"
             :scripts="currentScripts"
-            :script-hash="currentScriptHash"
+            :script-hash="renderScriptHash"
             :depth="messages.length - 1 - i"
             @start-edit="startEdit"
             @save-edit="saveEdit"
@@ -586,8 +578,11 @@ function bindRowRef(id: number, target: unknown): void {
           />
         </template>
 
-        <!-- 思考中占位 -->
-        <div v-if="generating" class="sv-msg assistant">
+        <!-- 思考中占位:流式 assistant 气泡已出现时隐藏,避免出现双气泡 -->
+        <div
+          v-if="generating && !(messages.length && messages[messages.length - 1].role === 'assistant' && messages[messages.length - 1].streaming)"
+          class="sv-msg assistant"
+        >
           <span class="sv-avatar char">
             <template v-if="avatarUrl"><img :src="avatarUrl" alt="" /></template>
             <template v-else>{{ currentCharacterName.charAt(0) }}</template>
@@ -639,7 +634,8 @@ function bindRowRef(id: number, target: unknown): void {
       >✕</button>
     </div>
 
-    <!-- 底部输入区 -->
+    <!-- 卡级脚本按钮区(C9) & 底部输入区 -->
+    <CardScriptButtonsBar v-if="currentScriptAuthorized" />
     <ChatInput />
 
     <!-- 开场选择器(多开场角色:新建会话选择 / 会话内切换) -->

@@ -345,20 +345,7 @@ fn run_edit(
     }
     let content = String::from_utf8(bytes)
         .map_err(|_| format!("{raw} 不是 UTF-8 文本,本工具不改;请用 bash 处理"))?;
-    let hits = content.matches(&old).count();
-    if hits == 0 {
-        return Err("未找到要替换的文本".into());
-    }
-    if hits > 1 && !replace_all {
-        return Err(format!(
-            "匹配到 {hits} 处,请给出更长的唯一上下文,或显式 replace_all=true"
-        ));
-    }
-    let updated = if replace_all {
-        content.replace(&old, &new)
-    } else {
-        content.replacen(&old, &new, 1)
-    };
+    let (updated, hits) = apply_edit_preserving_eol(&content, &old, &new, replace_all)?;
     let baseline = task_change_service::Baseline::capture(&path);
     crate::utils::fs_atomic::write_atomic(&path, updated.as_bytes())
         .map_err(|e| format!("写入失败({raw}):{e}"))?;
@@ -369,6 +356,75 @@ fn run_edit(
     let rel = display_rel(scope.workspace(), &path);
     note_change(deps, ctx, &rel, &path, &baseline);
     Ok(format!("已修改 {rel}(替换 {hits} 处)"))
+}
+
+/// 在保留目标文件原有行尾风格(CRLF / LF)的前提下执行精确替换。
+///
+/// 为什么不能只做裸 `content.matches(&old)`:
+/// `fs_read` 通过 `str::lines()` 剥离了 `\r`,模型看到的永远是 LF;而 Windows 源码文件
+/// 常见 CRLF,模型照抄多行上下文调 `fs_edit` 会 100% 失配报错。
+/// 规则:
+/// 1. 优先按原文直匹配(混合行尾或单行编辑保原字节);若原文件是纯 CRLF 且 `new` 含裸 `\n`,
+///    自动把 `new` 补齐为 CRLF,防止把 CRLF 文件改脏成混合行尾。
+/// 2. 仅在直匹配 0 次且任一侧含 `\r` 时,退回 LF 空间匹配替换,再按原文件主导行尾还原。
+fn apply_edit_preserving_eol(
+    content: &str,
+    old: &str,
+    new: &str,
+    replace_all: bool,
+) -> Result<(String, usize), String> {
+    let crlf_count = content.matches("\r\n").count();
+    let total_lf = content.matches('\n').count();
+    let lf_only_count = total_lf.saturating_sub(crlf_count);
+    let crlf_dominant = crlf_count > 0 && crlf_count >= lf_only_count;
+
+    let direct_hits = content.matches(old).count();
+    if direct_hits > 0 {
+        if direct_hits > 1 && !replace_all {
+            return Err(format!(
+                "匹配到 {direct_hits} 处,请给出更长的唯一上下文,或显式 replace_all=true"
+            ));
+        }
+        let replacement = if crlf_dominant && lf_only_count == 0 && new.contains('\n') && !new.contains("\r\n") {
+            new.replace('\n', "\r\n")
+        } else {
+            new.to_string()
+        };
+        let updated = if replace_all {
+            content.replace(old, &replacement)
+        } else {
+            content.replacen(old, &replacement, 1)
+        };
+        return Ok((updated, direct_hits));
+    }
+
+    if !content.contains('\r') && !old.contains('\r') {
+        return Err("未找到要替换的文本".into());
+    }
+
+    let content_lf = content.replace("\r\n", "\n");
+    let old_lf = old.replace("\r\n", "\n");
+    let new_lf = new.replace("\r\n", "\n");
+    let hits = content_lf.matches(&old_lf).count();
+    if hits == 0 {
+        return Err("未找到要替换的文本".into());
+    }
+    if hits > 1 && !replace_all {
+        return Err(format!(
+            "匹配到 {hits} 处,请给出更长的唯一上下文,或显式 replace_all=true"
+        ));
+    }
+    let updated_lf = if replace_all {
+        content_lf.replace(&old_lf, &new_lf)
+    } else {
+        content_lf.replacen(&old_lf, &new_lf, 1)
+    };
+    let updated = if crlf_dominant {
+        updated_lf.replace('\n', "\r\n")
+    } else {
+        updated_lf
+    };
+    Ok((updated, hits))
 }
 
 // ==================== fs_glob ====================
@@ -577,11 +633,8 @@ fn walk_files(dir: &Path, f: &mut impl FnMut(&Path)) -> WalkResult {
     walk_tree(dir, EXCLUDED_SEGMENTS, None, &mut |path, _md| f(path))
 }
 
-/// 通配模式 → 正则:先归一分隔符,再 `**`→`.*`、`*`→`[^/]*`、`?`→`[^/]`,
-/// 其余字符逐字转义(唯一新依赖是仓库既有的 `regex`)。
-///
-/// 注意语义边界(已写进工具描述,避免模型误用):`**` 只等价「任意字符序列」,
-/// 故 `**/*.rs` 需要路径里真有一个 `/` 才匹配——工作区根下的 `main.rs` 用 `*.rs`。
+/// 通配模式 → 正则:先归一分隔符,再 `**/`→`(?:.*/)?`(兼容零层目录,如 `**/*.rs` 命中根下 `main.rs`)、
+/// `**`→`.*`、`*`→`[^/]*`、`?`→`[^/]`,其余字符逐字转义(唯一依赖是仓库既有的 `regex`)。
 fn glob_matcher(pattern: &str) -> Result<regex::Regex, String> {
     let normalized = pattern.trim().replace('\\', "/");
     let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
@@ -592,7 +645,12 @@ fn glob_matcher(pattern: &str) -> Result<regex::Regex, String> {
             '*' => {
                 if chars.peek() == Some(&'*') {
                     chars.next();
-                    re.push_str(".*");
+                    if chars.peek() == Some(&'/') {
+                        chars.next();
+                        re.push_str("(?:.*/)?");
+                    } else {
+                        re.push_str(".*");
+                    }
                 } else {
                     re.push_str("[^/]*");
                 }

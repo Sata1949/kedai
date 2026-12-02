@@ -16,6 +16,7 @@ import { isAndroidTauri, restartApp } from '../platform';
 import * as api from '../api';
 import DataLocationChooser from './DataLocationChooser.vue';
 import { STEP_COPY, type StepCopy } from '../utils/tutorialCopy';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import {
   PANEL_STORE_FLAG,
   buildTutorialPlan,
@@ -220,6 +221,8 @@ function finish(): void {
   for (const panel of openedPanelsByTour.value) store[PANEL_STORE_FLAG[panel]] = false;
   store.onboardingOpen = false;
 }
+const modalMask = ref<HTMLElement | null>(null);
+useDialogFocus(modalMask, finish);
 </script>
 
 <template>
@@ -233,8 +236,8 @@ function finish(): void {
     <button class="sv-btn ghost sv-btn-square" title="跳过教程" @click="finish">✕</button>
   </div>
 
-  <!-- 展开形态:遮罩点击不关闭(防误触丢进度),只认显式按钮 -->
-  <div v-else class="sv-modal-mask ob-mask">
+  <!-- 展开形态:遮罩点击不关闭(防误触丢进度),只认显式按钮或 Esc -->
+  <div v-else ref="modalMask" class="sv-modal-mask ob-mask">
     <div class="sv-modal md ob-modal" role="dialog" aria-label="新手教程">
       <div class="sv-modal-head">
         <h2><span class="sv-supreme pink" /> 新手教程</h2>

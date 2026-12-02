@@ -50,6 +50,28 @@ export async function deleteSession(id: string): Promise<void> {
   await request<void>(`/chat/sessions/${id}`, { method: 'DELETE' });
 }
 
+/** 重命名会话标题(PATCH /api/chat/sessions/{id}) */
+export async function renameSession(
+  sessionId: string,
+  title: string,
+): Promise<{ ok: boolean; session: SessionInfo }> {
+  return request(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  });
+}
+
+/** 从指定楼层(或会话末尾)创建分支会话(POST /api/chat/sessions/{id}/fork) */
+export async function forkSession(
+  sessionId: string,
+  body: { upto_message_id?: number; title?: string } = {},
+): Promise<{ ok: boolean; session: SessionInfo; message_count: number }> {
+  return request(`/chat/sessions/${encodeURIComponent(sessionId)}/fork`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 export async function fetchHistory(sessionId: string): Promise<ChatMessage[]> {
   const data = await request<unknown>(`/chat/history?session_id=${encodeURIComponent(sessionId)}`);
   // 形状闸门:历史消息直接驱动聊天渲染,undefined 会让窗口空白且无从提示
@@ -97,12 +119,12 @@ export async function deleteMessage(sessionId: string, id: number): Promise<void
   await request(`/chat/messages/${id}?session_id=${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
 }
 
-/** 切换消息 swipe 版本(阶段六 6f):返回激活版本内容与版本索引 */
+/** 切换消息 swipe 版本(阶段六 6f):返回激活版本内容、版本索引与还原后的 extra */
 export async function swipeMessage(
   sessionId: string,
   id: number,
   swipeId: number,
-): Promise<{ content: string; swipe_id: number; swipes_count: number }> {
+): Promise<{ content: string; swipe_id: number; swipes_count: number; extra?: Record<string, unknown> }> {
   return request(`/chat/messages/${id}/swipe?session_id=${encodeURIComponent(sessionId)}`, {
     method: 'POST',
     body: JSON.stringify({ swipe_id: swipeId }),

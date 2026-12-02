@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// 音频播放器面板(阶段五 5a):bgm/ambient 双通道,原生 <audio> 单实例
-// (两通道复用同一元素,切通道时换 src)。播放列表/设置经 store 持久化到
-// data/audio.json;挂载时注册 audioController 供沙箱 TavernHelper 音频 API 调用。
+// 音频播放器面板(阶段五 5a):bgm/ambient 独立双 <audio> 通道,支持背景乐与音效同时混音互不打断。
+// 播放列表/设置经 store 持久化到 data/audio.json;挂载时注册 audioController 供沙箱 TavernHelper 音频 API 调用。
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useAppStore } from '../store';
 import type {
@@ -34,20 +33,23 @@ function channelPlaylist(type: AudioChannelType): AudioTrack[] {
 
 /** 面板折叠(折叠后仅保留「♪」悬浮按钮) */
 const collapsed = ref(false);
-/** 当前激活通道 */
+/** 当前面板查看的通道(不影响另一通道后台播放) */
 const activeChannel = ref<AudioChannelType>('bgm');
-/** 各通道当前选中曲目索引(切换通道时各自记忆) */
+/** 各通道当前选中曲目索引与播放态(独立维护,双通道可混音) */
 const indexByChannel = reactive<Record<AudioChannelType, number>>({ bgm: 0, ambient: 0 });
-/** 是否正在播放 */
-const playing = ref(false);
-/** 播放进度(0-100) */
-const progress = ref(0);
-/** 播放时长(秒,用于进度条显示) */
-const duration = ref(0);
+const playingByChannel = reactive<Record<AudioChannelType, boolean>>({ bgm: false, ambient: false });
+const progressByChannel = reactive<Record<AudioChannelType, number>>({ bgm: 0, ambient: 0 });
+const durationByChannel = reactive<Record<AudioChannelType, number>>({ bgm: 0, ambient: 0 });
 /** 播放列表编辑器草稿(当前激活通道;null = 未打开编辑器) */
 const editorTracks = ref<Array<{ title: string; url: string }> | null>(null);
 
-const audioEl = ref<HTMLAudioElement | null>(null);
+const bgmAudioEl = ref<HTMLAudioElement | null>(null);
+const ambientAudioEl = ref<HTMLAudioElement | null>(null);
+const audioElOf = (type: AudioChannelType): HTMLAudioElement | null =>
+  type === 'bgm' ? bgmAudioEl.value : ambientAudioEl.value;
+
+const playing = computed(() => playingByChannel[activeChannel.value]);
+const progress = computed(() => progressByChannel[activeChannel.value]);
 
 const modeLabels: Record<AudioChannelSettings['mode'], string> = {
   repeat_one: '单曲循环',
@@ -56,7 +58,7 @@ const modeLabels: Record<AudioChannelSettings['mode'], string> = {
   play_one_and_stop: '播完即止',
 };
 
-/** 当前激活通道的曲目索引(越界钳制) */
+/** 指定通道的曲目索引(越界钳制) */
 function currentIndex(type: AudioChannelType): number {
   const len = channelPlaylist(type).length;
   const idx = indexByChannel[type] ?? 0;
@@ -81,107 +83,125 @@ function titleFromUrl(url: string): string {
   }
 }
 
-function applyAudioElement(): void {
-  const el = audioEl.value;
+function applyAudioElement(type: AudioChannelType): void {
+  const el = audioElOf(type);
   if (!el) return;
-  const settings = channelSettings(activeChannel.value);
+  const settings = channelSettings(type);
   el.muted = settings.muted;
   el.volume = settings.volume / 100;
+  if (!settings.enabled && playingByChannel[type]) {
+    el.pause();
+    playingByChannel[type] = false;
+  }
 }
 
-/** 播放指定索引曲目(缺省为当前选中);空列表时停止 */
+/** 播放指定通道与索引曲目(缺省为当前选中);通道禁用或空列表时停止 */
 function playAt(type: AudioChannelType, idx?: number): void {
+  const settings = channelSettings(type);
+  if (!settings.enabled) {
+    stopPlayback(type);
+    return;
+  }
   const playlist = channelPlaylist(type);
   if (playlist.length === 0) {
-    stopPlayback();
+    stopPlayback(type);
     return;
   }
   const target = idx ?? currentIndex(type);
   const track = playlist[Math.min(Math.max(target, 0), playlist.length - 1)];
   indexByChannel[type] = playlist.indexOf(track);
-  const el = audioEl.value;
+  const el = audioElOf(type);
   if (!el) return;
   el.src = track.url;
-  el.muted = channelSettings(type).muted;
-  el.volume = channelSettings(type).volume / 100;
-  void el.play().then(() => { playing.value = true; }).catch(() => { playing.value = false; });
+  el.muted = settings.muted;
+  el.volume = settings.volume / 100;
+  void el.play().then(() => { playingByChannel[type] = true; }).catch(() => { playingByChannel[type] = false; });
 }
 
 function togglePlay(): void {
-  if (playing.value) {
-    audioEl.value?.pause();
-    playing.value = false;
+  const type = activeChannel.value;
+  if (playingByChannel[type]) {
+    audioElOf(type)?.pause();
+    playingByChannel[type] = false;
   } else {
-    playAt(activeChannel.value);
+    playAt(type);
   }
 }
 
-function stopPlayback(): void {
-  const el = audioEl.value;
+function stopPlayback(type: AudioChannelType): void {
+  const el = audioElOf(type);
   if (el) {
     el.pause();
     el.removeAttribute('src');
   }
-  playing.value = false;
-  progress.value = 0;
+  playingByChannel[type] = false;
+  progressByChannel[type] = 0;
 }
 
 function nextTrack(): void {
-  const playlist = channelPlaylist(activeChannel.value);
+  const type = activeChannel.value;
+  const playlist = channelPlaylist(type);
   if (playlist.length === 0) return;
-  const idx = (currentIndex(activeChannel.value) + 1) % playlist.length;
-  playAt(activeChannel.value, idx);
+  const idx = (currentIndex(type) + 1) % playlist.length;
+  playAt(type, idx);
 }
 
 function prevTrack(): void {
-  const playlist = channelPlaylist(activeChannel.value);
+  const type = activeChannel.value;
+  const playlist = channelPlaylist(type);
   if (playlist.length === 0) return;
-  const idx = (currentIndex(activeChannel.value) - 1 + playlist.length) % playlist.length;
-  playAt(activeChannel.value, idx);
+  const idx = (currentIndex(type) - 1 + playlist.length) % playlist.length;
+  playAt(type, idx);
 }
 
 /** onended 按模式切歌(对齐酒馆 dist/index.js:769 的 mode switch) */
-function onEnded(): void {
-  progress.value = 0;
-  const type = activeChannel.value;
-  const mode = channelSettings(type).mode;
+function onEnded(type: AudioChannelType): void {
+  progressByChannel[type] = 0;
+  const settings = channelSettings(type);
+  if (!settings.enabled) {
+    playingByChannel[type] = false;
+    return;
+  }
+  const mode = settings.mode;
   const playlist = channelPlaylist(type);
+  const el = audioElOf(type);
   switch (mode) {
     case 'repeat_one':
-      if (audioEl.value) { audioEl.value.currentTime = 0; void audioEl.value.play().catch(() => { playing.value = false; }); }
-      playing.value = true;
+      if (el) { el.currentTime = 0; void el.play().catch(() => { playingByChannel[type] = false; }); }
+      playingByChannel[type] = true;
       break;
     case 'repeat_all': {
-      if (playlist.length === 0) { playing.value = false; return; }
+      if (playlist.length === 0) { playingByChannel[type] = false; return; }
       const idx = (currentIndex(type) + 1) % playlist.length;
       playAt(type, idx);
       break;
     }
     case 'shuffle': {
-      if (playlist.length === 0) { playing.value = false; return; }
+      if (playlist.length === 0) { playingByChannel[type] = false; return; }
       const idx = Math.floor(Math.random() * playlist.length);
       playAt(type, idx);
       break;
     }
     case 'play_one_and_stop':
-      playing.value = false;
+      playingByChannel[type] = false;
       break;
   }
 }
 
-function onTimeUpdate(): void {
-  const el = audioEl.value;
+function onTimeUpdate(type: AudioChannelType): void {
+  const el = audioElOf(type);
   if (!el || !el.duration) return;
-  progress.value = Math.min(100, (el.currentTime / el.duration) * 100);
-  duration.value = el.duration;
+  progressByChannel[type] = Math.min(100, (el.currentTime / el.duration) * 100);
+  durationByChannel[type] = el.duration;
 }
 
 function seek(e: Event): void {
-  const el = audioEl.value;
+  const type = activeChannel.value;
+  const el = audioElOf(type);
   if (!el || !el.duration) return;
   const v = Number((e.target as HTMLInputElement).value);
   el.currentTime = (v / 100) * el.duration;
-  progress.value = v;
+  progressByChannel[type] = v;
 }
 
 /** 循环切换模式(对齐酒馆 mode 按钮:点击在 audio_mode_enum 循环) */
@@ -195,17 +215,22 @@ function cycleMode(): void {
 
 function toggleEnabled(): void {
   const type = activeChannel.value;
-  void saveSettings(type, { enabled: !channelSettings(type).enabled });
+  const nextEnabled = !channelSettings(type).enabled;
+  if (!nextEnabled) stopPlayback(type);
+  void saveSettings(type, { enabled: nextEnabled });
 }
 
 function toggleMuted(): void {
   const type = activeChannel.value;
-  void saveSettings(type, { muted: !channelSettings(type).muted });
+  const nextMuted = !channelSettings(type).muted;
+  const el = audioElOf(type);
+  if (el) el.muted = nextMuted;
+  void saveSettings(type, { muted: nextMuted });
 }
 
 function onVolumeInput(e: Event): void {
   // 拖动时仅本地生效(即时反馈),@change 才落盘
-  const el = audioEl.value;
+  const el = audioElOf(activeChannel.value);
   if (el) el.volume = Number((e.target as HTMLInputElement).value) / 100;
 }
 
@@ -219,6 +244,7 @@ function onVolumeChange(e: Event): void {
 async function saveSettings(type: AudioChannelType, patch: Partial<AudioChannelSettings>): Promise<void> {
   try {
     await store.saveAudioSettings(type, patch);
+    applyAudioElement(type);
   } catch { /* 已由 store 记录 */ }
 }
 
@@ -262,26 +288,29 @@ async function savePlaylist(): Promise<void> {
   } catch { /* 已由 store 记录 */ }
 }
 
-// ===== 切换通道(单实例换 src) =====
+// ===== 切换视图通道(双实例独立播放,切 tab 不打断背景乐) =====
 
 function switchChannel(type: AudioChannelType): void {
   if (type === activeChannel.value) return;
-  stopPlayback();
   activeChannel.value = type;
-  applyAudioElement();
+  applyAudioElement(type);
 }
 
 // ===== 沙箱音频桥实现(注册到 audioController) =====
 
 onMounted(() => {
   void store.loadAudio();
-  applyAudioElement();
+  applyAudioElement('bgm');
+  applyAudioElement('ambient');
   registerAudioController({
     playAudio(type, audio) {
       if (!audio) {
-        // 仅指定通道,无具体曲目:播放该通道当前选中
-        if (type === activeChannel.value) togglePlay();
-        else { activeChannel.value = type; playAt(type); }
+        if (playingByChannel[type]) {
+          audioElOf(type)?.pause();
+          playingByChannel[type] = false;
+        } else {
+          playAt(type);
+        }
         return;
       }
       const playlist = channelPlaylist(type);
@@ -299,9 +328,8 @@ onMounted(() => {
       }
     },
     pauseAudio(type) {
-      if (type !== activeChannel.value) return;
-      audioEl.value?.pause();
-      playing.value = false;
+      audioElOf(type)?.pause();
+      playingByChannel[type] = false;
     },
     getAudioList(type) {
       return channelPlaylist(type).map((t) => ({ ...t }));
@@ -309,7 +337,7 @@ onMounted(() => {
     replaceAudioList(type, audioList) {
       const tracks: AudioTrack[] = audioList.map((a) => ({ title: a.title?.trim() || titleFromUrl(a.url), url: a.url }));
       void store.saveAudioPlaylist(type, tracks);
-      if (type === activeChannel.value) indexByChannel[type] = 0;
+      indexByChannel[type] = 0;
     },
     appendAudioList(type, audioList) {
       const existing = channelPlaylist(type);
@@ -329,18 +357,20 @@ onMounted(() => {
       void saveSettings(type, settings);
     },
     getCurrentAudio(type): CurrentAudio {
-      const track = currentTrack.value;
-      if (type !== activeChannel.value || !track) {
+      const idx = currentIndex(type);
+      const track = idx >= 0 ? channelPlaylist(type)[idx] ?? null : null;
+      if (!track) {
         return { src: '', title: '', playing: false, progress: 0 };
       }
-      return { src: track.url, title: track.title, playing: playing.value, progress: progress.value };
+      return { src: track.url, title: track.title, playing: playingByChannel[type], progress: progressByChannel[type] };
     },
   });
 });
 
 onBeforeUnmount(() => {
   registerAudioController(null);
-  audioEl.value?.pause();
+  bgmAudioEl.value?.pause();
+  ambientAudioEl.value?.pause();
 });
 </script>
 
@@ -415,8 +445,8 @@ onBeforeUnmount(() => {
         <div class="sv-audio-row">
           <button class="sv-audio-btn" title="上一首" @click="prevTrack">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-              <path d="M5 4l10 8-10 8z" />
-              <line x1="18" y1="4" x2="18" y2="20" />
+              <path d="M19 4L9 12l10 8z" />
+              <line x1="6" y1="4" x2="6" y2="20" />
             </svg>
           </button>
           <button class="sv-audio-btn sv-audio-play" :title="playing ? '暂停' : '播放'" @click="togglePlay">
@@ -430,8 +460,8 @@ onBeforeUnmount(() => {
           </button>
           <button class="sv-audio-btn" title="下一首" @click="nextTrack">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-              <path d="M19 4L9 12l10 8z" />
-              <line x1="6" y1="4" x2="6" y2="20" />
+              <path d="M5 4l10 8-10 8z" />
+              <line x1="18" y1="4" x2="18" y2="20" />
             </svg>
           </button>
           <select
@@ -504,7 +534,8 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <!-- 原生音频单实例(隐藏) -->
-    <audio ref="audioEl" class="sv-audio-native" @ended="onEnded" @timeupdate="onTimeUpdate" />
+    <!-- 独立双通道原生音频元素(隐藏:BGM 与 音效可同时混音互不打断) -->
+    <audio ref="bgmAudioEl" class="sv-audio-native" @ended="onEnded('bgm')" @timeupdate="onTimeUpdate('bgm')" />
+    <audio ref="ambientAudioEl" class="sv-audio-native" @ended="onEnded('ambient')" @timeupdate="onTimeUpdate('ambient')" />
   </div>
 </template>

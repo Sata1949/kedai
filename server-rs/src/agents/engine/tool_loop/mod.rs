@@ -194,8 +194,9 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
     // 重复调用熔断(P0-2):窗口内同一「工具名+参数」指纹 ≥3 次即中止。
     let mut loop_guard = LoopGuard::with_defaults();
     let loop_started = std::time::Instant::now();
-    // 轮级滚动:最近一次非空正文(墙钟/只读/无进展收尾的回退值)。
+    // 轮级滚动:最近一次非空正文(墙钟/只读/无进展收尾的回退值)与各轮累积思考。
     let mut last_non_empty_content = String::new();
+    let mut combined_reasoning = String::new();
     let mut semantic_break: Option<(String, usize, usize)> = None;
     loop {
         // ===== 工具历史回灌上限(R3b):最老轮的 tool 结果原地摘要化 =====
@@ -225,10 +226,17 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
         total_usage.total_tokens += result.usage.total_tokens;
         total_usage.prompt_cache_hit_tokens += result.usage.prompt_cache_hit_tokens;
         total_usage.prompt_cache_miss_tokens += result.usage.prompt_cache_miss_tokens;
+        if !result.reasoning.trim().is_empty() {
+            if !combined_reasoning.is_empty() {
+                combined_reasoning.push_str("\n\n");
+            }
+            combined_reasoning.push_str(result.reasoning.trim());
+        }
         if result.interrupted {
             // 本轮 usage 已累进 total_usage;返回体归零,避免调用方重复计数。
             return Ok(ExecutorResult {
                 usage: TokenUsage::default(),
+                reasoning: combined_reasoning,
                 self_heals: std::mem::take(self_heals),
                 ..result
             });
@@ -239,7 +247,7 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
                 usage: TokenUsage::default(),
                 interrupted: false,
                 tool_calls: Vec::new(),
-                reasoning: String::new(),
+                reasoning: combined_reasoning,
                 // 末轮(无工具调用)的 finish_reason 透出:任务模式落库截断标记用
                 finish_reason: result.finish_reason,
                 self_heals: std::mem::take(self_heals),
@@ -270,7 +278,7 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
         let reasoning = (!result.reasoning.is_empty()).then_some(result.reasoning.clone());
         llm_messages.push(LlmMessage {
             role: "assistant".into(),
-            content: String::new(),
+            content: result.content.clone(),
             reasoning_content: reasoning,
             tool_calls: Some(result.tool_calls.clone()),
             tool_call_id: None,
@@ -310,7 +318,7 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
                 usage: TokenUsage::default(),
                 interrupted: true,
                 tool_calls: Vec::new(),
-                reasoning: String::new(),
+                reasoning: combined_reasoning,
                 // 工具执行期中断:生成未完成,finish_reason 不适用
                 finish_reason: None,
                 self_heals: std::mem::take(self_heals),
@@ -416,12 +424,14 @@ pub(crate) async fn run_tool_loop(req: ToolLoopRequest<'_>) -> Result<ExecutorRe
                 | LoopStopKind::Semantic
                 | LoopStopKind::RepeatedCall => result.content,
             };
-            return Ok(ExecutorResult::stopped(
+            let mut stopped = ExecutorResult::stopped(
                 content,
                 result.finish_reason,
                 std::mem::take(self_heals),
                 stop,
-            ));
+            );
+            stopped.reasoning = combined_reasoning;
+            return Ok(stopped);
         }
         // SKY-8:集成主读满阈值后提醒一次「先写入口骨架」。放在所有终止闸门之后:
         // 本轮若已被预算/守卫收尾,提醒没有意义;未收尾则注入给下一轮模型请求。

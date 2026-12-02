@@ -2,6 +2,7 @@
 // 重试助手在 retry.rs;SSE 解析在 sse_parser.rs;单测在 tests.rs。
 // 三方言(chat-completions / responses / anthropic)共用本连接器的重试、看门狗与
 // 错误分类边界;差异面只有:端点路径、请求体映射、鉴权头、流式事件解析。
+mod anthropic;
 mod anthropic_parser;
 mod responses_parser;
 mod retry;
@@ -14,6 +15,7 @@ mod tool_accum;
 
 use crate::models::llm_error::{LlmError, TransportFailure};
 use crate::models::types::{GenerationParams, LlmMessage, LlmStreamChunk};
+use anthropic::build_anthropic_body;
 use anthropic_parser::AnthropicParser;
 use futures::StreamExt;
 use reqwest::Client;
@@ -588,10 +590,12 @@ fn build_chat_body(
             body["stop"] = json!(stop);
         }
     }
-    // 结构化输出(2026-10-03 VISION-L6):调用方意图 + 连接能力位同时满足才下发;
-    // 位关/无意图走既有提示词契约路径,请求体逐字节不变
+    // 结构化输出:意图 + 能力位满足且未下发工具时启用(与 tools 同发易触发上游 400 或抑制 function calling)
+    let has_active_tools =
+        !params.tools.is_empty() && params.tool_choice != crate::models::types::ToolChoice::None;
     if params.response_format == Some(crate::models::types::ResponseFormat::Json)
         && caps.supports_structured_output
+        && !has_active_tools
     {
         body["response_format"] = json!({ "type": "json_object" });
     }
@@ -633,16 +637,8 @@ fn build_chat_body(
     body
 }
 
-/// responses 请求体映射:
-/// - system 消息 → 顶层 `instructions`(多条以空行拼接;Responses 无 system 角色输入项)。
-///   例外(2026-10-03 VISION-L6):连接声明「中途系统插入」且该 system 位于对话中途
-///   (此前已出现 user/assistant/tool)时,就地转 user 输入项保序——位关维持上提(既有行为);
-/// - user/assistant 文本 → `{role, content}` 输入项;assistant 的工具调用 → `function_call`
-///   输入项(带 call_id);tool 结果 → `function_call_output`(带 call_id);
-/// - tools 为扁平格式 `{type:"function", name, description, parameters}`(无嵌套 function);
-/// - `max_tokens` → `max_output_tokens`;
-/// - **不下发 stop**:Responses 契约无停用序列参数;
-/// - 结构化输出:意图 + 能力位同时满足时下发 `text.format: json_object`。
+/// responses 请求体映射:头部 system→instructions(动态尾部/位开中途 system 并入 user 保缓存),
+/// tools 扁平格式,max_tokens→max_output_tokens,不下发 stop,仅无活跃 tools 时下发 text.format。
 fn build_responses_body(
     model: &str,
     messages: &[LlmMessage],
@@ -652,13 +648,9 @@ fn build_responses_body(
     let mut instructions: Vec<String> = Vec::new();
     let mut input: Vec<Value> = Vec::new();
     let mut pending_tool_images: Vec<Value> = Vec::new();
-    // 中途 system 判据:此前已出现非 system 消息(头部的首 system / 摘要槽不算中途)
     let mut seen_non_system = false;
     for m in messages {
         if m.role == "tool" {
-            // 工具输出恒为纯文本(修复批次):图像由 `flush_tool_image_items` 在工具组
-            // 末尾以 user 输入项承载——不塞 `function_call_output.output`,避免依赖
-            // 各端对「函数输出内图像项」的支持差异(不支持即静默丢图)。
             seen_non_system = true;
             input.push(json!({
                 "type": "function_call_output",
@@ -673,14 +665,17 @@ fn build_responses_body(
             "system" => {
                 if !m.content.is_empty() {
                     if seen_non_system && caps.supports_mid_conversation_system {
-                        // 中途系统插入(位开):就地转 user 保序(ST 生态惯例;
-                        // Responses 协议无中途 system 角色,这是唯一保位置表达)
                         input.push(json!({ "role": "user", "content": m.content }));
+                    } else if seen_non_system
+                        && (anthropic::is_dynamic_tail_system(&m.content)
+                            || input.last().and_then(|x| x.get("role")).and_then(Value::as_str)
+                                == Some("user"))
+                    {
+                        anthropic::append_responses_user(&mut input, &m.content);
                     } else {
                         instructions.push(m.content.clone());
                     }
                 }
-                // system 自身不置位 seen_non_system:头部连续多条 system 仍全属头部
             }
             "assistant" => {
                 seen_non_system = true;
@@ -734,9 +729,11 @@ fn build_responses_body(
     if !instructions.is_empty() {
         body["instructions"] = Value::String(instructions.join("\n\n"));
     }
-    // 结构化输出(2026-10-03 VISION-L6):Responses 的等价参数是 text.format
+    let has_active_tools =
+        !params.tools.is_empty() && params.tool_choice != crate::models::types::ToolChoice::None;
     if params.response_format == Some(crate::models::types::ResponseFormat::Json)
         && caps.supports_structured_output
+        && !has_active_tools
     {
         body["text"] = json!({ "format": { "type": "json_object" } });
     }
@@ -767,232 +764,6 @@ fn build_responses_body(
         if let Some(parallel) = params.parallel_tool_calls {
             body["parallel_tool_calls"] = Value::from(parallel);
         }
-    }
-    body
-}
-
-/// anthropic 请求体映射:
-/// - system 消息 → 顶层 `system`(字符串,多条空行拼接;Anthropic 无 system 角色消息)。
-///   例外(2026-10-03 VISION-L6):连接声明「中途系统插入」且该 system 位于对话中途
-///   (此前已出现 user/assistant/tool)时,就地转 user 保序——位关维持上提(既有行为);
-/// - tool 结果 → user 消息的 `tool_result` 块,**连续多条合并进同一条 user 消息**
-///   (Anthropic 要求 user/assistant 交替,多个结果必须是同一消息的多个块);
-/// - assistant 工具调用 → `tool_use` 块(input 为解析后的 JSON 对象);
-/// - 连续的同角色纯文本消息合并(避免角色不交替被 400);
-/// - `max_tokens` 必填;temperature 钳制到官方区间 0..=1(超界时向合法值收敛,不静默丢弃);
-/// - stop → `stop_sequences`;tools 为 `{name, description, input_schema}`;
-/// - tool_choice:none 档 Anthropic 无对应表达 → **不下发 tools**(模型无从调用,语义等价);
-/// - 结构化输出:Anthropic 无 response_format 等价参数,**不下发**(维持提示词契约路径);
-/// - reasoning_content 不回传(Anthropic thinking 块需签名,原样拼接必被 400)。
-fn build_anthropic_body(
-    model: &str,
-    messages: &[LlmMessage],
-    params: &GenerationParams,
-    caps: crate::connectors::ConnectorCapabilities,
-) -> Value {
-    let mut system_parts: Vec<String> = Vec::new();
-    let mut out: Vec<Value> = Vec::new();
-    let mut pending_tool_results: Vec<Value> = Vec::new();
-    // 中途 system 判据:此前已出现非 system 消息(头部的首 system / 摘要槽不算中途)
-    let mut seen_non_system = false;
-
-    /// data URL → Anthropic image 块(base64 段不带前缀);形状不符返回 None(该图跳过)
-    fn image_block(img: &crate::models::types::ImageRef) -> Option<Value> {
-        let (media_type, data) = split_data_url(&img.data_url)?;
-        Some(json!({
-            "type": "image",
-            "source": { "type": "base64", "media_type": media_type, "data": data }
-        }))
-    }
-
-    fn flush_tool_results(out: &mut Vec<Value>, pending: &mut Vec<Value>) {
-        if !pending.is_empty() {
-            out.push(json!({ "role": "user", "content": Value::Array(std::mem::take(pending)) }));
-        }
-    }
-
-    for m in messages {
-        if m.role == "tool" {
-            // 工具图像(修复批次):放进 tool_result 的 content 块数组——Anthropic
-            // 官方允许 tool_result 内嵌 image 块;此前只取文本会静默丢图。
-            seen_non_system = true;
-            let images = usable_images(m, caps);
-            let content = if images.is_empty() {
-                json!(m.content)
-            } else {
-                let mut blocks: Vec<Value> = Vec::new();
-                if !m.content.is_empty() {
-                    blocks.push(json!({ "type": "text", "text": m.content }));
-                }
-                for img in &images {
-                    if let Some(label) = &img.label {
-                        blocks.push(json!({ "type": "text", "text": label }));
-                    }
-                    if let Some(block) = image_block(img) {
-                        blocks.push(block);
-                    }
-                }
-                if blocks.is_empty() {
-                    json!(m.content)
-                } else {
-                    Value::Array(blocks)
-                }
-            };
-            pending_tool_results.push(json!({
-                "type": "tool_result",
-                "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
-                "content": content,
-            }));
-            continue;
-        }
-        flush_tool_results(&mut out, &mut pending_tool_results);
-        // 中途系统插入(2026-10-03 VISION-L6):位开时,对话中途的 system 就地转 user
-        // 保序(Anthropic 协议无 system 角色消息,这是唯一保位置表达);头部 system 与
-        // 位关路径维持上提拼顶(既有行为)。user 分支的连续同角色合并对转位消息同样生效。
-        let effective_role =
-            if m.role == "system" && seen_non_system && caps.supports_mid_conversation_system {
-                "user"
-            } else {
-                m.role.as_str()
-            };
-        match effective_role {
-            "system" => {
-                if !m.content.is_empty() {
-                    system_parts.push(m.content.clone());
-                }
-                // system 自身不置位 seen_non_system:头部连续多条 system 仍全属头部
-            }
-            "assistant" => {
-                seen_non_system = true;
-                let mut blocks: Vec<Value> = Vec::new();
-                if !m.content.is_empty() {
-                    blocks.push(json!({ "type": "text", "text": m.content }));
-                }
-                if let Some(calls) = &m.tool_calls {
-                    for c in calls {
-                        blocks.push(json!({
-                            "type": "tool_use",
-                            "id": c.id,
-                            "name": c.name,
-                            "input": serde_json::from_str::<Value>(&c.arguments)
-                                .unwrap_or_else(|_| json!({})),
-                        }));
-                    }
-                }
-                if !blocks.is_empty() {
-                    out.push(json!({ "role": "assistant", "content": blocks }));
-                }
-            }
-            _ => {
-                seen_non_system = true;
-                // user 消息:有图 → 块数组(text + image 块);无图 → 既有字符串/合并路径
-                // (连续同角色消息合并(Anthropic 要求 user/assistant 交替,连发两条
-                // user 会被 400):纯文本并入文本;tool_result 块消息后跟文本时,
-                // 文本并作同一 user 消息的 text 块(块数组本就允许多块混排))
-                let images = usable_images(m, caps);
-                let mut image_blocks: Vec<Value> = Vec::new();
-                for img in &images {
-                    // 拆分产物带标注(大图总览/行-列):text 块紧贴 image 块之前(D3)
-                    if let Some(label) = &img.label {
-                        image_blocks.push(json!({ "type": "text", "text": label }));
-                    }
-                    if let Some(block) = image_block(img) {
-                        image_blocks.push(block);
-                    }
-                }
-                if image_blocks.is_empty() {
-                    if let Some(last) = out.last_mut() {
-                        if last.get("role").and_then(Value::as_str) == Some("user") {
-                            match last.get_mut("content") {
-                                Some(Value::String(s)) => {
-                                    *s = format!("{s}\n\n{}", m.content);
-                                    continue;
-                                }
-                                Some(Value::Array(blocks)) => {
-                                    blocks.push(json!({ "type": "text", "text": m.content }));
-                                    continue;
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    out.push(json!({ "role": "user", "content": m.content }));
-                } else {
-                    let mut blocks: Vec<Value> = Vec::new();
-                    if !m.content.is_empty() {
-                        blocks.push(json!({ "type": "text", "text": m.content }));
-                    }
-                    blocks.append(&mut image_blocks);
-                    // 合并规则与纯文本路径一致:上一条也是 user 时并入其内容
-                    // (修复批次:字符串 content 先升级为块数组再并入——此前只并块数组,
-                    // 上一条 user 是纯文本时会产生连续 user 消息,Anthropic 直接 400)
-                    if let Some(last) = out.last_mut() {
-                        if last.get("role").and_then(Value::as_str) == Some("user") {
-                            if let Some(slot) = last.get_mut("content") {
-                                match slot {
-                                    Value::Array(prev) => {
-                                        prev.append(&mut blocks);
-                                        continue;
-                                    }
-                                    Value::String(prev_text) => {
-                                        let mut merged = vec![json!({
-                                            "type": "text",
-                                            "text": prev_text.as_str()
-                                        })];
-                                        merged.append(&mut blocks);
-                                        *slot = Value::Array(merged);
-                                        continue;
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-                    out.push(json!({ "role": "user", "content": blocks }));
-                }
-            }
-        }
-    }
-    flush_tool_results(&mut out, &mut pending_tool_results);
-
-    let mut body = json!({
-        "model": model,
-        "messages": out,
-        "stream": true,
-        "max_tokens": params.max_tokens.max(1),
-        "temperature": params.temperature.clamp(0.0, 1.0),
-        "top_p": params.top_p,
-    });
-    if !system_parts.is_empty() {
-        body["system"] = Value::String(system_parts.join("\n\n"));
-    }
-    if let Some(stop) = &params.stop {
-        if !stop.is_empty() {
-            body["stop_sequences"] = json!(stop);
-        }
-    }
-    if !params.tools.is_empty() && params.tool_choice != crate::models::types::ToolChoice::None {
-        body["tools"] = Value::Array(
-            params
-                .tools
-                .iter()
-                .map(|t| {
-                    json!({
-                        "name": t.name,
-                        "description": t.description,
-                        "input_schema": t.parameters,
-                    })
-                })
-                .collect(),
-        );
-        body["tool_choice"] = match &params.tool_choice {
-            crate::models::types::ToolChoice::Auto => json!({ "type": "auto" }),
-            crate::models::types::ToolChoice::None => json!({ "type": "auto" }),
-            crate::models::types::ToolChoice::Required => json!({ "type": "any" }),
-            crate::models::types::ToolChoice::Function(name) => {
-                json!({ "type": "tool", "name": name })
-            }
-        };
     }
     body
 }
@@ -1176,7 +947,7 @@ fn to_openai_messages(
         obj.insert("role".into(), json!(m.role));
         let images = usable_images(m, caps);
         if let Some(calls) = &m.tool_calls {
-            obj.insert("content".into(), Value::Null);
+            obj.insert("content".into(), if m.content.is_empty() { Value::Null } else { json!(m.content) });
             // DeepSeek 系后端要求思考模式多轮调用时回传 reasoning_content,否则 400
             if let Some(rc) = &m.reasoning_content {
                 if !rc.is_empty() {
