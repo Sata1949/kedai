@@ -784,18 +784,13 @@ export const useChatStore = defineStore('app.chat', () => {
 
   // ===== 消息编辑与清空 =====
 
-  /** 删除一条本地消息(同步后端)。负 id 为未落库的临时气泡(如中断残留),从未入库,
-   *  删除接口按 id 必然命中 0 行返回 404;正 id 删除失败(如网络错误)也不阻塞本地移除,
-   *  最终以服务端历史为准。 */
+  /** 删除一条消息(同步后端)。负 id 为未落库的临时气泡(如中断残留),仅本地移除;
+   *  正 id 须等待服务端删除成功后再移除本地消息,避免删除失败后刷新复活(P1-3)。 */
   async function removeMessage(id: number): Promise<void> {
     const sid = currentSessionId.value;
     if (!sid || generating.value) return;
     if (id > 0) {
-      try {
-        await api.deleteMessage(sid, id);
-      } catch (e) {
-        console.warn('删除服务端消息失败(本地仍移除,刷新后以服务端为准)', e);
-      }
+      await api.deleteMessage(sid, id);
     }
     if (currentSessionId.value !== sid) return;
     messages.value = messages.value.filter((m) => m.id !== id);

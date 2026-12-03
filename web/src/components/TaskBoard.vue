@@ -11,6 +11,7 @@ import { computed, defineAsyncComponent, onMounted, watch } from 'vue';
 import { useAppStore } from '../store';
 import { storeToRefs } from 'pinia';
 import { useActiveThemeId } from '../composables/useActiveTheme';
+import { useFlowConnections } from '../composables/useFlowConnections';
 import { useTaskActions } from '../composables/useTaskActions';
 import type { TaskRunMode } from '../api';
 import TaskStatusPanel from './task/TaskStatusPanel.vue';
@@ -27,8 +28,41 @@ const AmbientField = defineAsyncComponent(() => import('./AmbientField.vue'));
 
 const store = useAppStore();
 const activeThemeId = useActiveThemeId();
-const { currentTask, currentTaskId, model, agentFlowLibrary } = storeToRefs(store);
+const { currentTask, currentTaskId, model, agentFlowLibrary, settingsOpen, taskDefaultConnectionId } = storeToRefs(store);
 const { runCurrent } = useTaskActions();
+
+/** 任务绑定连接或任务默认连接 ID(P1-4:顶栏优先展示当前任务真实生效的连接/模型) */
+const effectiveConnectionId = computed(
+  () => currentTask.value?.task.connection_id?.trim() || taskDefaultConnectionId.value.trim() || '',
+);
+const taskConns = useFlowConnections(computed(() => Boolean(effectiveConnectionId.value)));
+const resolvedConnection = computed(() =>
+  effectiveConnectionId.value
+    ? taskConns.options.value.find((c) => c.id === effectiveConnectionId.value) ?? null
+    : null,
+);
+const topbarModelLabel = computed(() => {
+  const c = resolvedConnection.value;
+  if (c) return c.model ? `${c.name} · ${c.model}` : c.name;
+  return model.value;
+});
+const topbarModelTitle = computed(() => {
+  const c = resolvedConnection.value;
+  if (!c) return model.value ? `当前默认模型：${model.value}` : '';
+  const source = currentTask.value?.task.connection_id ? '当前任务独立连接' : '任务模式默认连接';
+  return `${source}：${c.name}${c.model ? `（${c.model}）` : ''}`;
+});
+
+function ensureTaskConnections(): void {
+  if (effectiveConnectionId.value && taskConns.options.value.length === 0) {
+    void taskConns.load();
+  }
+}
+onMounted(ensureTaskConnections);
+watch(effectiveConnectionId, ensureTaskConnections);
+watch(settingsOpen, (open, prev) => {
+  if (prev && !open && effectiveConnectionId.value) void taskConns.load();
+});
 
 /** 最近一条执行进展(主/子 agent 状态简述;store 消费 agent_status 事件,不落库) */
 const lastAgentStatus = computed(() => store.lastAgentStatus);
@@ -74,7 +108,7 @@ watch([taskMode, currentTaskId], ensureFlowLib);
       <span class="flex items-center gap-2">
         <span class="sv-supreme md" aria-hidden="true" />
         <span class="sv-topbar-title">任务工作台</span>
-        <span v-if="model" class="sv-topbar-sub">{{ model }}</span>
+        <span v-if="topbarModelLabel" class="sv-topbar-sub" :title="topbarModelTitle">{{ topbarModelLabel }}</span>
       </span>
 
       <span class="sv-topbar-right">

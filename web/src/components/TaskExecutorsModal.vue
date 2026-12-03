@@ -12,6 +12,7 @@ import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
 import type { TaskExecutor } from '../api';
 import SkeletonBlock from './SkeletonBlock.vue';
+import { askConfirm } from '../composables/useFeedback';
 
 const store = useAppStore();
 const { executors, executorsError, executorsLoading } = storeToRefs(store);
@@ -119,7 +120,13 @@ async function save(): Promise<void> {
 async function remove(): Promise<void> {
   if (isNew.value || deleting.value) return;
   const name = draft.value.name || '该执行者';
-  if (!confirm(`确定删除执行者「${name}」?已引用它的任务不受影响,执行时会回退为通用执行者。`)) {
+  const ok = await askConfirm({
+    title: '删除执行者',
+    message: `确定删除执行者「${name}」？已引用它的任务不受影响，执行时会回退为通用执行者。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) {
     return;
   }
   deleting.value = true;

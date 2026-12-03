@@ -434,9 +434,9 @@ async function onModelChange(e: Event): Promise<void> {
         </button>
       </div>
 
-      <!-- 授权模式(三档) -->
-      <div class="sv-auth-mode">
-        <span class="sv-auth-mode-label">授权</span>
+      <!-- 文件工具权限(三档;P1-4 仅 AGENT/CUSTOM 模式展示，与顶栏「JS 授权」去歧义) -->
+      <div v-if="agentMode === 'agent' || agentMode === 'custom'" class="sv-auth-mode">
+        <span class="sv-auth-mode-label">工具权限</span>
         <div class="sv-auth-toggle">
           <button
             v-for="m in AUTH_MODES"

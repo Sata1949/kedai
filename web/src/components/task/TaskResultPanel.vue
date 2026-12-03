@@ -5,6 +5,7 @@ import { computed, nextTick, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { useComposerDraftsStore } from '../../stores/composerDrafts';
+import { showToast } from '../../composables/useFeedback';
 import { splitTaskResult } from '../../taskResult';
 import { renderMarkdownCached } from '../../utils/markdownCache';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -141,7 +142,7 @@ async function sendFollowup(): Promise<void> {
     await store.followupTask(id, content, followupMode.value);
     drafts.clearFollowupDraft(id);
   } catch (err) {
-    alert(`追加失败:${(err as Error).message}`);
+    showToast(`追加失败：${(err as Error).message}`, 'error');
   } finally {
     followupSending.value = false;
   }

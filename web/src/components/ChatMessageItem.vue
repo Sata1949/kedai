@@ -487,21 +487,29 @@ function followingCount(): number {
   return idx >= 0 ? Math.max(0, list.length - 1 - idx) : 0;
 }
 
+async function runWithToast(label: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (e) {
+    showToast(`${label}失败：${(e as Error).message}`, 'error');
+  }
+}
+
 async function confirmAndRun(title: string, message: string, confirmText: string, fn: () => Promise<void>): Promise<void> {
   if (!(await askConfirm({ title, message, confirmText, danger: true }))) return;
-  await fn();
+  await runWithToast(title, fn);
 }
 
 async function onResend(): Promise<void> {
   const drop = followingCount();
   if (drop > 0) return confirmAndRun('重发此消息', `重发将丢弃本条之后的 ${drop} 条消息并重新生成，确定继续？`, '重发', () => store.resendMessage(props.m.id));
-  await store.resendMessage(props.m.id);
+  await runWithToast('重发消息', () => store.resendMessage(props.m.id));
 }
 
 async function onRegenerate(): Promise<void> {
   const drop = followingCount();
   if (drop > 0) return confirmAndRun('生成新版本', `从此楼重新生成将丢弃之后的 ${drop} 条消息，确定继续？`, '生成新版本', () => store.regenerateMessage(props.m.id));
-  await store.regenerateMessage(props.m.id);
+  await runWithToast('生成新版本', () => store.regenerateMessage(props.m.id));
 }
 
 const onRemove = (): Promise<void> => confirmAndRun('删除消息', '确定删除这条消息吗？删除后无法撤销。', '删除', () => store.removeMessage(props.m.id));

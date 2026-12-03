@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue';
 import * as api from '../../api';
 import { restartApp } from '../../platform';
 import DataLocationChooser from '../DataLocationChooser.vue';
+import { askConfirm } from '../../composables/useFeedback';
 
 withDefaults(defineProps<{ show?: boolean }>(), { show: true });
 
@@ -26,7 +27,14 @@ onMounted(load);
 async function choose(target: string): Promise<void> {
   if (busy.value) return;
   const hasData = !!status.value?.legacy_data || !!status.value?.root;
-  if (hasData && !window.confirm('将把现有数据复制到新位置(原目录保留),之后需要重启 Kedai。继续?')) {
+  if (
+    hasData &&
+    !(await askConfirm({
+      title: '迁移数据目录',
+      message: '将把现有数据复制到新位置（原目录保留），之后需要重启 Kedai。确定继续？',
+      confirmText: '继续迁移',
+    }))
+  ) {
     return;
   }
   busy.value = true;

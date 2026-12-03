@@ -15,6 +15,7 @@ import { useActiveThemeId } from './composables/useActiveTheme';
 import { useExternalLinks } from './composables/useExternalLinks';
 import { useKeepAlive } from './composables/useKeepAlive';
 import { useUserPersona } from './composables/useUserPersona';
+import { showToast } from './composables/useFeedback';
 import Sidebar from './components/Sidebar.vue';
 import AgentPanel from './components/AgentPanel.vue';
 import SplashScreen from './components/SplashScreen.vue';
@@ -128,7 +129,7 @@ async function requestExit(): Promise<void> {
   } catch (e) {
     // 事件送不出去时如实告知,而不是留一个点了没反应的退出
     console.warn('[kedai] 退出请求发送失败', e);
-    window.alert('退出请求发送失败,请手动关闭应用');
+    showToast('退出请求发送失败，请手动关闭应用', 'error');
   }
 }
 
@@ -458,7 +459,7 @@ watch(
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 7h16l-4-4M20 17H4l4 4" />
         </svg>
-        <span>切换模式</span>
+        <span>{{ store.appMode === 'roleplay' ? '角色中 ⇄' : '任务中 ⇄' }}</span>
       </button>
       <button
         class="sv-mobile-nav-item"

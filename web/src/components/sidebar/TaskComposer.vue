@@ -2,14 +2,11 @@
 // 任务模式「下达目标」+ 执行设置（C-2A，2026-10-25；原 Sidebar 553-657）。
 // 表单草稿存当前应用内存，切模式不丢；创建与执行仍走 store action。工作区画像 debounce 探测随组件
 // 生命周期清理，避免侧栏重建后留下悬空请求。
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
-import { inTauri, isAndroidTauri } from '../../platform';
 import { MODE_LABELS, TASK_AUTHORIZATION_TIER_LABELS } from '../../api/labels';
-import { probeWorkspace } from '../../api/workspace';
 import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
-import type { WorkspaceProfile } from '../../api';
 import TaskModeSelect from '../TaskModeSelect.vue';
 import TaskFlowSelect from '../TaskFlowSelect.vue';
 import TaskConnectionSelect from '../TaskConnectionSelect.vue';
@@ -17,6 +14,21 @@ import TaskAuthorizationSelect from '../TaskAuthorizationSelect.vue';
 import { useTaskAttachments } from '../../composables/useTaskAttachments';
 import { taskAuthorizationTierState } from '../../composables/useTaskAuthorizationTier';
 import { useComposerDraftsStore } from '../../stores/composerDrafts';
+import { formatAttachmentSize, useTaskWorkspace } from '../../composables/useTaskWorkspace';
+import { showToast } from '../../composables/useFeedback';
+
+const props = withDefaults(defineProps<{
+  /** 主画布空态已展示居中发起台时让位折叠，避免同屏双输入框与双主按钮冲突 */
+  yieldToStage?: boolean;
+}>(), {
+  yieldToStage: false,
+});
+
+const manualExpand = ref(false);
+const collapsed = computed(() => props.yieldToStage && !manualExpand.value);
+watch(() => props.yieldToStage, (yielding) => {
+  if (yielding) manualExpand.value = false;
+});
 
 const store = useAppStore();
 const { appMode, executors } = storeToRefs(store);
@@ -35,13 +47,15 @@ const creatingTask = computed({ get: () => drafts.taskDraft.creating, set: (crea
 /** 任务工作区(CODE-1;空 = 未绑定,任务在草稿目录工作)。绑定即冻结:创建期后端
  *  canonical 化并校验(不存在 / 指向数据目录 → 400 中文原因原样上屏)。 */
 const workspacePath = computed({ get: () => drafts.taskDraft.workspace, set: (workspace: string) => drafts.setTaskDraft({ workspace }) });
-/** 原生目录选择仅桌面 Tauri 提供:Android 的 SAF 返回 content:// URI,与后端路径语义不符;
- *  浏览器形态退化为手填(输入框始终可编辑,这只是一个便利按钮)。 */
-const canPickDir = inTauri && !isAndroidTauri;
-/** 编码能力包开启且未选工作区 → 显式提示(把「退化为草稿目录」说在前面,不静默) */
-const wsHintVisible = computed(
-  () => store.taskCodingBundleEnabled && !workspacePath.value.trim(),
-);
+const {
+  canPickDir,
+  wsHintVisible,
+  recentWorkspacesShown,
+  rememberWorkspace,
+  pickWorkspaceDir,
+  wsProfile,
+  wsProbeError,
+} = useTaskWorkspace(workspacePath);
 
 /** 「执行设置」折叠行摘要:展示模式 + 授权档位 + 工作区/执行者,防粘性配置盲跑。 */
 const taskSettingsSummary = computed(() => {
@@ -88,107 +102,17 @@ function onComposerDrop(e: DragEvent): void {
   if (files.length > 0) taskAttachments.enqueue(files);
 }
 
-/** 最近工作区(CODE-1;localStorage,去重 + 上限 8 + 最多展示 3 条)。
- *  失效路径不静默删——点了由后端 400 说明原因,与「手填」同一条错误路径。 */
-const WS_RECENT_KEY = 'kedai.taskWorkspace.recent.v1';
-const WS_RECENT_MAX = 8;
-const WS_RECENT_SHOW = 3;
-function loadRecentWorkspaces(): string[] {
-  try {
-    const raw = localStorage.getItem(WS_RECENT_KEY);
-    if (!raw) return [];
-    const arr: unknown = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    return arr
-      .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-      .slice(0, WS_RECENT_MAX);
-  } catch {
-    // 解析失败(手改 / 旧格式)= 视为无历史;不影响创建流程
-    return [];
-  }
-}
-const recentWorkspaces = ref<string[]>(loadRecentWorkspaces());
-const recentWorkspacesShown = computed(() => recentWorkspaces.value.slice(0, WS_RECENT_SHOW));
-
-function rememberWorkspace(p: string): void {
-  const next = [p, ...recentWorkspaces.value.filter((x) => x !== p)].slice(0, WS_RECENT_MAX);
-  recentWorkspaces.value = next;
-  try {
-    localStorage.setItem(WS_RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // 隐私模式等写入失败:不影响任务创建
-  }
-}
-
 /** 原生目录选择(仅桌面 Tauri 渲染该按钮;取消返回 null = 不改动输入) */
 async function pickWorkspace(): Promise<void> {
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const picked = await open({ directory: true, multiple: false, title: '选择任务工作区' });
-    if (typeof picked === 'string') workspacePath.value = picked;
+    await pickWorkspaceDir();
   } catch (err) {
-    alert(`选择目录失败:${(err as Error).message}`);
+    showToast(`选择目录失败：${(err as Error).message}`, 'error');
   }
 }
-
-// ==================== 工作区画像(CODE-4) ====================
-//
-// 选定/手填后 debounce 探测,把「这是什么项目 + 建议怎么验证」显示在表单里——用户在**建任务之前**
-// 就知道这个目录是什么项目,而不是等任务跑起来才发现选错了目录。
-// 探测失败(路径不存在/非目录/数据目录)**不拦创建**:后端创建期还会再拦一次,此处只是提示;
-// 文案原样用后端的中文原因,不在前端另造一套。
-
-/** 探测结果(null = 无结果,含未填/探测失败) */
-const wsProfile = ref<WorkspaceProfile | null>(null);
-/** 探测失败的后端中文原因(空 = 无错误) */
-const wsProbeError = ref('');
-/** 请求序号:丢弃过期响应(用户连改路径时,先发的慢响应可能后到) */
-let wsProbeSeq = 0;
-let wsProbeTimer: ReturnType<typeof setTimeout> | null = null;
-
-function clearWsProbe(): void {
-  if (wsProbeTimer) {
-    clearTimeout(wsProbeTimer);
-    wsProbeTimer = null;
-  }
-}
-
-async function runWsProbe(p: string): Promise<void> {
-  const seq = ++wsProbeSeq;
-  try {
-    const profile = await probeWorkspace(p);
-    if (seq !== wsProbeSeq) return;
-    wsProfile.value = profile;
-    wsProbeError.value = '';
-  } catch (err) {
-    if (seq !== wsProbeSeq) return;
-    wsProfile.value = null;
-    wsProbeError.value = (err as Error).message;
-  }
-}
-
-/** 输入变化 → 清空旧结果并 debounce 重探(空输入不探测:没有可探的目录) */
-watch(workspacePath, () => {
-  clearWsProbe();
-  wsProbeSeq += 1;
-  wsProfile.value = null;
-  wsProbeError.value = '';
-  const p = workspacePath.value.trim();
-  if (!p) return;
-  wsProbeTimer = setTimeout(() => void runWsProbe(p), 300);
-}, { immediate: true });
-
-// 组件卸载时清掉待发定时器(侧栏在模式切换时会重建,不清会留下一个悬空请求)
-onBeforeUnmount(() => { clearWsProbe(); wsProbeSeq += 1; });
 
 /** 待上传附件的展示大小(与任务详情附件清单同口径) */
-function pendingSize(bytes: number): string {
-  const kb = 1024;
-  if (bytes < kb) return `${bytes} B`;
-  if (bytes < kb * kb) return `${(bytes / kb).toFixed(1)} KB`;
-  if (bytes < kb * kb * kb) return `${(bytes / (kb * kb)).toFixed(1)} MB`;
-  return `${(bytes / (kb * kb * kb)).toFixed(1)} GB`;
-}
+const pendingSize = formatAttachmentSize;
 
 /** 新建并立即执行 */
 async function createAndRun(): Promise<void> {
@@ -207,7 +131,7 @@ async function createAndRun(): Promise<void> {
     await taskAttachments.flushPending(task.id);
     await store.runTask(task.id);
   } catch (err) {
-    alert(`创建任务失败:${(err as Error).message}`);
+    showToast(`创建任务失败：${(err as Error).message}`, 'error');
   } finally {
     creatingTask.value = false;
   }
@@ -224,9 +148,31 @@ watch(
 </script>
 
 <template>
+  <!-- 让位态(P1-1):主画布空态已展示完整发起台时，侧栏默认折叠冗余大输入框，专注承载任务历史 -->
+  <div v-if="collapsed" class="sv-task-yield">
+    <div class="sv-task-yield-copy">
+      <span class="sv-task-yield-label">主画布发起台就绪</span>
+      <span class="sv-task-yield-state" :title="taskSettingsSummary">{{ taskSettingsSummary }}</span>
+    </div>
+    <button
+      type="button"
+      class="sv-btn ghost sv-btn-sm sv-task-yield-toggle"
+      title="在侧栏展开快捷下达表单"
+      @click="manualExpand = true"
+    >快捷表单</button>
+  </div>
   <!-- 下达目标:首屏主件;执行设置收进 <details>,收起时仍显示当前模式/执行者 -->
-  <div class="sv-task-new">
-    <div class="sv-task-new-title">下达目标</div>
+  <div v-else class="sv-task-new">
+    <div class="sv-task-new-title">
+      <span>下达目标</span>
+      <button
+        v-if="yieldToStage"
+        type="button"
+        class="sv-btn ghost sv-btn-sm sv-task-yield-close"
+        title="收起侧栏表单，回到主画布发起台"
+        @click="manualExpand = false"
+      >收起</button>
+    </div>
     <p class="sv-task-new-lede">写清楚要交付什么；执行设置可稍后改。</p>
     <textarea
       v-model="taskTitle"
@@ -321,9 +267,10 @@ watch(
             </option>
           </select>
           <button
+            type="button"
             class="sv-btn ghost sv-btn-sm"
-            title="管理执行者(新建/编辑/删除)"
-            @click="store.taskExecutorsOpen = true"
+            title="管理执行者（新建/编辑/删除）"
+            @click="store.openTaskExecutors()"
           >管理</button>
         </div>
         <!-- 工作区(CODE-1;可选,空 = 未绑定,任务在草稿目录工作;绑定即冻结) -->
@@ -611,4 +558,33 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 .sv-pending-attachment .sv-btn { flex: none; }
+.sv-task-yield {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: var(--bw) solid var(--sv-ink);
+}
+.sv-task-yield-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.sv-task-yield-label {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: var(--sv-ink);
+  letter-spacing: 0.06em;
+}
+.sv-task-yield-state {
+  font-size: var(--text-2xs);
+  color: var(--sv-ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-task-yield-toggle { flex: none; }
+.sv-task-yield-close { margin-left: auto; }
 </style>

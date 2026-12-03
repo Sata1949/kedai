@@ -56,4 +56,26 @@ describe('useFeedback 全局非阻塞 Toast/确认/输入状态机', () => {
     cancelActiveDialog();
     expect(await p2).toBeNull();
   });
+
+  it('P1-3:生产源码零残留原生阻塞 window.alert / window.confirm（useFeedback 回退与 sandbox 除外）', () => {
+    const sources = import.meta.glob<string>(
+      ['../*.{ts,vue}', '../{api,components,composables,contracts,mvu,stores,theme,utils,visual}/**/*.{ts,vue}', '!**/*.test.ts'],
+      { query: '?raw', import: 'default', eager: true },
+    );
+    const entries = Object.entries(sources);
+    expect(entries.length).toBeGreaterThan(50);
+    const hits: string[] = [];
+    for (const [rel, text] of entries) {
+      if (rel === './useFeedback.ts' || rel.endsWith('/composables/useFeedback.ts')) continue;
+      const lines = text.split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
+        if (/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(line) && !/\bfunction\s+confirm\s*\(/.test(line)) {
+          hits.push(`${rel}:${idx + 1}: ${trimmed}`);
+        }
+      });
+    }
+    expect(hits).toEqual([]);
+  });
 });

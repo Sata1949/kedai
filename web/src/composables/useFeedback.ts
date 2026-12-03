@@ -92,11 +92,17 @@ function pumpDialogQueue(): void {
   activeDialog.value = currentEntry ? currentEntry.dialog : null;
 }
 
-/** 弹出非阻塞确认弹窗(替代 window.confirm;无宿主挂载的独立组件单测回退 window.confirm 桩) */
+/** 弹出非阻塞确认弹窗(替代 window.confirm;无宿主挂载的独立单测回退 confirm 桩,兼容 node/jsdom) */
 export function askConfirm(input: string | ConfirmOptions): Promise<boolean> {
   const opts: ConfirmOptions = typeof input === 'string' ? { message: input } : input;
-  if (mountedHostCount === 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    return Promise.resolve(window.confirm(opts.message));
+  const fallbackConfirm =
+    typeof window !== 'undefined'
+      ? window.confirm
+      : typeof globalThis.confirm === 'function'
+        ? globalThis.confirm
+        : undefined;
+  if (mountedHostCount === 0 && typeof fallbackConfirm === 'function') {
+    return Promise.resolve(fallbackConfirm(opts.message));
   }
   return new Promise<boolean>((resolve) => {
     dialogQueue.push({
@@ -116,10 +122,16 @@ export function askConfirm(input: string | ConfirmOptions): Promise<boolean> {
   });
 }
 
-/** 弹出非阻塞文本输入弹窗(替代 window.prompt;无宿主挂载的独立组件单测回退 window.prompt 桩) */
+/** 弹出非阻塞文本输入弹窗(替代 window.prompt;无宿主挂载的独立单测回退 prompt 桩,兼容 node/jsdom) */
 export function askPrompt(opts: PromptOptions): Promise<string | null> {
-  if (mountedHostCount === 0 && typeof window !== 'undefined' && typeof window.prompt === 'function') {
-    return Promise.resolve(window.prompt(opts.message ? `${opts.title}\n${opts.message}` : opts.title, opts.defaultValue ?? ''));
+  const fallbackPrompt =
+    typeof window !== 'undefined'
+      ? window.prompt
+      : typeof globalThis.prompt === 'function'
+        ? globalThis.prompt
+        : undefined;
+  if (mountedHostCount === 0 && typeof fallbackPrompt === 'function') {
+    return Promise.resolve(fallbackPrompt(opts.message ? `${opts.title}\n${opts.message}` : opts.title, opts.defaultValue ?? ''));
   }
   return new Promise<string | null>((resolve) => {
     dialogQueue.push({

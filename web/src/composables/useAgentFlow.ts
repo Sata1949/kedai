@@ -6,6 +6,7 @@ import { computed, ref } from 'vue';
 import { useAppStore } from '../store';
 import * as api from '../api';
 import { downloadBlob } from '../exportFile';
+import { askConfirm } from './useFeedback';
 import {
   cleanStepsTools,
   normalizeStepAction,
@@ -81,7 +82,15 @@ export function useAgentFlow() {
   /** 切换流程:确认后改选中并重载草稿(丢弃未保存修改) */
   async function onFlowSelect(): Promise<void> {
     if (!flowId.value) return;
-    if (flowDraft.value && !window.confirm('切换流程将丢弃当前未保存的修改,确定继续?')) {
+    if (
+      flowDraft.value &&
+      !(await askConfirm({
+        title: '切换流程',
+        message: '切换流程将丢弃当前未保存的修改，确定继续？',
+        confirmText: '切换',
+        danger: true,
+      }))
+    ) {
       flowId.value = flowDraft.value.id ?? null;
       return;
     }
@@ -140,7 +149,13 @@ export function useAgentFlow() {
   /** 删除当前流程(服务端删除当前流程后回退到第一个) */
   async function deleteFlowNow(): Promise<void> {
     if (!flowId.value) return;
-    if (!window.confirm(`确定删除流程「${flowName.value || '未命名流程'}」?该操作不可撤销。`)) return;
+    const ok = await askConfirm({
+      title: '删除流程',
+      message: `确定删除流程「${flowName.value || '未命名流程'}」？该操作不可撤销。`,
+      confirmText: '删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await store.deleteAgentFlow(flowId.value);
       await loadFlowConfig();
@@ -158,7 +173,16 @@ export function useAgentFlow() {
   async function exportFlowNow(): Promise<void> {
     const id = flowId.value;
     if (!id) return;
-    if (draftDirty() && !window.confirm(UNSAVED_EXPORT_HINT)) return;
+    if (
+      draftDirty() &&
+      !(await askConfirm({
+        title: '导出流程',
+        message: UNSAVED_EXPORT_HINT,
+        confirmText: '仍要导出',
+      }))
+    ) {
+      return;
+    }
     // 导出取的是**服务端已保存**的那一份,故文件名与提示都用库里的名字(草稿名可能还没保存)
     const stored = store.agentFlowLibrary?.flows.find((f) => f.id === id);
     const storedName = stored?.name || flowName.value || '未命名';

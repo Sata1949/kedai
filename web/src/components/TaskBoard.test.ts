@@ -32,6 +32,11 @@ vi.mock('../api', async (importOriginal) => {
     runTask: vi.fn().mockResolvedValue(undefined),
     stopTask: vi.fn().mockResolvedValue(undefined),
     deleteTask: vi.fn().mockResolvedValue(undefined),
+    getSettings: vi.fn().mockResolvedValue({
+      connections: [
+        { id: 'conn-pro', name: '主力推理', model: 'deepseek-r1', enabled: true },
+      ],
+    }),
   };
 });
 
@@ -77,10 +82,10 @@ describe('TaskBoard 组件(M5 补测)', () => {
     expect(wrapper.find('.sv-task-head-title').exists()).toBe(false);
   });
 
-  it('空态主按钮打开任务面板(移动端入口)', async () => {
+  it('空态次级按钮打开任务面板(移动端入口,P1-1 降级为 ghost)', async () => {
     const wrapper = mountBoard();
     const store = useAppStore();
-    await wrapper.find('.sv-task-start-actions .sv-btn.primary').trigger('click');
+    await wrapper.find('.sv-task-start-actions .sv-btn.ghost').trigger('click');
     expect(store.sidebarOpen).toBe(true);
     wrapper.unmount();
   });
@@ -363,6 +368,21 @@ describe('TaskBoard 多缓冲「正在生成」块(IFW-7③)', () => {
     const text = wrapper.text();
     expect(text).toContain('唯一一条增量');
     expect(text).not.toContain('【步骤');
+    wrapper.unmount();
+  });
+
+  it('P1-4:任务绑定独立 connection_id 时顶栏优先展示该连接名称与模型', async () => {
+    const store = useAppStore();
+    store.model = 'global-default-model';
+    store.currentTaskId = 't-conn';
+    store.currentTask = makeTaskDetail({ id: 't-conn', connection_id: 'conn-pro' });
+    const wrapper = mount(TaskBoard);
+    await flushPromises();
+    const sub = wrapper.find('.sv-topbar-sub');
+    expect(sub.exists()).toBe(true);
+    expect(sub.text()).toContain('主力推理');
+    expect(sub.text()).toContain('deepseek-r1');
+    expect(sub.text()).not.toBe('global-default-model');
     wrapper.unmount();
   });
 });

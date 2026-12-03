@@ -72,7 +72,7 @@ describe('前端细节：草稿与发送快照', () => {
   });
 
   it('任务模式重建后恢复目标、工作区和执行者', async () => {
-    const store = useAppStore(); store.appMode = 'task';
+    const store = useAppStore(); store.appMode = 'task'; store.currentTaskId = 't1';
     store.executors = [{ id: 'e1', name: '执行者', instruction: '', created_at: '', updated_at: '' }];
     const wrapper = mount(Sidebar, { global: { stubs } });
     await wrapper.get('textarea').setValue('未提交目标');

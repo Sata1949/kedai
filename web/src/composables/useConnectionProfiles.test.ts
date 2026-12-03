@@ -149,7 +149,7 @@ describe('useConnectionProfiles 删除二次确认', () => {
     await state.load();
     const confirmMock = vi.fn(() => false);
     vi.stubGlobal('confirm', confirmMock);
-    state.requestRemove(0);
+    await state.requestRemove(0);
     expect(confirmMock).toHaveBeenCalledTimes(1);
     expect(state.drafts.value.map((d) => d.name)).toEqual(['主连接', '备用']);
   });
@@ -160,7 +160,7 @@ describe('useConnectionProfiles 删除二次确认', () => {
     await state.load();
     vi.stubGlobal('confirm', vi.fn(() => true));
     expect(state.activeIndex.value).toBe(1);
-    state.requestRemove(0);
+    await state.requestRemove(0);
     expect(state.drafts.value.map((d) => d.name)).toEqual(['备用']);
     expect(state.activeIndex.value).toBe(0);
   });
@@ -337,7 +337,7 @@ describe('useConnectionProfiles 逐连接探测与 clear_api_key(2026-10-03)', (
     await state.testConnection(0);
     expect(state.testFeedback.value['c1']).not.toBeNull();
     vi.stubGlobal('confirm', vi.fn(() => true));
-    state.requestRemove(0);
+    await state.requestRemove(0);
     expect(state.testFeedback.value['c1']).toBeUndefined();
   });
 });

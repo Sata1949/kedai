@@ -3,12 +3,14 @@
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
+import { useTaskToolAuth } from '../../composables/useTaskToolAuth';
 
 const store = useAppStore();
 const {
   sessionTotalTokens, globalTotalTokens,
-  appMode, currentTaskUsage, globalTaskUsage,
+  appMode, currentTaskUsage, globalTaskUsage, tasks,
 } = storeToRefs(store);
+const { pendingCountByTask } = useTaskToolAuth();
 
 const connColor = computed(() => store.connStatus);
 const connLabel = computed(() => {
@@ -18,6 +20,22 @@ const connLabel = computed(() => {
     default: return '检测中';
   }
 });
+
+/** 跨模式状态感知(P1-4):运行中、待批准或有待确认工具授权的任务总数 */
+const activeTaskBadgeCount = computed(() =>
+  tasks.value.filter(
+    (t) =>
+      t.status === 'running' ||
+      t.status === 'planning' ||
+      t.status === 'planned' ||
+      (pendingCountByTask.value[t.id] ?? 0) > 0,
+  ).length,
+);
+
+function onConnRetry(): void {
+  void store.testConnection();
+  store.openSettingsAt('api');
+}
 
 /** 任务模式统计块数据源:当前任务/全部任务累计 token(prompt + completion)。 */
 const currentTaskTotalTokens = computed(() => {
@@ -38,7 +56,17 @@ const globalTaskTotalTokens = computed(() => {
       <img class="logo" src="/logo.png" alt="Kedai" draggable="false" />
       <h1>KEDAI</h1>
       <span class="sv-supreme sm" aria-hidden="true" />
-      <span class="sv-conn sv-ml-auto">
+      <button
+        v-if="connColor === 'fail'"
+        type="button"
+        class="sv-conn sv-conn-action sv-ml-auto"
+        title="连接失败，点击重测并打开 API 连接设置"
+        @click="onConnRetry"
+      >
+        <span class="dot" :class="connColor" />
+        {{ connLabel }}
+      </button>
+      <span v-else class="sv-conn sv-ml-auto">
         <span class="dot" :class="connColor" />
         {{ connLabel }}
       </span>
@@ -99,10 +127,44 @@ const globalTaskTotalTokens = computed(() => {
     </button>
     <button
       :class="{ active: appMode === 'task' }"
-      title="任务模式:下达目标,自动拆解计划并派子智能体执行"
+      title="任务模式：下达目标，自动拆解计划并派子智能体执行"
       @click="store.setAppMode('task')"
     >
       <span class="sv-appmode-idx sv-tnum">02</span>任务
+      <span
+        v-if="activeTaskBadgeCount > 0"
+        class="sv-appmode-badge sv-tnum"
+        :title="`有 ${activeTaskBadgeCount} 个运行中或待处理任务`"
+      >{{ activeTaskBadgeCount }}</span>
     </button>
   </div>
 </template>
+
+<style scoped>
+.sv-conn-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sv-conn-action:hover {
+  color: var(--sv-red);
+}
+.sv-appmode-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  background: var(--sv-red);
+  color: var(--sv-white);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  line-height: 1;
+}
+</style>

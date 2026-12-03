@@ -176,7 +176,7 @@ const UI_FLAG_WHITELIST = new Set([
  * 只降不升:新增直写请走 store action;确需新增豁免,必须在本批显式下调
  * 其它处或调整基线并在提交正文说明,禁止无声放宽。
  */
-const BASELINE_DIRECT_WRITES = 113;
+const BASELINE_DIRECT_WRITES = 112;
 
 // ---------- 工具 ----------
 

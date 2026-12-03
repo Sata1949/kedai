@@ -24,6 +24,7 @@ vi.mock('../api', () => ({
   countTokens: vi.fn(),
   streamChat: vi.fn(),
   stopChat: vi.fn(),
+  deleteMessage: vi.fn(),
 }));
 
 vi.mock('../utils/sandboxBroadcast', () => ({
@@ -471,5 +472,18 @@ describe('RP 核心修复回归(防串台 + 重生成清缓存 + 取消不锁死
       rejected: false,
       retryable: true,
     });
+  });
+
+  it('P1-3:removeMessage 正 ID 服务端删除失败时抛错且保留本地消息防刷新复活', async () => {
+    mocked.fetchHistory.mockResolvedValue([
+      { id: 11, role: 'user', content: '你好', extra: {} },
+      { id: 12, role: 'assistant', content: '回复', extra: {} },
+    ]);
+    mocked.deleteMessage.mockRejectedValueOnce(new Error('数据库锁定'));
+    const store = useChatStore();
+    await store.switchSession('s-del-fail');
+
+    await expect(store.removeMessage(12)).rejects.toThrow('数据库锁定');
+    expect(store.messages.map((m) => m.id)).toEqual([11, 12]);
   });
 });

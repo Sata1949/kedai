@@ -1,25 +1,34 @@
 <script setup lang="ts">
-// 任务台空态（主画布居中发起台）：直接写目标、贴图/拖文件、确认工作区与授权档位后回车开跑，
-// 与侧栏 TaskComposer 共用 composerDrafts / useTaskAttachments，不再逼用户挤在窄栏里输入。
-import { computed, nextTick, ref } from 'vue';
+// 任务台空态（主画布主发起台，P1-1 收敛后）：
+// 直接在主画布完成目标输入、附件队列管理、执行模式点选与全部执行设置（模式/流程/连接/授权/执行者/工作区），
+// 桌面空态下左侧 TaskComposer 自动让位，消除双输入框同步跳字与主按钮冲突。
+import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
-import { MODE_LABELS, TASK_AUTHORIZATION_TIER_LABELS } from '../../api/labels';
+import { MODE_LABELS } from '../../api/labels';
 import type { TaskRunMode } from '../../api';
 import { useComposerDraftsStore } from '../../stores/composerDrafts';
 import { useTaskAttachments } from '../../composables/useTaskAttachments';
-import { taskAuthorizationTierState } from '../../composables/useTaskAuthorizationTier';
-import { inTauri, isAndroidTauri } from '../../platform';
+import { formatAttachmentSize, useTaskWorkspace } from '../../composables/useTaskWorkspace';
+import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
+import { showToast } from '../../composables/useFeedback';
+import TaskModeSelect from '../TaskModeSelect.vue';
+import TaskFlowSelect from '../TaskFlowSelect.vue';
+import TaskConnectionSelect from '../TaskConnectionSelect.vue';
+import TaskAuthorizationSelect from '../TaskAuthorizationSelect.vue';
 
 const store = useAppStore();
-const { agentFlowLibrary, executors } = storeToRefs(store);
+const { appMode, executors } = storeToRefs(store);
 const drafts = useComposerDraftsStore();
 const taskAttachments = useTaskAttachments();
-const authTier = taskAuthorizationTierState();
 
 const taskTitle = computed({
   get: () => drafts.taskDraft.title,
   set: (title: string) => drafts.setTaskDraft({ title }),
+});
+const executorId = computed({
+  get: () => drafts.taskDraft.executorId,
+  set: (executorId: string) => drafts.setTaskDraft({ executorId }),
 });
 const workspacePath = computed({
   get: () => drafts.taskDraft.workspace,
@@ -29,46 +38,38 @@ const creatingTask = computed({
   get: () => drafts.taskDraft.creating,
   set: (creating: boolean) => drafts.setTaskDraft({ creating }),
 });
-const canPickDir = inTauri && !isAndroidTauri;
+
+const {
+  canPickDir,
+  wsHintVisible,
+  recentWorkspacesShown,
+  rememberWorkspace,
+  pickWorkspaceDir,
+  wsProfile,
+  wsProbeError,
+} = useTaskWorkspace(workspacePath);
+
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragOver = ref(false);
 const submitError = ref('');
 
 const MODE_ORDER: TaskRunMode[] = ['legacy', 'solo', 'multi', 'plan', 'team', 'custom'];
 
-const emptyModeLabel = computed(() => MODE_LABELS[store.taskRunMode]);
-const emptyAuthLabel = computed(() => TASK_AUTHORIZATION_TIER_LABELS[authTier.value] ?? authTier.value);
-const emptyExecutorLabel = computed(() => {
-  const id = drafts.taskDraft.executorId;
-  if (!id) return '通用执行者';
-  return executors.value.find((e) => e.id === id)?.name ?? '自定义执行者';
-});
-const emptyWorkspaceLabel = computed(() => workspacePath.value.trim() || '未绑定（任务草稿目录）');
-const emptyFlowLabel = computed(() => {
-  if (store.taskRunMode !== 'custom') return '按模式编排';
-  const id = store.taskFlowId;
-  if (!id) return '跟随当前流程';
-  const flow = agentFlowLibrary.value?.flows.find((f) => f.id === id);
-  return flow?.name?.trim() || id;
-});
+/** 附件区或提交失败错误统一呈现(避免静默吞错) */
+const visibleError = computed(() => submitError.value || taskAttachments.lastError.value || '');
 
-function openTaskComposer(): void {
+function openTaskHistory(): void {
   store.openSidebar();
-  void nextTick(() => {
-    const input = document.querySelector<HTMLTextAreaElement>('.sv-task-new textarea');
-    input?.focus();
-    input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  });
 }
 
 async function pickWorkspace(): Promise<void> {
   submitError.value = '';
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const picked = await open({ directory: true, multiple: false, title: '选择任务工作区' });
-    if (typeof picked === 'string') workspacePath.value = picked;
+    await pickWorkspaceDir();
   } catch (err) {
-    submitError.value = `选择目录失败:${(err as Error).message}`;
+    const msg = `选择目录失败：${(err as Error).message}`;
+    submitError.value = msg;
+    showToast(msg, 'error');
   }
 }
 
@@ -110,16 +111,27 @@ async function createAndRun(): Promise<void> {
   submitError.value = '';
   const ws = workspacePath.value.trim();
   try {
-    const task = await store.createTask(t, drafts.taskDraft.executorId || undefined, ws || undefined);
+    const task = await store.createTask(t, executorId.value || undefined, ws || undefined);
+    if (ws) rememberWorkspace(ws);
     if (taskTitle.value === originalTitle) taskTitle.value = '';
     await taskAttachments.flushPending(task.id);
     await store.runTask(task.id);
   } catch (err) {
-    submitError.value = `创建任务失败:${(err as Error).message}`;
+    const msg = `创建任务失败：${(err as Error).message}`;
+    submitError.value = msg;
+    showToast(msg, 'error');
   } finally {
     creatingTask.value = false;
   }
 }
+
+watch(
+  () => appMode.value,
+  (m) => {
+    if (m === 'task' && executors.value.length === 0) void store.loadExecutors();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -149,27 +161,40 @@ async function createAndRun(): Promise<void> {
               @dragleave="dragOver = false"
               @drop.prevent="onDrop"
             />
-            <div v-if="taskAttachments.pendingFiles.value.length > 0" class="sv-hero-files">
-              <span
-                v-for="p in taskAttachments.pendingFiles.value"
-                :key="p.localId"
-                class="sv-tag sv-tag-muted sv-hero-file"
-              >
-                {{ p.file.name }}
+            <div v-if="taskAttachments.pendingFiles.value.length > 0" class="sv-hero-pending">
+              <div class="sv-hero-pending-head">
+                <span class="sv-hero-pending-title">将随任务提交的附件（{{ taskAttachments.pendingFiles.value.length }}）</span>
                 <button
                   type="button"
-                  class="sv-hero-file-rm"
+                  class="sv-btn ghost sv-btn-sm"
                   :disabled="creatingTask"
-                  @click="taskAttachments.removePending(p.localId)"
-                >✕</button>
-              </span>
+                  @click="taskAttachments.clearPending()"
+                >清空附件</button>
+              </div>
+              <div class="sv-hero-files">
+                <span
+                  v-for="p in taskAttachments.pendingFiles.value"
+                  :key="p.localId"
+                  class="sv-tag sv-tag-muted sv-hero-file"
+                >
+                  <span class="sv-hero-file-name" :title="p.file.name">{{ p.file.name }}</span>
+                  <span class="sv-hero-file-size sv-tnum">{{ formatAttachmentSize(p.file.size) }}</span>
+                  <button
+                    type="button"
+                    class="sv-hero-file-rm"
+                    :aria-label="`移除「${p.file.name}」`"
+                    :disabled="creatingTask"
+                    @click="taskAttachments.removePending(p.localId)"
+                  >✕</button>
+                </span>
+              </div>
             </div>
-            <div v-if="submitError" class="sv-feedback err" role="alert">{{ submitError }}</div>
+            <div v-if="visibleError" class="sv-feedback err sv-hero-err" role="alert">{{ visibleError }}</div>
             <div class="sv-task-hero-actions">
               <button
                 type="button"
                 class="sv-btn primary sv-btn-sm"
-                title="创建并立即执行(Ctrl+Enter)"
+                title="创建并立即执行（Ctrl+Enter）"
                 :disabled="creatingTask || !taskTitle.trim()"
                 @click="createAndRun"
               >{{ creatingTask ? '创建中…' : '▶ 创建并执行' }}</button>
@@ -190,34 +215,109 @@ async function createAndRun(): Promise<void> {
             <input ref="fileInput" type="file" multiple class="hidden" @change="onFilesPicked" />
           </div>
 
-          <div class="sv-task-start-modes" aria-label="执行模式一览">
-            <span class="sv-task-start-modes-label">可用执行模式（在左侧任务面板切换）：</span>
-            <span v-for="m in MODE_ORDER" :key="m" class="sv-task-start-mode">
+          <div class="sv-task-start-modes" role="group" aria-label="执行模式一览">
+            <span class="sv-task-start-modes-label">执行模式（点击切换）：</span>
+            <button
+              v-for="m in MODE_ORDER"
+              :key="m"
+              type="button"
+              class="sv-task-start-mode"
+              :class="{ active: store.taskRunMode === m }"
+              :aria-pressed="store.taskRunMode === m"
+              @click="store.setTaskRunMode(m)"
+            >
               {{ MODE_LABELS[m] }}
-            </span>
+            </button>
           </div>
 
           <div class="sv-task-start-actions">
-            <button type="button" class="sv-btn primary sv-btn-sm" @click="openTaskComposer">
-              打开任务面板
+            <button type="button" class="sv-btn ghost sv-btn-sm" @click="openTaskHistory">
+              查看任务历史
             </button>
           </div>
         </div>
 
         <aside class="sv-task-start-spec" aria-labelledby="sv-task-spec-head">
           <div id="sv-task-spec-head" class="sv-task-start-spec-head">
-            <span>执行设置</span><span>运行前可改</span>
+            <span>执行设置</span><span>就地配置</span>
           </div>
-          <dl class="sv-task-start-spec-list">
-            <div><dt>模式</dt><dd>{{ emptyModeLabel }}</dd></div>
-            <div><dt>授权</dt><dd>{{ emptyAuthLabel }}</dd></div>
-            <div><dt>流程</dt><dd>{{ emptyFlowLabel }}</dd></div>
-            <div><dt>执行者</dt><dd>{{ emptyExecutorLabel }}</dd></div>
-            <div><dt>工作区</dt><dd :title="emptyWorkspaceLabel">{{ emptyWorkspaceLabel }}</dd></div>
-          </dl>
+          <div class="sv-task-spec-body">
+            <TaskModeSelect />
+            <TaskFlowSelect />
+            <TaskConnectionSelect />
+            <TaskAuthorizationSelect />
+            <div class="sv-inp-row">
+              <select v-model="executorId" class="sv-select" title="选择任务执行者">
+                <option value="">执行者：通用执行者</option>
+                <option v-for="e in executors" :key="e.id" :value="e.id">
+                  执行者：{{ e.name }}
+                </option>
+              </select>
+              <button
+                type="button"
+                class="sv-btn ghost sv-btn-sm"
+                title="管理执行者（新建/编辑/删除）"
+                @click="store.openTaskExecutors()"
+              >管理</button>
+            </div>
+            <div class="sv-inp-row sv-ws-row">
+              <input
+                v-model="workspacePath"
+                class="sv-input"
+                placeholder="工作区：项目目录绝对路径"
+                title="工作区：项目目录绝对路径（可选）；留空 = 未绑定，任务在草稿目录内工作"
+                spellcheck="false"
+                :disabled="creatingTask"
+              />
+              <button
+                v-if="canPickDir"
+                type="button"
+                class="sv-btn ghost sv-btn-sm"
+                title="从本机选择项目目录"
+                :disabled="creatingTask"
+                @click="pickWorkspace"
+              >选择…</button>
+              <button
+                v-if="workspacePath"
+                type="button"
+                class="sv-btn ghost sv-btn-sm"
+                title="清空工作区（将创建为未绑定任务）"
+                :disabled="creatingTask"
+                @click="workspacePath = ''"
+              >清空</button>
+            </div>
+            <div v-if="recentWorkspacesShown.length > 0 && !workspacePath" class="sv-ws-recent">
+              <span class="sv-note">最近：</span>
+              <button
+                v-for="p in recentWorkspacesShown"
+                :key="p"
+                type="button"
+                class="sv-ws-recent-item"
+                :title="p"
+                @click="workspacePath = p"
+              >{{ p }}</button>
+            </div>
+            <div v-if="wsProfile && wsProfile.detected.length > 0" class="sv-ws-profile">
+              <span
+                v-for="h in wsProfile.detected"
+                :key="`${h.kind}:${h.marker}`"
+                class="sv-tag sv-tag-muted"
+                :title="projectHintTitle(h.kind, h.marker, h.suggested_command)"
+              >{{ projectKindLabel(h.kind) }} · {{ h.suggested_command }}</span>
+              <span
+                v-if="wsProfile.truncated"
+                class="sv-note"
+                title="子目录过多，仅扫描了前若干个子目录——结果可能不全"
+              >（未扫全）</span>
+            </div>
+            <p v-else-if="wsProbeError" class="sv-note sv-ws-hint">{{ wsProbeError }}</p>
+            <p v-if="wsHintVisible" class="sv-note sv-ws-hint">
+              编码能力包已启用：未绑定工作区的任务将在任务草稿目录内工作。
+            </p>
+          </div>
           <div class="sv-task-start-spec-foot">
-            <span class="sv-task-start-spec-arrow" aria-hidden="true">←</span>
-            更多高级编排与连接配置可在左侧「执行设置」调整。
+            <span class="sv-task-start-spec-arrow" aria-hidden="true">→</span>
+            上述配置将在本次任务创建时生效；历史任务可在左侧列表随时切换查看。
           </div>
         </aside>
       </div>
@@ -226,12 +326,6 @@ async function createAndRun(): Promise<void> {
 </template>
 
 <style scoped>
-/* ===== 空态:两栏「工作台开场」 =====
-   UIPOL-2/A3:内容在可用高度内垂直居中。原为 justify-content:flex-start,实测 1440×900
-   下容器高 790、内容高 383,上方留 54px 而下方空出 353px(1 : 6.5),重心严重偏上。
-   两个必改点(实测):①改全局 task.css 的 .sv-task-empty 无效——本块 scoped 规则的
-   specificity 更高,必须在这里改;②只加居中不够,.sv-task-start 自带的
-   margin-top clamp(24px,6vh,72px) 会把居中后的内容继续下推 24~72px,必须同时去掉。 */
 .sv-task-empty.fill {
   height: 100%;
   align-items: stretch;
@@ -262,15 +356,10 @@ async function createAndRun(): Promise<void> {
 }
 .sv-task-start-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(290px, 0.85fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
   gap: clamp(var(--space-8), 5vw, calc(var(--space-8) * 2));
   align-items: start;
 }
-/* 纵向节奏（UIPOL-4）：改前内容高 361 而容器 730（1440×900 实测），所有间距都是
-   16/16/20px 的固定档，整块读作一条密实的窄带。
-   分散**必须有上限**：第一版用 `margin-top: auto` 把模式清单推到容器底部，
-   实测出现 440px 的空缝，比原问题更糟。故左栏用 clamp 封顶，只让右栏的
-   页脚提示贴底（页脚贴底是版式惯例，且右栏内容本身更短）。 */
 .sv-task-start-copy { min-width: 0; }
 .sv-task-start-kicker {
   display: flex;
@@ -300,16 +389,31 @@ async function createAndRun(): Promise<void> {
 .sv-task-start-modes {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
+  gap: var(--space-1-5);
+  margin-top: clamp(var(--space-4), 2.5vh, var(--space-8));
 }
+.sv-task-start-modes-label { flex-basis: 100%; font-size: var(--text-xs); color: var(--sv-ink-faint); }
 .sv-task-start-mode {
+  padding: var(--space-1) var(--space-2);
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  background: transparent;
   font-size: var(--text-xs);
   color: var(--sv-ink-dim);
   letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
 }
-.sv-task-start-modes-label { flex-basis: 100%; font-size: var(--text-xs); color: var(--sv-ink-faint); }
-.sv-task-start-mode + .sv-task-start-mode::before { content: '·'; margin-right: var(--space-2); color: var(--sv-ink-faint); }
+.sv-task-start-mode:hover {
+  border-color: var(--sv-ink);
+  color: var(--sv-ink);
+}
+.sv-task-start-mode.active {
+  border-color: var(--sv-ink);
+  background: var(--sv-ink);
+  color: var(--sv-white);
+  font-weight: 700;
+}
 .sv-task-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -323,6 +427,10 @@ async function createAndRun(): Promise<void> {
   margin-top: var(--space-3);
   padding-top: var(--space-2-5);
   border-top: 1px solid var(--sv-line);
+}
+@media (min-width: 768px) {
+  /* 桌面端侧栏常驻显示历史列表，隐藏冗余抽屉唤起钮 */
+  .sv-task-start-actions { display: none; }
 }
 .sv-task-hero-composer {
   margin-top: var(--space-4);
@@ -347,16 +455,44 @@ async function createAndRun(): Promise<void> {
   border-style: dashed;
   border-color: var(--sv-red);
 }
+.sv-hero-pending {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border: var(--bw-thin) dashed var(--sv-line-strong);
+}
+.sv-hero-pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1-5);
+}
+.sv-hero-pending-title {
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--sv-ink-soft);
+}
 .sv-hero-files {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1-5);
-  margin-top: var(--space-2);
 }
 .sv-hero-file {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  max-width: 100%;
+}
+.sv-hero-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.sv-hero-file-size {
+  color: var(--sv-ink-faint);
+  font-size: var(--text-2xs);
 }
 .sv-hero-file-rm {
   border: 0;
@@ -365,8 +501,11 @@ async function createAndRun(): Promise<void> {
   color: inherit;
   cursor: pointer;
 }
+.sv-hero-err {
+  margin-top: var(--space-2);
+}
 
-/* 右栏:执行设置清单(发丝表) */
+/* 右栏:可就地修改的执行设置面板 */
 .sv-task-start-spec {
   min-width: 0;
   border-top: var(--bw) solid var(--sv-ink);
@@ -386,33 +525,60 @@ async function createAndRun(): Promise<void> {
   text-transform: uppercase;
 }
 .sv-task-start-spec-head span:last-child { color: var(--sv-ink-faint); letter-spacing: 0.04em; }
-.sv-task-start-spec-list { margin: 0; }
-.sv-task-start-spec-list > div {
-  display: grid;
-  grid-template-columns: 70px minmax(0, 1fr);
-  gap: var(--space-3);
-  /* 行距 20px → 24px:四行挤成一张密集表格读不出层次(UIPOL-4 实测)。 */
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--sv-line);
+.sv-task-spec-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
 }
-.sv-task-start-spec-list dt {
-  font-size: var(--text-2xs);
-  letter-spacing: 0.08em;
-  color: var(--sv-ink-faint);
+.sv-task-spec-body > * { flex: none; }
+.sv-task-spec-body .sv-inp-row .sv-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h);
 }
-.sv-task-start-spec-list dd {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--sv-ink);
+.sv-ws-row {
+  flex-wrap: wrap;
+  row-gap: var(--space-1-5);
+}
+.sv-ws-row .sv-input {
+  flex: 1 1 170px;
+  min-width: 170px;
+}
+.sv-ws-recent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+.sv-ws-recent-item {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding: 0 var(--space-1-5);
+  font-size: var(--text-xs);
+  background: transparent;
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  color: var(--sv-ink-soft);
+  cursor: pointer;
 }
+.sv-ws-recent-item:hover {
+  border-color: var(--sv-ink);
+  color: var(--sv-ink);
+}
+.sv-ws-profile {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+.sv-ws-hint { margin: 0; }
 .sv-task-start-spec-foot {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  /* 分散断点②：页脚提示与上方清单之间同样用带上限的间隔。 */
   margin-top: clamp(var(--space-5), 3.5vh, calc(var(--space-8) + var(--space-4)));
   padding-top: var(--space-3);
   border-top: 1px solid var(--sv-line);
@@ -435,12 +601,9 @@ async function createAndRun(): Promise<void> {
   .sv-task-start::before { display: none; }
 }
 @media (max-width: 767px) {
-  /* 窄屏内容本身已接近满高,居中会顶掉首屏的可读起点;保持贴顶并收紧外边距 */
   .sv-task-empty.fill { justify-content: flex-start; }
   .sv-task-start { margin: var(--space-3) 0 0; padding-bottom: var(--space-4); }
   .sv-task-start-title { font-size: var(--text-xl); }
-  .sv-task-start-spec-list > div { padding: var(--space-2) 0; }
-  /* 窄屏内容已接近满高：还原紧凑节奏，否则 clamp 的下限也会在手机上撑出空缝。 */
   .sv-task-start-modes { margin-top: var(--space-4); }
   .sv-task-start-spec-foot { margin-top: var(--space-3); padding-top: 0; border-top: 0; }
 }

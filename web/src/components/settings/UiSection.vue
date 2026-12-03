@@ -134,7 +134,7 @@ async function selectTheme(id: string): Promise<void> {
       <div class="sv-data-row">
         <div class="info">
           <b>Agent 面板</b>
-          <span>生成时自动展开，展示步骤、推理链与工具调用</span>
+          <span>角色扮演与任务模式共用：生成或执行时自动展开，展示步骤、推理链、调用记录与工具授权</span>
         </div>
         <button class="sv-btn ghost" @click="store.toggleAgentPanel()">
           {{ store.agentPanelOpen ? '展开中' : '已折叠' }}
@@ -146,7 +146,7 @@ async function selectTheme(id: string): Promise<void> {
            同一个档位名在控件与文案里不一致是这类分段控件最常见的漂移。 -->
       <div class="sv-data-row">
         <div class="info">
-          <b>任务执行过程显示</b>
+          <b>任务执行过程显示 <span class="sv-tag sv-mode-badge">任务模式</span></b>
           <span>没单独设过档位的任务按这里的默认值显示；任务详情顶栏可以只改当前任务，互不影响。</span>
         </div>
         <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
@@ -166,7 +166,7 @@ async function selectTheme(id: string): Promise<void> {
       </div>
       <div class="sv-data-row">
         <div class="info">
-          <b>安全 HTML 渲染</b>
+          <b>安全 HTML 渲染 <span class="sv-tag sv-mode-badge">角色扮演</span></b>
           <span>应用角色卡正则替换并清理 script/style 属性、事件处理器、javascript URL 与外部资源；不代表允许 JavaScript。开关按角色卡记忆，未设置的角色卡回退全局默认</span>
         </div>
         <button type="button" class="sv-btn ghost" :aria-pressed="store.renderHtml" @click="store.toggleRenderHtml()">
@@ -175,7 +175,7 @@ async function selectTheme(id: string): Promise<void> {
       </div>
       <div class="sv-data-row" style="align-items: flex-start">
         <div class="info">
-          <b>角色卡 JavaScript 授权</b>
+          <b>角色卡 JavaScript 授权 <span class="sv-tag sv-mode-badge">角色扮演</span></b>
           <span>默认禁用；按角色 ID 与脚本哈希授权，内容变化后自动失效。授权记录仅保存在当前浏览器配置中。</span>
           <div v-if="scriptAuthorizations.length" style="display: grid; gap: var(--space-2); margin-top: var(--space-2-5)">
             <div v-for="grant in scriptAuthorizations" :key="grant.characterId" class="flex items-center gap-2">
@@ -279,5 +279,9 @@ async function selectTheme(id: string): Promise<void> {
   font-size: var(--text-2xs);
   line-height: var(--lh-body);
   color: var(--sv-ink-faint);
+}
+.sv-mode-badge {
+  margin-left: var(--space-1-5);
+  vertical-align: middle;
 }
 </style>

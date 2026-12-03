@@ -363,4 +363,67 @@ describe('C-2A 任务面板拆分', () => {
     expect(taskBoardSource).not.toMatch(/\.sv-task-error\s*\{[^}]*calc\(-1\s*\*/);
     expect(taskExecutionSource).not.toMatch(/\.sv-task-error\s*\{[^}]*calc\(-1\s*\*/);
   });
+
+  it('P1-1:TaskBoardEmpty 升级为完整可配置主发起台（模式可点切、工作区/执行者可改、记录最近工作区、展示附件错误与清空）', async () => {
+    setActivePinia(createPinia());
+    const store = useAppStore();
+    store.appMode = 'task';
+    store.executors = [{ id: 'e1', name: '代码专家', instruction: '', created_at: '', updated_at: '' }];
+    store.createTask = vi.fn().mockResolvedValue({ id: 't-hero' });
+    store.runTask = vi.fn().mockResolvedValue(undefined);
+    store.loadExecutors = vi.fn().mockResolvedValue(undefined);
+    const { resetTaskAttachmentsForTest, useTaskAttachments } = await import('../../composables/useTaskAttachments');
+    resetTaskAttachmentsForTest();
+    const att = useTaskAttachments();
+    att.enqueue([new File(['abc'], 'plan.md', { type: 'text/markdown' })]);
+    att.enqueue([new File([], 'empty.txt')]); // 触发 lastError
+
+    const wrapper = mount(TaskBoardEmpty);
+    await flushPromises();
+
+    // 模式药丸支持点击切换
+    const soloBtn = wrapper.findAll('.sv-task-start-mode').find((b) => b.text().includes('单 Agent'));
+    expect(soloBtn?.element.tagName).toBe('BUTTON');
+    await soloBtn?.trigger('click');
+    expect(store.taskRunMode).toBe('solo');
+
+    // 右侧执行设置可就地修改执行者与工作区
+    await wrapper.find('.sv-task-start-spec select[title="选择任务执行者"]').setValue('e1');
+    await wrapper.find('.sv-task-start-spec .sv-ws-row input').setValue('D:\\hero-ws');
+
+    // 待传附件展示大小、一键清空与 lastError
+    expect(wrapper.text()).toContain('plan.md');
+    expect(wrapper.text()).toContain('清空附件');
+    expect(wrapper.find('.sv-feedback.err').exists()).toBe(true);
+
+    // 底部打开任务面板退化为次级 ghost 入口（不再与主提交争 primary）
+    const openBtn = wrapper.find('.sv-task-start-actions button');
+    expect(openBtn.classes()).toContain('ghost');
+    expect(openBtn.classes()).not.toContain('primary');
+
+    // 创建任务时携带执行者与工作区，并记忆最近工作区
+    await wrapper.find('.sv-task-hero-input').setValue('完成重构');
+    await wrapper.find('.sv-task-hero-actions .sv-btn.primary').trigger('click');
+    await flushPromises();
+    expect(store.createTask).toHaveBeenCalledWith('完成重构', 'e1', 'D:\\hero-ws');
+    expect(memStorage.get('kedai.taskWorkspace.recent.v1')).toBe(JSON.stringify(['D:\\hero-ws']));
+  });
+
+  it('P1-3:TaskApprovalPanel 规划对话支持 Ctrl+Enter 发送且失败时发非阻塞 toast', async () => {
+    const { resetFeedbackState, useFeedbackState } = await import('../../composables/useFeedback');
+    resetFeedbackState();
+    const plan: TaskStep[] = [{ name: '第一步', goal: '做调研', status: 'pending', result: '' }];
+    const detail = makeDetail({}, { task_mode: 'plan', status: 'planned', plan });
+    const store = seed(detail);
+    store.planChatTask = vi.fn().mockRejectedValueOnce(new Error('服务繁忙'));
+    const wrapper = mount(TaskApprovalPanel, { props: { detail } });
+    const ta = wrapper.find('.sv-task-plan-chat textarea');
+    await ta.setValue('补充竞品对比');
+    await ta.trigger('keydown', { key: 'Enter', ctrlKey: true });
+    await flushPromises();
+    expect(store.planChatTask).toHaveBeenCalledWith('t1', '补充竞品对比');
+    expect(alert).not.toHaveBeenCalled();
+    expect(useFeedbackState().toasts.value.some((t) => t.message.includes('修订失败'))).toBe(true);
+    resetFeedbackState();
+  });
 });

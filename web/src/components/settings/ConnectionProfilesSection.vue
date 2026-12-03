@@ -12,6 +12,7 @@ import {
 } from '../../api/labels';
 import type { useConnectionProfiles, ConnectionDraft } from '../../composables/useConnectionProfiles';
 import SkeletonBlock from '../SkeletonBlock.vue';
+import { askConfirm } from '../../composables/useFeedback';
 
 const props = withDefaults(
   defineProps<{
@@ -61,16 +62,18 @@ const keyPlaceholder = (d: ConnectionDraft): string => {
 
 /** 清除已保存密钥(二次确认,与删除连接同款 confirm);再点一次撤销。
  *  置位后仍需点「保存连接配置」才真正生效 —— 与其它草稿字段同生命周期。 */
-function requestClearKey(d: ConnectionDraft): void {
+async function requestClearKey(d: ConnectionDraft): Promise<void> {
   if (d.clearApiKey) {
     d.clearApiKey = false;
     return;
   }
-  if (
-    !confirm(
-      `确定清除连接「${d.name}」已保存的 API 密钥?该连接将无法鉴权;若它是默认连接,保存后立即影响聊天与任务。`,
-    )
-  ) {
+  const ok = await askConfirm({
+    title: '清除 API 密钥',
+    message: `确定清除连接「${d.name}」已保存的 API 密钥？该连接将无法鉴权；若它是默认连接，保存后立即影响聊天与任务。`,
+    confirmText: '清除',
+    danger: true,
+  });
+  if (!ok) {
     return;
   }
   d.clearApiKey = true;

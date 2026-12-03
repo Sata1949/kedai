@@ -19,6 +19,7 @@ import {
   type ScriptAuthorizationGrant,
 } from '../scriptAuthorization';
 import { mergedRegexScripts } from '../utils/regexMerge';
+import { showToast } from '../composables/useFeedback';
 import {
   readLastCharacterId,
   readLastSessionId,
@@ -306,22 +307,28 @@ export const useCharacterStore = defineStore('app.character', () => {
       mergedRegexScripts(regexStore.regexScripts, selected?.regex_scripts ?? []),
       cardScripts,
     );
+    const prevGrant = scriptAuthorizationStore.list().find((g) => g.characterId === id);
     if (currentCharacterId.value === id) currentScriptHash.value = hash;
     scriptAuthorizationStore.grant(id, hash);
     scriptAuthorizations.value = scriptAuthorizationStore.list();
     scriptAuthVersion.value += 1;
-    // **同步后端授权台账(2026-09-14,L12 后端授权门)**:后端角色卡脚本默认
-    // fail-closed,不推送后端授权则后端不会执行该卡脚本。哈希取**后端下发的
-    // current_hash**(前端不自行计算,避免跨语言哈希口径漂移导致永不匹配)。
-    // 失败仅告警不抛出:本地授权已生效(前端沙箱可用),后端门禁失败时应保持
-    // 「前端可用、后端不放行」的安全一侧,并让用户可见(console 提示)。
+    // 同步后端授权台账(L12 后端授权门;P1-3 起后端同步失败时回滚本地授权并 toast 告警,
+    // 避免前端显示「已授权」而后端实际拒执的静默分叉)。
     try {
       const status = await api.getScriptAuthorization(id);
       if (status.current_hash) {
         await api.grantScriptAuthorization(id, status.current_hash);
       }
     } catch (e) {
-      console.warn('[脚本授权] 后端授权同步失败,后端将不执行该卡脚本:', e);
+      if (prevGrant) {
+        scriptAuthorizationStore.grant(id, prevGrant.scriptHash);
+      } else {
+        scriptAuthorizationStore.revoke(id);
+      }
+      scriptAuthorizations.value = scriptAuthorizationStore.list();
+      scriptAuthVersion.value += 1;
+      console.warn('[脚本授权] 后端授权同步失败,已回滚本地授权:', e);
+      showToast(`脚本授权同步失败：${(e as Error).message}`, 'error');
     }
   }
 
@@ -329,9 +336,10 @@ export const useCharacterStore = defineStore('app.character', () => {
     scriptAuthorizationStore.revoke(characterId);
     scriptAuthorizations.value = scriptAuthorizationStore.list();
     scriptAuthVersion.value += 1;
-    // 同步撤销后端授权(失败仅告警:本地已撤销,后端残留授权不应阻塞 UI)
+    // 同步撤销后端授权(本地已撤销保安全;后端失败时给非阻塞提示,不静默吞错)
     void api.revokeScriptAuthorization(characterId).catch((e) => {
       console.warn('[脚本授权] 后端撤销同步失败:', e);
+      showToast(`后端撤销脚本授权失败：${(e as Error).message}`, 'error');
     });
   }
 

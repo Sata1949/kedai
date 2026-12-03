@@ -41,7 +41,7 @@ export const TASK_DEFAULT_OUTPUT_TOKENS = 65536;
 export type TaskParamTier = 'steady' | 'task' | 'extreme';
 export type TaskParamTierOrCustom = TaskParamTier | 'custom';
 
-/** 档位覆盖的任务参数集合(与设置页批量保存的字段一一对应) */
+/** 档位覆盖的任务参数集合(与设置页批量保存的字段一一对应;不含聊天专属 toolHistoryKeepRounds) */
 export interface TaskParamTierValues {
   temperature: number;
   topP: number;
@@ -49,7 +49,6 @@ export interface TaskParamTierValues {
   maxFlowCallDepth: number;
   maxFlowCallsPerTask: number;
   defaultNodeMaxContext: number;
-  toolHistoryKeepRounds: number;
   toolHistoryBudgetTokens: number;
   subagentMaxDepth: number;
   subagentMaxConcurrency: number;
@@ -61,7 +60,7 @@ export interface TaskParamTierValues {
 }
 
 /**
- * 三档任务参数(TPROF-2,2026-11-05)。
+ * 三档任务参数(TPROF-2,2026-11-05;P1-2 移除聊天专属 toolHistoryKeepRounds 防串改)。
  *
  * - 保守档:旧任务优先档的取值,成本敏感/小模型可用;
  * - 任务优先档(默认):旧极限档的取值,后端默认值逐值等于本档;
@@ -77,7 +76,6 @@ export const TASK_PARAM_TIERS: Record<TaskParamTier, TaskParamTierValues> = {
     maxFlowCallDepth: 3,
     maxFlowCallsPerTask: 24,
     defaultNodeMaxContext: 0,
-    toolHistoryKeepRounds: 12,
     toolHistoryBudgetTokens: 65536,
     subagentMaxDepth: 3,
     subagentMaxConcurrency: 8,
@@ -94,7 +92,6 @@ export const TASK_PARAM_TIERS: Record<TaskParamTier, TaskParamTierValues> = {
     maxFlowCallDepth: 5,
     maxFlowCallsPerTask: 64,
     defaultNodeMaxContext: 0,
-    toolHistoryKeepRounds: 16,
     toolHistoryBudgetTokens: 131072,
     subagentMaxDepth: 4,
     subagentMaxConcurrency: 16,
@@ -111,7 +108,6 @@ export const TASK_PARAM_TIERS: Record<TaskParamTier, TaskParamTierValues> = {
     maxFlowCallDepth: 5,
     maxFlowCallsPerTask: 64,
     defaultNodeMaxContext: 0,
-    toolHistoryKeepRounds: 32,
     toolHistoryBudgetTokens: 1048576,
     subagentMaxDepth: 4,
     subagentMaxConcurrency: 16,
@@ -166,7 +162,6 @@ export function identifyTaskParamTier(values: TaskParamTierValues): TaskParamTie
       values.maxFlowCallDepth === t.maxFlowCallDepth &&
       values.maxFlowCallsPerTask === t.maxFlowCallsPerTask &&
       values.defaultNodeMaxContext === t.defaultNodeMaxContext &&
-      values.toolHistoryKeepRounds === t.toolHistoryKeepRounds &&
       values.toolHistoryBudgetTokens === t.toolHistoryBudgetTokens &&
       values.subagentMaxDepth === t.subagentMaxDepth &&
       values.subagentMaxConcurrency === t.subagentMaxConcurrency &&
@@ -192,7 +187,6 @@ export function buildTaskParamTierPatch(tier: TaskParamTier): api.RuntimeSetting
     max_flow_call_depth: v.maxFlowCallDepth,
     max_flow_calls_per_task: v.maxFlowCallsPerTask,
     default_node_max_context: v.defaultNodeMaxContext,
-    tool_history_keep_rounds: v.toolHistoryKeepRounds,
     tool_history_budget_tokens: v.toolHistoryBudgetTokens,
     subagent_max_depth: v.subagentMaxDepth,
     subagent_max_concurrency: v.subagentMaxConcurrency,

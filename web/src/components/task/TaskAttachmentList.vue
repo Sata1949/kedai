@@ -13,6 +13,7 @@ import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { useTaskAttachments } from '../../composables/useTaskAttachments';
+import { askConfirm } from '../../composables/useFeedback';
 import type { TaskAttachment } from '../../api';
 
 const store = useAppStore();
@@ -58,7 +59,13 @@ function isImage(a: TaskAttachment): boolean {
 async function remove(a: TaskAttachment): Promise<void> {
   const id = currentTaskId.value;
   if (!id) return;
-  if (!confirm(`确定删除附件「${a.name}」?模型将不再看到它。`)) return;
+  const ok = await askConfirm({
+    title: '删除附件',
+    message: `确定删除附件「${a.name}」？模型将不再看到它。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   await attachments.remove(id, a.id);
 }
 </script>
