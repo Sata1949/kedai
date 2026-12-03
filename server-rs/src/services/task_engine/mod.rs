@@ -20,6 +20,7 @@
 //   parse.rs     计划 JSON 解析(批次 4.2 自 task_service 上移)
 //   esm_boundary.rs 单文件交付的 ESM/模块边界判定(SKY-10)
 pub(crate) mod attachments;
+pub(crate) mod browser_verify;
 pub(crate) mod context;
 pub(crate) mod custom;
 pub(crate) mod delivery;
@@ -38,6 +39,7 @@ pub(crate) mod solo;
 pub(crate) mod team;
 pub(crate) mod team_audit;
 pub(crate) mod tool_policy;
+pub(crate) mod verification;
 pub(crate) mod wiring;
 
 use crate::agents::engine::AgentEngine;
@@ -67,9 +69,31 @@ use tracing::Instrument;
 pub(crate) fn is_readonly_analysis_goal(goal: &str) -> bool {
     let lower = goal.to_ascii_lowercase();
     let has_read_intent = [
-        "分析", "审计", "审查", "检查", "查看", "排查", "调研", "梳理", "总结", "解释", "评估",
-        "对比", "诊断", "找出问题", "得出问题", "列出问题", "看看", "review", "audit", "analyze",
-        "inspect", "explain", "diagnose", "investigate", "summarize",
+        "分析",
+        "审计",
+        "审查",
+        "检查",
+        "查看",
+        "排查",
+        "调研",
+        "梳理",
+        "总结",
+        "解释",
+        "评估",
+        "对比",
+        "诊断",
+        "找出问题",
+        "得出问题",
+        "列出问题",
+        "看看",
+        "review",
+        "audit",
+        "analyze",
+        "inspect",
+        "explain",
+        "diagnose",
+        "investigate",
+        "summarize",
     ]
     .iter()
     .any(|kw| lower.contains(kw));
@@ -77,9 +101,36 @@ pub(crate) fn is_readonly_analysis_goal(goal: &str) -> bool {
         return false;
     }
     let has_write_intent = [
-        "修复", "修改", "改写", "重构", "实现", "新建", "创建", "编写", "生成", "写入", "更新",
-        "替换", "删除", "移除", "补齐", "落地", "改造", "交付", "产出文件", "fix", "implement",
-        "create", "write", "edit", "modify", "refactor", "patch", "delete", "add ", "build ",
+        "修复",
+        "修改",
+        "改写",
+        "重构",
+        "实现",
+        "新建",
+        "创建",
+        "编写",
+        "生成",
+        "写入",
+        "更新",
+        "替换",
+        "删除",
+        "移除",
+        "补齐",
+        "落地",
+        "改造",
+        "交付",
+        "产出文件",
+        "fix",
+        "implement",
+        "create",
+        "write",
+        "edit",
+        "modify",
+        "refactor",
+        "patch",
+        "delete",
+        "add ",
+        "build ",
     ]
     .iter()
     .any(|kw| lower.contains(kw));
@@ -337,7 +388,7 @@ impl TaskEngine {
         // (含 service 层)所有日志自动携带该字段;若调用链源自 HTTP 请求,父链还含
         // http_request span,requestId 随之穿透。既有手工传参(task.id)保持不变。
         let run_span = tracing::info_span!("task_run", taskId = task.id.as_str());
-        tokio::spawn(
+        crate::models::data_activity::spawn(
             async move {
                 this.run_inner(
                     task,
@@ -393,11 +444,12 @@ impl TaskEngine {
         }) {
             Ok(scope) => scope,
             Err(e) => {
-                self.svc.finalize_terminal(
+                finalize_with_cancel(
+                    self.svc.as_ref(),
                     &task.id,
                     token,
                     TaskTerminal::Failed { error: Some(e) },
-                    *cancel.borrow(),
+                    &cancel,
                 );
                 return;
             }
@@ -428,6 +480,22 @@ impl TaskEngine {
             .connection_id
             .clone()
             .or_else(|| crate::services::settings_service::task_mode_default_connection(&settings));
+        let vision = match self
+            .engine
+            .resolve_connector(connection_id.as_deref())
+            .await
+        {
+            Ok((connector, _)) => connector.capabilities().supports_vision,
+            Err(error) => {
+                self.svc.finalize_terminal(
+                    &task.id,
+                    token,
+                    TaskTerminal::Failed { error: Some(error) },
+                    *cancel.borrow(),
+                );
+                return;
+            }
+        };
         // 任务级总预算截止期(PRODCAP-2):0 = 关(None,行为逐字节不变);否则从本轮
         // 执行起点起算——到点后多步执行器不再启动新步骤/节点/子目标,在跑步由
         // `effective_step_budget` 收窄后的步骤预算收口(见两函数文档)。
@@ -445,7 +513,7 @@ impl TaskEngine {
             Ok(list) if !list.is_empty() => attachments::with_attachments(
                 &goal_text,
                 &list,
-                crate::services::settings_service::vision_enabled(&settings),
+                vision,
                 // 由派发点按**实际执行器**传入(ATTFIX-5),不按 task_mode 反推:
                 // legacy 任务续跑走的是 FollowupExecutor(工具齐全),按 task_mode
                 // 推断会告诉模型「本模式没有文件读取工具」——提示词在说谎。
@@ -459,6 +527,29 @@ impl TaskEngine {
                 );
                 goal_text
             }
+        };
+        // 在任何模型/入口预置之前冻结用户契约并记待验；此后各步骤共用同一证据。
+        let verification_scope = match scope.as_ref() {
+            Some(scope) if settings.task_coding_bundle_enabled && executor_has_tools => {
+                let prepared = self.svc.scratch_dir_for(&task.id).and_then(|scratch| {
+                    let dir = verification::evidence_dir(&scratch);
+                    verification::prepare_run(&dir, scope.workspace(), &goal_text)?;
+                    Ok((dir, scope.clone()))
+                });
+                match prepared {
+                    Ok(scope) => Some(scope),
+                    Err(error) => {
+                        self.svc.finalize_terminal(
+                            &task.id,
+                            token,
+                            TaskTerminal::Failed { error: Some(error) },
+                            *cancel.borrow(),
+                        );
+                        return;
+                    }
+                }
+            }
+            _ => None,
         };
         let ctx = TaskRunContext {
             task_id: task.id.clone(),
@@ -478,13 +569,32 @@ impl TaskEngine {
         // Err 分支兜底为 Failed(ended_by_cancel 以取消通道求值)。收尾判定所需的
         // 取消态在此处快照,消费方不得再次 borrow。
         match executor.run(ctx).await {
-            Ok((terminal, usage)) => {
+            Ok((mut terminal, usage)) => {
                 tracing::info!(
                     task_id = task.id.clone(),
                     mode = task.task_mode.as_str(),
                     total_tokens = usage.total_tokens,
                     "任务模式执行完成"
                 );
+                // 编码验收门槛独立于是否要求本轮产出文件。预算早停不启动新浏览器，只按已有证据收尾。
+                let mut handled_verification = false;
+                if let Some((dir, scope)) = verification_scope {
+                    if !*cancel.borrow()
+                        && matches!(
+                            terminal,
+                            TaskTerminal::Complete { .. } | TaskTerminal::Followup { .. }
+                        )
+                    {
+                        let record =
+                            verification::load_current(&dir, scope.workspace(), &goal_text);
+                        handled_verification =
+                            record.browser_required || record.artifact_version.is_some();
+                        if handled_verification {
+                            self.svc.set_runtime_issues(&task.id, token, &record.issues);
+                        }
+                        verification::apply_terminal_gate(&mut terminal, &record);
+                    }
+                }
                 // TMR-3/TMR-6:成功终态先过文件交付门槛,再落库——降级必须发生在
                 // `finalize_terminal` 之前,否则用户看到的仍是 done。
                 // TMR-6 起门槛多两项输入:最终 plan 的必需文件声明(TMR-4 写入)与
@@ -515,7 +625,9 @@ impl TaskEngine {
                     );
                     if let (Some(ws), true, true) = (
                         workspace,
-                        wiring::single_file_requested(&goal_text),
+                        wiring::single_file_requested(&goal_text)
+                            && !handled_verification
+                            && !*cancel.borrow(),
                         successful_terminal,
                     ) {
                         let entry = delivery::pick_single_file_entry(ws, &required);
@@ -531,7 +643,8 @@ impl TaskEngine {
                             if !runtime_issues.is_empty() {
                                 content_issues.extend(runtime_issues.iter().cloned());
                             }
-                            self.svc.set_runtime_issues(&task.id, &runtime_issues);
+                            self.svc
+                                .set_runtime_issues(&task.id, token, &runtime_issues);
                             if !outcome.notes.is_empty() {
                                 self.svc.emit_event(
                                     TaskEventKind::Status,
@@ -577,8 +690,10 @@ impl TaskEngine {
                     };
                     // 仅调研/代码审计/问答类目标且未声明必需文件时,零文件改动属于正常交付,
                     // 不强行把 Done 降成 Partial 报红(仍校验必需文件与截断)。
-                    let apply_gate =
-                        !(required.is_empty() && !changed && truncated.is_empty() && is_readonly_analysis_goal(&goal_text));
+                    let apply_gate = !(required.is_empty()
+                        && !changed
+                        && truncated.is_empty()
+                        && is_readonly_analysis_goal(&goal_text));
                     let (terminal, downgraded) =
                         delivery::apply_file_delivery_gate(terminal, apply_gate, &gate_input);
                     if downgraded {
@@ -594,22 +709,78 @@ impl TaskEngine {
                 } else {
                     terminal
                 };
-                self.svc
-                    .finalize_terminal(&task.id, token, terminal, *cancel.borrow());
+                finalize_with_cancel(self.svc.as_ref(), &task.id, token, terminal, &cancel);
             }
-            Err(e) => self.svc.finalize_terminal(
+            Err(e) => finalize_with_cancel(
+                self.svc.as_ref(),
                 &task.id,
                 token,
                 TaskTerminal::Failed { error: Some(e) },
-                *cancel.borrow(),
+                &cancel,
             ),
         }
     }
 }
 
+// 三条终态路径共用同一个取消快照边界。
+fn finalize_with_cancel(
+    sink: &dyn crate::services::task_core::TaskTerminalSink,
+    task_id: &str,
+    token: u64,
+    terminal: TaskTerminal,
+    cancel: &watch::Receiver<bool>,
+) {
+    let ended_by_cancel = *cancel.borrow();
+    sink.finalize_terminal(task_id, token, terminal, ended_by_cancel);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_boundary_releases_watch_before_calling_sink() {
+        use crate::services::task_core::TaskTerminalSink;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Mutex,
+        };
+        struct Sink {
+            tx: watch::Sender<bool>,
+            writable: AtomicBool,
+            writer: Mutex<Option<std::thread::JoinHandle<()>>>,
+        }
+        impl TaskTerminalSink for Sink {
+            fn finalize_terminal(&self, _: &str, _: u64, _: TaskTerminal, cancelled: bool) {
+                assert!(!cancelled);
+                let tx = self.tx.clone();
+                let (done, wait) = std::sync::mpsc::channel();
+                *self.writer.lock().unwrap() = Some(std::thread::spawn(move || {
+                    tx.send(true).unwrap();
+                    done.send(()).ok();
+                }));
+                // 模拟 stop 持 lifecycle 后写 watch：进入宿主时必须已释放读锁。
+                // 超时也先返回宿主，让错误实现释放临时 Ref，避免测试永久挂死。
+                self.writable.store(
+                    wait.recv_timeout(Duration::from_secs(1)).is_ok(),
+                    Ordering::SeqCst,
+                );
+            }
+        }
+        let (tx, rx) = watch::channel(false);
+        let sink = Sink {
+            tx,
+            writable: AtomicBool::new(false),
+            writer: Mutex::new(None),
+        };
+        finalize_with_cancel(&sink, "task", 1, TaskTerminal::Noop, &rx);
+        sink.writer.lock().unwrap().take().unwrap().join().unwrap();
+        assert!(
+            sink.writable.load(Ordering::SeqCst),
+            "终态调用仍持有 watch 读锁，会与 lifecycle 形成 ABBA"
+        );
+        assert!(*rx.borrow());
+    }
 
     /// 最小配置 + `from_config` 构一份全默认设置(与设置加载/保存类测试同款;
     /// 不走 `serde_json::from_str("{}")`——连接类字段没有 serde default)。

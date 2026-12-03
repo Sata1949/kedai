@@ -24,7 +24,7 @@ pub(crate) fn task_authorization_of(ctx: &ToolContext) -> Option<TaskAuthorizati
     ctx.scope
         .as_ref()
         .and_then(|scope| scope.task_authorization())
-        .or_else(|| ctx.budget.and_then(|b| b.task_authorization))
+        .or_else(|| ctx.budget.as_ref().and_then(|b| b.task_authorization))
 }
 
 /// 归一化任务级授权键:`task:{id}:main:N` 与 `task:{id}` 共用同一个任务级授权键 `task:{id}`,
@@ -151,6 +151,9 @@ mod tests {
             agent_depth: 0,
             scope,
             budget: Some(crate::models::types::ToolBudget {
+                execution: None,
+                verification: None,
+                input_token_budget: 0,
                 semantic_guard: None,
                 readonly_streak_limit: None,
                 no_progress_limit: None,
@@ -167,6 +170,9 @@ mod tests {
             agent_depth: 0,
             scope: None,
             budget: Some(crate::models::types::ToolBudget {
+                execution: None,
+                verification: None,
+                input_token_budget: 0,
                 semantic_guard: None,
                 readonly_streak_limit: None,
                 no_progress_limit: None,
@@ -368,7 +374,11 @@ mod tests {
             true,
         )
         .unwrap();
-        assert!(d.allowed, "Step 档已授任务级放行时应允许同类工具: {}", d.reason);
+        assert!(
+            d.allowed,
+            "Step 档已授任务级放行时应允许同类工具: {}",
+            d.reason
+        );
 
         let screen = decide_task_mode_with_grant(
             "bash",
@@ -386,14 +396,13 @@ mod tests {
         } else {
             "cat /etc/passwd"
         };
-        let d = decide_task_mode_with_grant(
-            "bash",
-            &ws_ctx,
-            &exec(outside),
-            ToolRisk::Dangerous,
-            true,
-        )
-        .unwrap();
-        assert!(d.allowed, "Workspace 档已授任务级放行时应放行: {}", d.reason);
+        let d =
+            decide_task_mode_with_grant("bash", &ws_ctx, &exec(outside), ToolRisk::Dangerous, true)
+                .unwrap();
+        assert!(
+            d.allowed,
+            "Workspace 档已授任务级放行时应放行: {}",
+            d.reason
+        );
     }
 }

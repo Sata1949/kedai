@@ -387,7 +387,9 @@ fn vector_index_roundtrip_and_hybrid_recall() {
     );
 
     // 记忆正文更新与删除/清理同步维护 memory_vectors
-    memory.update(a.id, Some("用户改为喜欢红茶"), None, None).unwrap();
+    memory
+        .update(a.id, Some("用户改为喜欢红茶"), None, None)
+        .unwrap();
     assert!(
         memory.get_vectors(&[a.id]).is_empty(),
         "更新记忆正文后应清除陈旧向量"
@@ -396,11 +398,19 @@ fn vector_index_roundtrip_and_hybrid_recall() {
     assert_eq!(memory.vector_status().embedded, 2);
     // 删除单条同步清理向量
     assert!(memory.try_delete(b.id).unwrap());
-    assert_eq!(memory.vector_status().embedded, 1, "删除记忆应同步删除其向量");
+    assert_eq!(
+        memory.vector_status().embedded,
+        1,
+        "删除记忆应同步删除其向量"
+    );
     // 归档后 prune 同步清理向量
     memory.update(a.id, None, Some(false), None).unwrap();
     assert_eq!(memory.prune("c1").unwrap(), 1);
-    assert_eq!(memory.vector_status().embedded, 0, "prune 归档记忆应同步清理其向量");
+    assert_eq!(
+        memory.vector_status().embedded,
+        0,
+        "prune 归档记忆应同步清理其向量"
+    );
     // 重插两条供后续维漂移与纯 Jaccard 断言使用
     let a = memory.create_manual("c1", "用户喜欢薄荷茶").unwrap();
     let b = memory

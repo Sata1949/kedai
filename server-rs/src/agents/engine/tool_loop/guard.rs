@@ -90,8 +90,6 @@ pub(super) struct GuardState {
     budget_noticed: bool,
     /// 连续只读工具调用计数(写类/编排类工具出现即清零)。
     readonly_streak: usize,
-    /// 本段连续只读中已探索过的「工具+目标」指纹(读新文件/新检索每轮只记 +1,避免并发读多文件 2 轮被误杀)。
-    seen_readonly_targets: std::collections::HashSet<String>,
     /// 本段只读空转是否已提醒过(写类工具出现后重置)。
     readonly_nudged: bool,
     /// 连续「没有成功写入声明文件」的轮数。
@@ -149,13 +147,13 @@ impl GuardNotice {
             Self::ReadonlyNudge { limit } => (
                 "只读探索提醒",
                 format!(
-                    "已连续 {limit} 次只读工具调用没有写出产物:已提醒先落盘;若任务只需调研,请直接给出结论"
+                    "已连续 {limit} 次只读工具调用未取得新的有效信息:已提醒调整查询或依据已知事实推进验收"
                 ),
             ),
             Self::NoProgressNudge { rounds, limit } => (
                 "无文件进展提醒",
                 format!(
-                    "已连续 {rounds} 轮没有成功写入本主负责的文件:已提醒先落盘;再连续 {} 轮仍无写入将收尾",
+                    "已连续 {rounds} 轮没有本主文件实质变更或新读取/验证事实:已提醒调整方法;再连续 {} 轮仍无有效进展将收尾",
                     limit.saturating_sub(*rounds)
                 ),
             ),
@@ -184,69 +182,30 @@ impl GuardState {
             config,
             budget_noticed: false,
             readonly_streak: 0,
-            seen_readonly_targets: std::collections::HashSet::new(),
             readonly_nudged: false,
             no_progress_rounds: 0,
             no_progress_nudged: false,
         }
     }
 
-    /// 提取只读调用的目标键(path / pattern / query),用于区分「探索新文件」与「原地反复读同一目标」。
-    fn readonly_target_key(call: &ToolCallArgs) -> Option<String> {
-        let parsed: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
-        let obj = parsed.as_object()?;
-        for key in ["path", "pattern", "query", "record_id"] {
-            if let Some(val) = obj.get(key).and_then(|v| v.as_str()).map(str::trim) {
-                if !val.is_empty() {
-                    let offset = obj.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
-                    return Some(format!("{}:{key}={val}@{offset}", call.name));
-                }
-            }
-        }
-        None
-    }
-
-    /// 按本轮**模型请求**的工具调用统计只读/写类(TMR-5)。
-    ///
-    /// 被拒绝的写调用也算「已尝试动手」——因此看的是 `tool_calls` 而不是执行输出;
-    /// 中性工具(todo/sleep 等)不增不减。
-    /// 为避免正常并行读多个不同文件在 2 轮内被误熔断:本轮若出现未读过的新目标,
-    /// 全部新目标合并计 +1(按轮而非按个);重复读已看目标或无目标参数仍逐次计 +1。
-    pub(super) fn observe_tool_calls(&mut self, calls: &[ToolCallArgs]) {
+    /// 只有新读取/验证事实或实质文件变更能结束空转段，写入尝试不算进展。
+    pub(super) fn observe_tool_calls(&mut self, calls: &[ToolCallArgs], verified_progress: bool) {
         if self.config.readonly_limit.is_none() {
             return;
         }
-        let mut had_new_target = false;
-        let mut had_write = false;
+        if verified_progress {
+            self.readonly_streak = 0;
+            self.readonly_nudged = false;
+            return;
+        }
         for call in calls {
             if crate::tools::tool_sets::is_readonly_probe_tool(&call.name) {
-                match Self::readonly_target_key(call) {
-                    Some(key) => {
-                        if self.seen_readonly_targets.insert(key) {
-                            had_new_target = true;
-                        } else {
-                            self.readonly_streak += 1;
-                        }
-                    }
-                    None => {
-                        self.readonly_streak += 1;
-                    }
-                }
-            } else if crate::tools::tool_sets::is_write_like_tool(&call.name) {
-                // 一旦真的动手(或尝试派发新执行面),本次「只读空转段」结束:
-                // 清空计数并允许下一次空转段重新提醒。
-                self.readonly_streak = 0;
-                self.seen_readonly_targets.clear();
-                self.readonly_nudged = false;
-                had_write = true;
+                self.readonly_streak += 1;
             }
-        }
-        if had_new_target && !had_write {
-            self.readonly_streak += 1;
         }
     }
 
-    /// 登记本轮是否有「成功写入声明文件」的进展,并产出中途提醒(先提醒后硬收尾)。
+    /// 登记本轮是否有声明文件实质变更或新读取/验证事实，先提醒后硬收尾。
     ///
     /// 提醒点 = `limit / 2`(至少 1):SKY-7 的「硬收尾之前先给一次机会」。
     pub(super) fn observe_round_progress(&mut self, round_progress: bool) -> Option<GuardNotice> {
@@ -390,11 +349,11 @@ impl GuardState {
                         stop: Some(LoopStop {
                             kind: LoopStopKind::Readonly,
                             message: format!(
-                                "连续只读空转熔断:连续 {limit} 次只读工具调用没有写出任何产物"
+                                "连续只读空转熔断:连续 {limit} 次只读工具调用没有取得新的有效信息"
                             ),
                             event_title: "连续只读空转熔断",
                             event_detail: format!(
-                                "已连续 {limit} 次只读工具调用没有写出任何产物,且提醒后仍未落盘,已在第 {} 轮中止;已有正文与用量照常保留",
+                                "已连续 {limit} 次只读工具调用没有取得新的有效信息,且提醒后仍无新信息,已在第 {} 轮中止;已有正文与用量照常保留",
                                 facts.round
                             ),
                         }),
@@ -417,11 +376,11 @@ impl GuardState {
                     stop: Some(LoopStop {
                         kind: LoopStopKind::NoProgress,
                         message: format!(
-                            "声明文件无进展收尾:连续 {limit} 轮没有成功写入本主负责的文件"
+                            "声明文件无进展收尾:连续 {limit} 轮没有本主文件实质变更或新读取/验证事实"
                         ),
                         event_title: "无文件进展收尾",
                         event_detail: format!(
-                            "已连续 {limit} 轮没有成功写入本主负责的文件:已停止工具循环,本轮产出与用量照常保留"
+                            "已连续 {limit} 轮没有本主文件实质变更或新读取/验证事实:已停止工具循环,本轮产出与用量照常保留"
                         ),
                     }),
                 };
@@ -455,10 +414,10 @@ impl GuardState {
             };
         }
 
-        // 7) 重复调用熔断(P0-2):同参数在窗口内反复出现。
+        // 7) 重复调用熔断(P0-2):同参数在窗口内反复出现；任务侧还要求结果相同且期间无实质修改。
         if let Some((tool, times)) = facts.repeated {
             let detail = format!(
-                "检测到重复调用:工具 \"{tool}\" 以相同参数在最近 {DEFAULT_WINDOW} 轮内出现 {times} 次,已在第 {} 轮中止以避免空转。请调整策略后重试。",
+                "检测到重复调用:工具 \"{tool}\" 以相同调用指纹在最近 {DEFAULT_WINDOW} 次调用内出现 {times} 次,已在第 {} 轮中止以避免空转。请调整策略后重试。",
                 facts.round
             );
             tracing::warn!(
@@ -472,7 +431,7 @@ impl GuardState {
                 notices,
                 stop: Some(LoopStop {
                     kind: LoopStopKind::RepeatedCall,
-                    message: format!("重复调用熔断:工具 \"{tool}\" 以相同参数出现 {times} 次"),
+                    message: format!("重复调用熔断:工具 \"{tool}\" 以相同调用指纹出现 {times} 次"),
                     event_title: "重复调用熔断",
                     event_detail: detail,
                 }),
@@ -623,7 +582,7 @@ mod tests {
             readonly_limit: Some(2),
             ..base_config()
         });
-        state.observe_tool_calls(&[call("fs_read"), call("fs_read")]);
+        state.observe_tool_calls(&[call("fs_read"), call("fs_read")], false);
         let first = state.evaluate("s", facts(1));
         assert_eq!(first.notices.len(), 1, "首次达到阈值只提醒");
         assert!(first.stop.is_none(), "首次达到阈值不得熔断");
@@ -632,47 +591,24 @@ mod tests {
             GuardNotice::ReadonlyNudge { limit: 2 }
         ));
 
-        state.observe_tool_calls(&[call("fs_read"), call("fs_read")]);
+        state.observe_tool_calls(&[call("fs_read"), call("fs_read")], false);
         let second = state.evaluate("s", facts(2));
         let stop = second.stop.expect("提醒后再次达到必须熔断");
         assert_eq!(stop.kind, LoopStopKind::Readonly);
         assert!(stop.message.contains("连续 2 次只读"), "{}", stop.message);
-        assert!(stop.event_detail.contains("提醒后仍未落盘"));
+        assert!(stop.event_detail.contains("提醒后仍无新信息"));
 
-        // 写类工具出现即清零,并允许下一段重新提醒。
+        // 已验证的实际进展清零,并允许下一段重新提醒。
         let mut reset = GuardState::new(GuardConfig {
             readonly_limit: Some(2),
             ..base_config()
         });
-        reset.observe_tool_calls(&[call("fs_read")]);
-        reset.observe_tool_calls(&[call("fs_write")]);
-        reset.observe_tool_calls(&[call("fs_read")]);
+        reset.observe_tool_calls(&[call("fs_read")], false);
+        reset.observe_tool_calls(&[call("fs_write")], true);
+        reset.observe_tool_calls(&[call("fs_read")], false);
         let out = reset.evaluate("s", facts(1));
-        assert!(out.stop.is_none(), "写类工具应清零只读计数");
+        assert!(out.stop.is_none(), "实质修改应清零只读计数");
         assert!(out.notices.is_empty());
-
-        // 并行探索多个不同文件:单轮只记 +1,不应在一轮内读 3 个不同文件就提前熔断;
-        // 但原地反复读同一目标仍逐次累计并触发提醒。
-        let mut explore = GuardState::new(GuardConfig {
-            readonly_limit: Some(2),
-            ..base_config()
-        });
-        let read_call = |path: &str| ToolCallArgs {
-            id: format!("c-{path}"),
-            name: "fs_read".into(),
-            arguments: format!(r#"{{"path":"{path}"}}"#),
-        };
-        explore.observe_tool_calls(&[read_call("a.rs"), read_call("b.rs"), read_call("c.rs")]);
-        assert!(
-            explore.evaluate("s", facts(1)).notices.is_empty(),
-            "一轮并发读 3 个新文件应按轮只计 +1,不该误提醒"
-        );
-        explore.observe_tool_calls(&[read_call("a.rs")]);
-        assert_eq!(
-            explore.evaluate("s", facts(2)).notices.len(),
-            1,
-            "重复读已看过的目标应继续累加并触发提醒"
-        );
     }
 
     /// 决策表第 6 行:无进展守卫在第 limit/2 轮提醒、第 limit 轮硬收尾;有进展重置。
@@ -719,6 +655,38 @@ mod tests {
             .observe_round_progress(false)
             .expect("重置后第 2 轮应重新提醒");
         assert!(matches!(nudge_again, GuardNotice::NoProgressNudge { .. }));
+    }
+
+    #[test]
+    fn task_quality_p0_new_evidence_allows_extended_exploration() {
+        let mut state = GuardState::new(GuardConfig {
+            readonly_limit: Some(2),
+            no_progress_limit: Some(4),
+            ..base_config()
+        });
+        for round in 1..=20 {
+            state.observe_tool_calls(&[call("fs_read")], true);
+            assert!(state.observe_round_progress(true).is_none());
+            let result = state.evaluate("task:quality", facts(round));
+            assert!(result.stop.is_none());
+            assert!(result.notices.is_empty());
+        }
+    }
+
+    #[test]
+    fn task_quality_p0_failed_write_does_not_reset_readonly_guard() {
+        let mut state = GuardState::new(GuardConfig {
+            readonly_limit: Some(2),
+            ..base_config()
+        });
+        state.observe_tool_calls(&[call("fs_read"), call("fs_read")], false);
+        assert_eq!(state.evaluate("task:quality", facts(1)).notices.len(), 1);
+        state.observe_tool_calls(&[call("fs_write")], false);
+        state.observe_tool_calls(&[call("fs_read"), call("fs_read")], false);
+        assert_eq!(
+            state.evaluate("task:quality", facts(3)).stop.unwrap().kind,
+            LoopStopKind::Readonly
+        );
     }
 
     /// 决策表第 7/8 行:语义熔断先于重复调用熔断(两者同轮命中时语义胜出)。
@@ -778,7 +746,7 @@ mod tests {
             no_progress_limit: Some(16),
             ..base_config()
         });
-        state.observe_tool_calls(&[call("fs_write")]);
+        state.observe_tool_calls(&[call("fs_write")], false);
         assert!(state.observe_round_progress(true).is_none());
         let out = state.evaluate("s", facts_at(1, 200, Duration::from_secs(2)));
         assert!(out.notices.is_empty());
@@ -793,7 +761,7 @@ mod tests {
             readonly_limit: Some(2),
             ..base_config()
         });
-        state.observe_tool_calls(&[call("fs_read"), call("fs_read")]);
+        state.observe_tool_calls(&[call("fs_read"), call("fs_read")], false);
         let mut round = facts(3);
         round.semantic_break = Some(("bash".into(), 8, 1));
         let out = state.evaluate("s", round);

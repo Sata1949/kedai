@@ -106,7 +106,10 @@ fn wuwa_value_text_mvu_state_injection_renders_indented_nested_object() {
 空: <%= valueText('空值') %>
 缺: <%= valueText('不存在') %>"#;
     let (out, errs) = render_template(tpl, &mut vars, &[]);
-    assert!(errs.is_empty(), "WuWa valueText 模板不应报任何错误: {errs:?}");
+    assert!(
+        errs.is_empty(),
+        "WuWa valueText 模板不应报任何错误: {errs:?}"
+    );
     assert!(out.contains("时间: 14:30"), "标量应正常渲染: {out}");
     assert!(out.contains("空: null"), "null 应渲染为 'null': {out}");
     assert!(out.contains("缺: "), "undefined 应渲染为空串: {out}");

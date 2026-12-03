@@ -222,6 +222,7 @@ pub async fn generate_raw(
             step_budget: None,
             semantic_guard: None,
             response_format: None,
+            focused_action: false,
         }
     };
     let mut budget = generate_raw_budget(body.max_tokens, params.max_tokens);

@@ -168,8 +168,16 @@ impl ToolPermissionManager {
         // 任务三档授权（2026-11-06）：在命令高危硬门之前判定，并尊重本任务已授的 session_grants。
         if registered {
             let key = crate::tools::task_authorization::task_grant_key(&ctx.session_id);
-            let granted = self.config.lock().unwrap_or_else(|e| e.into_inner()).session_grants.get(key).is_some_and(|s| s.contains(tool));
-            if let Some(d) = crate::tools::task_authorization::decide_task_mode_with_grant(tool, ctx, action, risk, granted) {
+            let granted = self
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .session_grants
+                .get(key)
+                .is_some_and(|s| s.contains(tool));
+            if let Some(d) = crate::tools::task_authorization::decide_task_mode_with_grant(
+                tool, ctx, action, risk, granted,
+            ) {
                 return d;
             }
         }

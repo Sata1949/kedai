@@ -283,7 +283,7 @@ impl AgentEngine {
         let (history, compaction) = {
             let sessions = self.sessions.clone();
             let sid = session_id.to_string();
-            tokio::task::spawn_blocking(move || {
+            crate::models::data_activity::spawn_blocking(move || {
                 (sessions.get_messages(&sid), sessions.get_compaction(&sid))
             })
             .await
@@ -343,6 +343,7 @@ impl AgentEngine {
             step_budget: None,
             semantic_guard: None,
             response_format: None,
+            focused_action: false,
         };
         let (text, mut usage) = self
             .generate_text(messages, params.clone(), abort.clone())
@@ -385,7 +386,7 @@ impl AgentEngine {
         let (mut history, mut compaction) = {
             let sessions = self.sessions.clone();
             let sid = session_id.to_string();
-            match tokio::task::spawn_blocking(move || {
+            match crate::models::data_activity::spawn_blocking(move || {
                 (sessions.get_messages(&sid), sessions.get_compaction(&sid))
             })
             .await

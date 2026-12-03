@@ -837,7 +837,8 @@ mod tests {
         assert_eq!(strip_status_bar_tag("普通正文"), "普通正文");
         // extract_status_bar 大小写不敏感且容忍属性与空白
         assert_eq!(
-            extract_status_bar("前文<statusbar type=\"hud\"> 好感度+1 </StatusBar >后文").as_deref(),
+            extract_status_bar("前文<statusbar type=\"hud\"> 好感度+1 </StatusBar >后文")
+                .as_deref(),
             Some("好感度+1")
         );
         assert_eq!(extract_status_bar("<STATUSBAR>  </statusbar>"), None);

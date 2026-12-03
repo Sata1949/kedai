@@ -383,11 +383,9 @@ mod tests {
 
     #[test]
     fn strict_order_disables_orphan_entries_not_in_prompt_order() {
-        let floors = parse_st_preset_with_options(
-            SAMPLE,
-            PresetParseOptions { strict_order: true },
-        )
-        .unwrap();
+        let floors =
+            parse_st_preset_with_options(SAMPLE, PresetParseOptions { strict_order: true })
+                .unwrap();
         let by_id = |id: &str| floors.iter().find(|f| f.id == id).unwrap();
         // 在 prompt_order 中显式启用的保持开启
         assert!(by_id("p3").enabled);

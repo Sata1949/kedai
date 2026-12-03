@@ -51,16 +51,16 @@ pub(super) mod messages;
 pub(super) mod mvu;
 pub(super) mod plan;
 pub(super) mod reflector_integration;
-pub(super) mod tool_loop;
-pub(crate) mod worldbook;
 pub(super) mod run_finish;
 #[cfg(test)]
 mod run_generation_tests;
 pub(super) mod run_loop;
 mod run_loop_steps;
 pub(super) mod run_scripts;
+pub(super) mod tool_loop;
 pub(super) mod types;
 pub(super) mod util;
+pub(crate) mod worldbook;
 
 pub use self::archive::DeferredArchive;
 
@@ -69,7 +69,7 @@ use self::executor::{
 };
 use self::messages::{
     draft_heal_budget, inject_reflect_advice, retreat_to_generating_step, step_params_for,
-    trim_tool_history, with_step_prompt, CollectedCtx, TOOL_HISTORY_SUMMARY_PREFIX,
+    with_step_prompt, CollectedCtx, TOOL_HISTORY_SUMMARY_PREFIX,
 };
 // 归档与摘要占位必须复用同一锚点口径，不在服务侧复制路径/命令提取逻辑。
 pub(crate) use self::messages::anchor_of;
@@ -196,6 +196,9 @@ pub struct AgentEngine {
 }
 
 impl AgentEngine {
+    pub(crate) fn image_service(&self) -> &crate::services::image_service::ImageService {
+        &self.images
+    }
     /// 装配引擎:依赖按职责分成 4 组(基础运行 / 数据服务 / 提示词与上下文 / 工具与扩展),
     /// 字段搬运纯机械,不改变任何字段类型与语义。
     pub fn new(
@@ -626,7 +629,7 @@ impl AgentEngine {
                     &content,
                     &rctx.last_thinking,
                     custom_vars_snapshot.as_ref(),
-                    &rctx.total_usage,
+                    rctx.total_usage,
                 );
                 // 中断轮已消耗的 token 必须记账(HB-3):此前整轮白烧不计账
                 self.record_usage(&session_id, &total_usage).await;

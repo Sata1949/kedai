@@ -262,10 +262,7 @@ pub(crate) fn collect_world_text_grouped_with_opts(
             }
             let mut next_sources: Vec<String> = Vec::new();
             for (idx, e) in entries.iter().enumerate() {
-                if !allowed[idx]
-                    || e.constant
-                    || activated[idx].is_some()
-                    || e.st.exclude_recursion
+                if !allowed[idx] || e.constant || activated[idx].is_some() || e.st.exclude_recursion
                 {
                     continue;
                 }
@@ -308,8 +305,14 @@ pub(crate) fn collect_world_text_grouped_with_opts(
             .iter()
             .enumerate()
             .filter_map(|(idx, r)| {
-                r.as_ref()
-                    .map(|text| (entries[idx].order, entries[idx].id, idx, text.chars().count()))
+                r.as_ref().map(|text| {
+                    (
+                        entries[idx].order,
+                        entries[idx].id,
+                        idx,
+                        text.chars().count(),
+                    )
+                })
             })
             .collect();
         candidates.sort_by_key(|(order, id, _, _)| (*order, *id));
@@ -483,7 +486,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 
@@ -509,7 +513,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 
@@ -931,11 +936,25 @@ mod tests {
         let history = vec![message("user", "我们去车站吧")];
         let mut vars = AssistantVars::new();
         let grouped = collect_world_text_grouped(&[e1, e2, e3, e4], &history, &mut vars);
-        let texts: String = grouped.triggered.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+        let texts: String = grouped
+            .triggered
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(texts.contains("三山市区"), "第0轮应命中入口: {texts}");
-        assert!(texts.contains("星炬塔"), "第1轮递归应激活 delay_until_recursion 条目: {texts}");
-        assert!(texts.contains("星炬塔二跳设定"), "第2轮递归应激活二跳条目: {texts}");
-        assert!(!texts.contains("不应被递归命中"), "exclude_recursion 应禁止被递归触发: {texts}");
+        assert!(
+            texts.contains("星炬塔"),
+            "第1轮递归应激活 delay_until_recursion 条目: {texts}"
+        );
+        assert!(
+            texts.contains("星炬塔二跳设定"),
+            "第2轮递归应激活二跳条目: {texts}"
+        );
+        assert!(
+            !texts.contains("不应被递归命中"),
+            "exclude_recursion 应禁止被递归触发: {texts}"
+        );
     }
 
     /// C7: 会话级 sticky / cooldown 跨回合状态与历史回滚自愈
@@ -970,7 +989,11 @@ mod tests {
         let h2 = vec![message("user", "暗号"), message("user", "普通对话2")];
         assert_eq!(run(&h2, &mut timing), 1);
         // 第 3 轮: 即使再提暗号也处于 cooldown=1 冷却期 → 不触发
-        let h3 = vec![message("user", "暗号"), message("user", "普通对话2"), message("user", "暗号")];
+        let h3 = vec![
+            message("user", "暗号"),
+            message("user", "普通对话2"),
+            message("user", "暗号"),
+        ];
         assert_eq!(run(&h3, &mut timing), 0);
         // 第 4 轮: 冷却结束 → 再次命中
         let h4 = vec![

@@ -223,13 +223,24 @@ pub fn world_entry_roll() -> i64 {
     static STATE: AtomicU64 = AtomicU64::new(0);
     let mut cur = STATE.load(Ordering::Relaxed);
     if cur == 0 {
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0x9E37_79B9_7F4A_7C15);
-        let _ = STATE.compare_exchange(0, (n ^ ((&STATE as *const AtomicU64) as u64).rotate_left(17) ^ 0xA076_1D64_78BD_642F) | 1, Ordering::Relaxed, Ordering::Relaxed);
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        let _ = STATE.compare_exchange(
+            0,
+            (n ^ ((&STATE as *const AtomicU64) as u64).rotate_left(17) ^ 0xA076_1D64_78BD_642F) | 1,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
         cur = STATE.load(Ordering::Relaxed);
     }
-    let mut z = (STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed) ^ cur).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = (STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed) ^ cur)
+        .wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    (((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) ^ ((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) >> 31)) % 100) as i64
+    (((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
+        ^ ((z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) >> 31))
+        % 100) as i64
 }
 
 /// 世界书条目注入文本格式化(单点):`[comment]\ncontent`。
@@ -651,7 +662,8 @@ mod tests {
             probability,
             use_probability: true,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 
@@ -679,7 +691,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 

@@ -1,9 +1,9 @@
 // 聊天路由(核心):/api/chat/send(SSE)、/api/chat/stop
 use crate::agents::engine::AgentRunRequest;
 use crate::api::app_state::AppState;
+pub use crate::api::chat_raw::{generate_raw, GenerateRawBody, GenerateRawMessage};
 use crate::api::json_body::JsonBody;
 use crate::api::{db_err, err_status};
-pub use crate::api::chat_raw::{generate_raw, GenerateRawBody, GenerateRawMessage};
 use crate::models::types::{GenerationParams, ImageRef, PlanStep, SseEvent};
 use crate::services::image_service::{ImageService, MAX_IMAGES_PER_MESSAGE, MAX_TOTAL_IMAGE_BYTES};
 use crate::services::prompt_inject_service::{output_budget_for_word_count, InjectMode};
@@ -148,8 +148,7 @@ pub async fn send(
         Some("custom") => "custom",
         _ => "fast",
     };
-    // 生成参数:请求体优先,否则回退运行期设置(前端可编辑)
-    // (设置快照:不留锁跨 await)
+    // 请求体优先，否则用运行期设置快照；不持锁跨 await。
     let (mut params, max_context_tokens) = {
         let s = state.settings_snapshot();
         (
@@ -161,13 +160,13 @@ pub async fn send(
                 tools: Vec::new(),
                 // 工具循环轮次上限:运行期设置(默认 32),AGENT/CUSTOM 工具循环使用
                 max_tool_rounds: Some(s.max_tool_rounds),
-                // 工具选择策略:默认 auto(模型自行决定是否调用工具)
                 tool_choice: crate::models::types::ToolChoice::Auto,
                 connection_id: None,
                 parallel_tool_calls: None,
                 step_budget: None,
                 semantic_guard: None,
                 response_format: None,
+                focused_action: false,
             },
             Some(s.max_context_tokens),
         )
@@ -345,7 +344,10 @@ pub async fn send(
         + usize::from(body.continue_assistant_id.is_some())
         + usize::from(body.resend_message_id.is_some());
     if anchor_count > 1 {
-        return err_status("重生成、续写与重发锚点互斥,不能同时指定", StatusCode::BAD_REQUEST);
+        return err_status(
+            "重生成、续写与重发锚点互斥,不能同时指定",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if let Some(message_id) = body.regenerate_assistant_id {
         let msgs = state.sessions.get_messages(&session_id);
@@ -406,7 +408,7 @@ pub async fn send(
         // 再连同 ts/prompt_tokens 一起写进 extra 的 `image_refs`——
         // 落盘失败则消息不写(500),不留「有引用没文件」的半截状态;
         // 极端情况下已写入的部分文件成为孤儿(仅占磁盘,日志留痕)。
-        let write_result = tokio::task::spawn_blocking(move || {
+        let write_result = crate::models::data_activity::spawn_blocking(move || {
             let mut refs: Vec<ImageRef> = Vec::with_capacity(decoded.len());
             for (name, mime, bytes) in &decoded {
                 refs.push(images_svc.save(name, mime, bytes)?);
@@ -463,7 +465,7 @@ pub async fn send(
     // 后台运行 Agent(assistant 落库在 Finish 前完成;若含延迟归档步,先释放会话锁再异步执行)。
     let run_span = tracing::info_span!("agent_run", sessionId = session_id.as_str());
     let archive_sid = session_id.clone();
-    tokio::spawn(
+    crate::models::data_activity::spawn(
         async move {
             let deferred = {
                 let _pending_guard = pending_guard;
@@ -471,8 +473,12 @@ pub async fn send(
                 engine.run(req, tx.clone()).await.1
             };
             if let Some(job) = deferred {
-                let archive_span = tracing::info_span!("agent_archive", sessionId = archive_sid.as_str());
-                tokio::spawn(async move { engine.run_deferred_archive(job, tx).await }.instrument(archive_span));
+                let archive_span =
+                    tracing::info_span!("agent_archive", sessionId = archive_sid.as_str());
+                tokio::spawn(
+                    async move { engine.run_deferred_archive(job, tx).await }
+                        .instrument(archive_span),
+                );
             }
         }
         .instrument(run_span),

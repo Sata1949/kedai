@@ -269,7 +269,18 @@ pub(super) fn exec(env: &mut Env, stmt: &Stmt) -> Result<Flow, String> {
         }
         Stmt::Break => Ok(Flow::Break),
         Stmt::Continue => Ok(Flow::Continue),
-        Stmt::Try { body, catch_param, catch_body, finally_body } => super::exec_ext::exec_try(env, body, catch_param.as_deref(), catch_body.as_deref(), finally_body.as_deref()),
+        Stmt::Try {
+            body,
+            catch_param,
+            catch_body,
+            finally_body,
+        } => super::exec_ext::exec_try(
+            env,
+            body,
+            catch_param.as_deref(),
+            catch_body.as_deref(),
+            finally_body.as_deref(),
+        ),
         Stmt::Throw(e) => Err(js_to_string(&eval_expr(env, e)?)),
     }
 }
@@ -519,7 +530,11 @@ fn call_builtin(
             let n = js_to_num(&arg(0)) as usize;
             Ok(JsValue::Str(recv_str().repeat(n)))
         }
-        Builtin::StrReplace => Ok(JsValue::Str(super::exec_ext::str_replace(&recv_str(), &arg(0), &arg_str(1))?)),
+        Builtin::StrReplace => Ok(JsValue::Str(super::exec_ext::str_replace(
+            &recv_str(),
+            &arg(0),
+            &arg_str(1),
+        )?)),
         Builtin::StrCharAt => {
             let idx = js_to_num(&arg(0)) as usize;
             Ok(JsValue::Str(
@@ -919,7 +934,10 @@ fn call_builtin(
                 _ => Ok(JsValue::Arr(Vec::new())),
             }
         }
-        Builtin::JsonStringify => Ok(JsValue::Str(super::exec_ext::json_stringify(&arg(0), args.get(2)))),
+        Builtin::JsonStringify => Ok(JsValue::Str(super::exec_ext::json_stringify(
+            &arg(0),
+            args.get(2),
+        ))),
         Builtin::JsonParse => {
             let s = arg_str(0);
             match serde_json::from_str::<serde_json::Value>(&s) {
@@ -992,7 +1010,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 

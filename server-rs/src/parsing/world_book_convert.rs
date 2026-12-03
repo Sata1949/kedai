@@ -462,7 +462,15 @@ mod tests {
         assert_eq!(pos_of(2), 4);
         assert_eq!(pos_of(3), 0);
         assert_eq!(pos_of(4), 2);
-        assert_eq!(pos_of(5), 1, "无 extensions.position 时 after_char 归 1 而非 4(at_depth)");
-        assert_eq!(pos_of(6), 2, "顶层显式数字优先于 extensions.position(编辑写回语义)");
+        assert_eq!(
+            pos_of(5),
+            1,
+            "无 extensions.position 时 after_char 归 1 而非 4(at_depth)"
+        );
+        assert_eq!(
+            pos_of(6),
+            2,
+            "顶层显式数字优先于 extensions.position(编辑写回语义)"
+        );
     }
 }

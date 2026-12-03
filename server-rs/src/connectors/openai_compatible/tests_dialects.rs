@@ -57,6 +57,7 @@ fn test_params() -> GenerationParams {
         step_budget: None,
         semantic_guard: None,
         response_format: None,
+        focused_action: false,
     }
 }
 
@@ -400,7 +401,10 @@ async fn anthropic_body_maps_system_tool_blocks_and_clamps() {
         .unwrap_or_default();
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["system"][0]["text"], "sys");
-    assert_eq!(v["system"][0]["cache_control"], json!({ "type": "ephemeral" }));
+    assert_eq!(
+        v["system"][0]["cache_control"],
+        json!({ "type": "ephemeral" })
+    );
     assert_eq!(v["temperature"], 1.0, "temperature 应钳制到 0..=1");
     assert_eq!(v["max_tokens"], 128);
     assert_eq!(v["stop_sequences"], json!(["END"]));
@@ -899,7 +903,10 @@ fn anthropic_tool_images_embed_in_tool_result() {
     let body = build_anthropic_body("m", &msgs, &test_params(), vision_caps());
     let arr = body["messages"].as_array().unwrap();
     assert_eq!(arr.len(), 3);
-    assert_eq!(arr[0]["role"], "user", "首条 assistant 应自动前置 user 引导");
+    assert_eq!(
+        arr[0]["role"], "user",
+        "首条 assistant 应自动前置 user 引导"
+    );
     assert_eq!(arr[1]["role"], "assistant");
     assert_eq!(arr[2]["role"], "user");
     let tr = &arr[2]["content"][0];
@@ -1004,7 +1011,10 @@ fn anthropic_mid_conversation_system_converts_to_user_when_enabled() {
 
     // 位开:头部上提为带 ephemeral 缓存断点的块数组;中途注入出现在 a1 与 a2 之间、角色为 user
     let body = build_anthropic_body("m", &msgs, &test_params(), caps);
-    assert_eq!(body["system"][0]["text"], "头部系统", "头部 system 仍应上提");
+    assert_eq!(
+        body["system"][0]["text"], "头部系统",
+        "头部 system 仍应上提"
+    );
     assert_eq!(
         body["system"][0]["cache_control"],
         json!({ "type": "ephemeral" }),
@@ -1110,7 +1120,11 @@ fn anthropic_merges_assistants_prepends_starter_and_excludes_both_temp_and_top_p
     let params = test_params(); // temperature=0.8, top_p=0.9
     let body = build_anthropic_body("claude", &msgs, &params, Default::default());
     let arr = body["messages"].as_array().unwrap();
-    assert_eq!(arr.len(), 3, "应为 [user引导, assistant合并, user合并]: {arr:?}");
+    assert_eq!(
+        arr.len(),
+        3,
+        "应为 [user引导, assistant合并, user合并]: {arr:?}"
+    );
     assert_eq!(arr[0]["role"], "user");
     assert!(!arr[0]["content"].as_str().unwrap_or("").is_empty());
     assert_eq!(arr[1]["role"], "assistant");
@@ -1119,7 +1133,10 @@ fn anthropic_merges_assistants_prepends_starter_and_excludes_both_temp_and_top_p
     assert_eq!(arr[2]["content"], "你好\n\n补充一句");
     // temperature 存在时不得同时发送 top_p
     assert_eq!(body["temperature"], 0.8);
-    assert!(body.get("top_p").is_none(), "不得同时下发 temperature 与 top_p: {body}");
+    assert!(
+        body.get("top_p").is_none(),
+        "不得同时下发 temperature 与 top_p: {body}"
+    );
 
     // temperature 缺省(NaN)时才下发 top_p
     let mut no_temp = test_params();
@@ -1146,7 +1163,10 @@ fn prompt_cache_breakpoints_dynamic_tail_merge_and_tools_json_exclusion() {
     // Anthropic(默认 supports_mid_conversation_system=false):顶层 system 纯净 + 历史倒数第 2 条断点
     let body = build_anthropic_body("claude", &msgs, &test_params(), Default::default());
     assert_eq!(body["system"][0]["text"], "静态人设");
-    assert_eq!(body["system"][0]["cache_control"], json!({ "type": "ephemeral" }));
+    assert_eq!(
+        body["system"][0]["cache_control"],
+        json!({ "type": "ephemeral" })
+    );
     let arr = body["messages"].as_array().unwrap();
     assert_eq!(arr.len(), 3, "动态尾部 system 应合并进末条 user: {arr:?}");
     assert_eq!(
@@ -1176,7 +1196,13 @@ fn prompt_cache_breakpoints_dynamic_tail_merge_and_tools_json_exclusion() {
         parameters: json!({"type": "object"}),
     }];
     let chat = build_chat_body("m", &msgs, &p, structured_caps());
-    assert!(chat.get("response_format").is_none(), "有 tools 时不得下发 response_format");
+    assert!(
+        chat.get("response_format").is_none(),
+        "有 tools 时不得下发 response_format"
+    );
     let resp = build_responses_body("m", &msgs, &p, structured_caps());
-    assert!(resp.get("text").is_none(), "有 tools 时不得下发 text.format");
+    assert!(
+        resp.get("text").is_none(),
+        "有 tools 时不得下发 text.format"
+    );
 }

@@ -59,17 +59,16 @@ pub const TASK_TEAM_BUDGET_MAX_SECS: u32 = 1200;
 use params::{
     default_authorization_mode, default_bypass_blacklist, default_compaction_keep_recent,
     default_compaction_mode, default_compaction_snip_bytes, default_compaction_threshold,
-    default_loop_guard_semantic_max_distinct, default_loop_guard_semantic_min_calls,
-    default_loop_guard_semantic_window, default_max_flow_call_depth,
-    default_max_flow_calls_per_task, default_max_tool_rounds, default_memory_inject_char_budget,
-    default_memory_inject_limit, default_memory_max_entries, default_node_max_context,
-    default_session_budget_action, default_session_token_budget,
+    default_emit_reasoning, default_loop_guard_semantic_max_distinct,
+    default_loop_guard_semantic_min_calls, default_loop_guard_semantic_window,
+    default_max_flow_call_depth, default_max_flow_calls_per_task, default_max_tool_rounds,
+    default_memory_inject_char_budget, default_memory_inject_limit, default_memory_max_entries,
+    default_node_max_context, default_session_budget_action, default_session_token_budget,
     default_skill_progressive_disclosure, default_subagent_max_concurrency,
     default_subagent_max_depth, default_subagent_result_max_chars, default_task_idle_timeout_secs,
     default_task_step_budget_secs, default_task_team_budget_secs, default_task_tool_policy,
     default_task_total_budget_secs, default_tool_authorization_timeout_secs,
-    default_emit_reasoning, default_tool_history_budget_tokens, default_tool_history_keep_rounds,
-    default_undo_enabled,
+    default_tool_history_budget_tokens, default_tool_history_keep_rounds, default_undo_enabled,
     default_user_role, default_worldbook_sync_character_enabled,
 };
 

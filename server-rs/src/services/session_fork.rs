@@ -452,21 +452,37 @@ mod tests {
         let (dir, db, svc) = setup_db("full");
         let s = svc.create("c1", Some("主线")).unwrap();
         let m1 = svc
-            .add_message(&s.id, "assistant", "开场", json!({"mvu": {"stat_data": {"hp": 100}}}))
+            .add_message(
+                &s.id,
+                "assistant",
+                "开场",
+                json!({"mvu": {"stat_data": {"hp": 100}}}),
+            )
             .unwrap();
         let m2 = svc.add_message(&s.id, "user", "出发", json!({})).unwrap();
         let m3 = svc
-            .add_message(&s.id, "assistant", "遇袭", json!({"mvu": {"stat_data": {"hp": 70}}}))
+            .add_message(
+                &s.id,
+                "assistant",
+                "遇袭",
+                json!({"mvu": {"stat_data": {"hp": 70}}}),
+            )
             .unwrap();
         let _m4 = svc
-            .add_message(&s.id, "assistant", "团灭", json!({"mvu": {"stat_data": {"hp": 0}}}))
+            .add_message(
+                &s.id,
+                "assistant",
+                "团灭",
+                json!({"mvu": {"stat_data": {"hp": 0}}}),
+            )
             .unwrap();
 
         // 源会话当前变量已被 m4 改脏为 hp=0
         let mut dirty_vars = HashMap::new();
         dirty_vars.insert("mood".to_string(), "tense".to_string());
         svc.save_session_vars(&s.id, &dirty_vars);
-        svc.save_compaction(&s.id, m2.id, "早段摘要", "mock").unwrap();
+        svc.save_compaction(&s.id, m2.id, "早段摘要", "mock")
+            .unwrap();
         svc.save_scope_variables_batch(vec![(
             "message".into(),
             m3.id.to_string(),
@@ -511,7 +527,9 @@ mod tests {
 
         // session_vars 已复制
         assert_eq!(
-            svc.load_session_vars(&outcome.session.id).get("mood").map(String::as_str),
+            svc.load_session_vars(&outcome.session.id)
+                .get("mood")
+                .map(String::as_str),
             Some("tense")
         );
 

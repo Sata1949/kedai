@@ -1119,7 +1119,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         };
         // 重复调用应稳定命中(走缓存路径后语义不变)
         for _ in 0..5 {
@@ -1155,7 +1156,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         };
         // 关键词大小写与消息大小写任意组合都应命中
         assert!(entry_matches_texts(&e, &["xx keyword yy".into()]));
@@ -1274,7 +1276,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: Vec::new(), st: Default::default(),
+            decorators: Vec::new(),
+            st: Default::default(),
         };
         // 未声明:用调用方兜底(此处 0 = 全部)
         assert_eq!(scan_window_len(&e, 7, 0), 7);
@@ -1625,7 +1628,8 @@ mod tests {
             decorators: vec![
                 "@@if variables.affection > 50".into(),
                 "@@var emotion".into(),
-            ], st: Default::default(),
+            ],
+            st: Default::default(),
         };
         let d = parse_entry_decorators(&e);
         assert!(d.has("@@if"));
@@ -1670,7 +1674,8 @@ mod tests {
             probability: 100,
             use_probability: false,
             role: None,
-            decorators: vec![], st: Default::default(),
+            decorators: vec![],
+            st: Default::default(),
         };
         let d = parse_entry_decorators(&e);
         assert!(!d.has("@@if"));

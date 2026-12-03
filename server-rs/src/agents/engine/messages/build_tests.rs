@@ -2151,7 +2151,8 @@ fn llm_messages_expand_history_default_template_and_real_user_input() {
     let history = vec![
         (
             "assistant".to_string(),
-            "欢迎，{{user}}！我是{{char}}，心情={{getvar::mood}}{{setvar::mood::被篡改}}".to_string(),
+            "欢迎，{{user}}！我是{{char}}，心情={{getvar::mood}}{{setvar::mood::被篡改}}"
+                .to_string(),
         ),
         ("user".to_string(), "{{char}}你好，我是{{user}}".to_string()),
     ];
@@ -2185,13 +2186,27 @@ fn llm_messages_expand_history_default_template_and_real_user_input() {
         LiteraryTexts::default(),
     );
     // 默认系统模板分支应展开宏并传入真实 user_input
-    assert!(msgs[0].content.contains("林晚是旅人的向导，当前输入=出发去山顶"), "{}", msgs[0].content);
+    assert!(
+        msgs[0]
+            .content
+            .contains("林晚是旅人的向导，当前输入=出发去山顶"),
+        "{}",
+        msgs[0].content
+    );
     assert!(!msgs[0].content.contains("{{user}}"), "{}", msgs[0].content);
     // 历史开场白与用户消息应展开 {{user}}/{{char}} 且绝不执行 {{setvar}} 变更
     assert_eq!(msgs[1].role, "assistant");
-    assert!(msgs[1].content.contains("欢迎，旅人！我是林晚，心情=平静"), "{}", msgs[1].content);
+    assert!(
+        msgs[1].content.contains("欢迎，旅人！我是林晚，心情=平静"),
+        "{}",
+        msgs[1].content
+    );
     assert!(!msgs[1].content.contains("{{user}}") && !msgs[1].content.contains("{{char}}"));
-    assert_eq!(vars.get("mood").map(String::as_str), Some("平静"), "历史消息不得变更 vars");
+    assert_eq!(
+        vars.get("mood").map(String::as_str),
+        Some("平静"),
+        "历史消息不得变更 vars"
+    );
     assert_eq!(msgs[2].role, "user");
     assert_eq!(msgs[2].content, "林晚你好，我是旅人");
 }

@@ -214,7 +214,10 @@ fn parse_png_card(buffer: &[u8], original_name: &str) -> Result<ParsedCard, Stri
     }
     // ccv3 优先于 chara(同时存在时 V3 数据更完整);若 ccv3 损坏则回退 chara
     let mut parsed_data: Option<Value> = None;
-    for candidate in [ccv3_value.as_ref(), chara_value.as_ref()].into_iter().flatten() {
+    for candidate in [ccv3_value.as_ref(), chara_value.as_ref()]
+        .into_iter()
+        .flatten()
+    {
         let value_text = String::from_utf8_lossy(candidate);
         if let Some(v) = parse_chara_payload(&value_text) {
             parsed_data = Some(v);
@@ -609,7 +612,13 @@ mod tests {
         assert_eq!(parsed.name, "标准V2");
         assert_eq!(parsed.data["description"], "V2 data 里的描述");
         assert_eq!(parsed.data["first_mes"], "V2 开场白");
-        assert_eq!(parsed.data["character_book"]["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            parsed.data["character_book"]["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
 
         let generic = json!({ "data": { "name": "无Spec卡", "description": "通用展平" } });
         let parsed2 = parse_character_card(generic.to_string().as_bytes(), "g.json").unwrap();
@@ -632,7 +641,13 @@ mod tests {
         b
     }
 
-    fn build_itxt_payload(keyword: &str, compressed: bool, lang: &str, translated: &str, text: &[u8]) -> Vec<u8> {
+    fn build_itxt_payload(
+        keyword: &str,
+        compressed: bool,
+        lang: &str,
+        translated: &str,
+        text: &[u8],
+    ) -> Vec<u8> {
         use flate2::write::ZlibEncoder;
         use flate2::Compression;
         use std::io::Write;
@@ -658,8 +673,10 @@ mod tests {
     /// P0-4:PNG 同时含 chara 与 ccv3 时 ccv3 优先(无论块先后顺序)
     #[test]
     fn png_prefers_ccv3_over_chara() {
-        let v2 = json!({ "spec": "chara_card_v2", "data": { "name": "旧V2", "description": "old" } });
-        let v3 = json!({ "spec": "chara_card_v3", "data": { "name": "新V3", "description": "new" } });
+        let v2 =
+            json!({ "spec": "chara_card_v2", "data": { "name": "旧V2", "description": "old" } });
+        let v3 =
+            json!({ "spec": "chara_card_v3", "data": { "name": "新V3", "description": "new" } });
         let b64_v2 = base64::engine::general_purpose::STANDARD.encode(v2.to_string());
         let b64_v3 = base64::engine::general_purpose::STANDARD.encode(v3.to_string());
         let png = build_png_chunks(&[

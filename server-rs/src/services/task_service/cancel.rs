@@ -11,17 +11,17 @@ impl TaskService {
     // ===== 取消信号 =====
 
     /// 注册本次执行:总是新建 watch 通道并用新 token 覆盖旧条目(重跑语义),
-    /// 覆写前先向旧通道发 `true` 立即通知遗留执行退出(避免旧执行仅因 drop 仍继续跑完改文件)。
+    /// 返回取消接收端与本次 token；替换时先通知旧轮停止，新通道不受影响。
     pub(super) fn register_cancel(&self, id: &str) -> (watch::Receiver<bool>, u64) {
         let token = NEXT_RUN_TOKEN.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = watch::channel(false);
-        let prev = self
+        if let Some((old, _)) = self
             .cancels
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(id.to_string(), (tx, token));
-        if let Some((old_tx, _)) = prev {
-            let _ = old_tx.send(true);
+            .insert(id.to_string(), (tx, token))
+        {
+            let _ = old.send(true);
         }
         // 活动心跳起点(提交 3 · D7):本轮执行从此刻起算「活着」,空闲看守据此
         // 不会把刚启动、还没产出任何事件的任务误判为空闲。
@@ -29,60 +29,12 @@ impl TaskService {
         (rx, token)
     }
 
-    /// 原子抢占 run(CAS):仅当任务处于非 planning/running/planned 态时重置并推进为 planning,
-    /// 防止并发双击触发双跑。返回 true = 抢占成功;false = 已被并发启动或状态已变更。
-    pub(super) fn try_claim_reset_task(&self, id: &str) -> bool {
-        crate::utils::blocking::park_worker(|| {
-            let conn = self.db.write();
-            self.exec_with_event(
-                &conn,
-                Some(id),
-                "UPDATE tasks SET status = 'planning', plan = '[]', result = '', error = '', \
-                 runtime_issues = '[]', updated_at = ?1 \
-                 WHERE id = ?2 AND status NOT IN ('planning', 'running', 'planned')",
-                params![now_iso(), id],
-                TaskEventKind::Status,
-                None,
-                Some(TaskStatus::Planning),
-                Some("任务进入规划阶段".into()),
-            )
-        })
-    }
-
-    /// 原子抢占 approve(CAS):仅当任务仍为 planned 时置为 planning 并清空预览 result/runtime_issues。
-    pub(super) fn try_claim_approve(&self, id: &str) -> bool {
-        crate::utils::blocking::park_worker(|| {
-            let conn = self.db.write();
-            self.exec_with_event(
-                &conn,
-                Some(id),
-                "UPDATE tasks SET status = 'planning', result = '', runtime_issues = '[]', \
-                 updated_at = ?1 WHERE id = ?2 AND status = 'planned'",
-                params![now_iso(), id],
-                TaskEventKind::Status,
-                None,
-                Some(TaskStatus::Planning),
-                Some("任务状态更新为 planning".into()),
-            )
-        })
-    }
-
-    /// 原子抢占 followup(CAS):仅当任务处于终态(done/partial/error/ended)时推进为 running。
-    pub(super) fn try_claim_followup(&self, id: &str) -> bool {
-        crate::utils::blocking::park_worker(|| {
-            let conn = self.db.write();
-            self.exec_with_event(
-                &conn,
-                Some(id),
-                "UPDATE tasks SET status = 'running', runtime_issues = '[]', updated_at = ?1 \
-                 WHERE id = ?2 AND status IN ('done', 'partial', 'error', 'ended')",
-                params![now_iso(), id],
-                TaskEventKind::Status,
-                None,
-                Some(TaskStatus::Running),
-                Some("任务状态更新为 running".into()),
-            )
-        })
+    pub(super) fn run_cancelled(&self, id: &str, token: u64) -> bool {
+        self.cancels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .is_some_and(|(tx, current)| *current == token && *tx.borrow())
     }
 
     pub(super) fn signal_cancel(&self, id: &str) {

@@ -181,8 +181,8 @@ pub fn looks_like_calculation(input: &str) -> bool {
         return false;
     }
     // 1) 明确计算指令:「算一下」或非「计算机」语境下的「计算」,且剥除日期后存在有效算式
-    let has_calc_word = trimmed.contains("算一下")
-        || trimmed.replace("计算机", "").contains("计算");
+    let has_calc_word =
+        trimmed.contains("算一下") || trimmed.replace("计算机", "").contains("计算");
     if has_calc_word {
         let without_dates = strip_date_tokens(trimmed);
         return regex_multi_expr(&without_dates).is_some();
@@ -190,15 +190,18 @@ pub fn looks_like_calculation(input: &str) -> bool {
     // 2) 无指令词时,仅接受「整句就是纯粹四则算式」(允许末尾带 = / ? / ？),
     //    普通叙事里夹杂的日期、区间(10-20分钟)、比分/血量(80/100)绝不触发。
     let core = trimmed
-        .trim_end_matches(|c: char| matches!(c, '=' | '?' | '？' | '。' | ' ' | '\t' | '　'))
+        .trim_end_matches(['=', '?', '？', '。', ' ', '\t', '　'])
         .trim();
     if core.is_empty() || is_date_like(core) {
         return false;
     }
-    if !core
-        .bytes()
-        .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'+' | b'-' | b'*' | b'/' | b'(' | b')' | b' ' | b'\t'))
-    {
+    if !core.bytes().all(|b| {
+        b.is_ascii_digit()
+            || matches!(
+                b,
+                b'.' | b'+' | b'-' | b'*' | b'/' | b'(' | b')' | b' ' | b'\t'
+            )
+    }) {
         return false;
     }
     let compact: String = core.chars().filter(|c| !c.is_whitespace()).collect();
@@ -214,7 +217,9 @@ fn is_date_like(s: &str) -> bool {
             && parts[0].len() == 4
             && (1..=2).contains(&parts[1].len())
             && (1..=2).contains(&parts[2].len())
-            && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         {
             if let (Ok(m), Ok(d)) = (parts[1].parse::<u32>(), parts[2].parse::<u32>()) {
                 if (1..=12).contains(&m) && (1..=31).contains(&d) {

@@ -350,7 +350,9 @@ fn expand_prompt_replace<'a>(
                 }
             }
         }
-        let ch = src[i..].chars().next().unwrap();
+        let Some(ch) = src[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }

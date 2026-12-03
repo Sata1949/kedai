@@ -77,7 +77,9 @@ fn expand_macros_inner(text: &str, ctx: &mut MacroCtx<'_>, readonly: bool) -> St
                         .chars()
                         .all(|c| c == ' ' || c == '\t');
                     let mut j = end + 2;
-                    while j < bytes.len() && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\r') {
+                    while j < bytes.len()
+                        && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\r')
+                    {
                         j += 1;
                     }
                     if line_prefix_blank && j < bytes.len() && bytes[j] == b'\n' {
@@ -306,8 +308,10 @@ fn expand_one(inner: &str, ctx: &mut MacroCtx<'_>) -> String {
                                 false
                             };
                             if !applied {
-                                if let Some(s) =
-                                    av.get_value(k).and_then(|cur| cur.as_str()).map(str::to_string)
+                                if let Some(s) = av
+                                    .get_value(k)
+                                    .and_then(|cur| cur.as_str())
+                                    .map(str::to_string)
                                 {
                                     av.set(k, serde_json::json!(format!("{s}{v}")));
                                 } else {
@@ -670,7 +674,10 @@ mod tests {
         }
         for _ in 0..20 {
             let out = expand_macros("{{random::红,蓝,绿}}", &mut c);
-            assert!(["红", "蓝", "绿"].contains(&out.as_str()), "unexpected: {out}");
+            assert!(
+                ["红", "蓝", "绿"].contains(&out.as_str()),
+                "unexpected: {out}"
+            );
         }
         // setvar / addvar 同步 scopes
         let mut av = AssistantVars::from_value(json!({ "hp": 10 }));
@@ -690,7 +697,10 @@ mod tests {
             "你好{{user}},我是{{char}}{{setvar::hp::999}}{{addvar::tag::X}}{{//note}}!",
             &mut c2,
         );
-        assert_eq!(ro, "你好旅人,我是林晚{{setvar::hp::999}}{{addvar::tag::X}}!");
+        assert_eq!(
+            ro,
+            "你好旅人,我是林晚{{setvar::hp::999}}{{addvar::tag::X}}!"
+        );
         assert_eq!(av.get_value("hp"), Some(&json!(30.0)));
         assert_eq!(vars.get("tag").map(String::as_str), Some("hi!"));
     }

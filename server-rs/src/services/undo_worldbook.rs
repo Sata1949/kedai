@@ -87,7 +87,9 @@ pub(super) fn precheck(snapshot_id: &str, payload: &Value) -> Result<(), String>
         .and_then(Value::as_str)
         .ok_or_else(|| format!("快照 {snapshot_id} 缺世界书目标类型"))?;
     if target_kind != "world_book" && target_kind != "character_book" {
-        return Err(format!("快照 {snapshot_id} 世界书目标类型非法({target_kind})"));
+        return Err(format!(
+            "快照 {snapshot_id} 世界书目标类型非法({target_kind})"
+        ));
     }
     let target_id = payload
         .get("target_id")
@@ -101,7 +103,9 @@ pub(super) fn precheck(snapshot_id: &str, payload: &Value) -> Result<(), String>
     }
     if op == "restore_content" {
         if payload.get("truncated").and_then(Value::as_bool) != Some(false) {
-            return Err(format!("快照 {snapshot_id} 世界书旧内容超限被截断,无法回退"));
+            return Err(format!(
+                "快照 {snapshot_id} 世界书旧内容超限被截断,无法回退"
+            ));
         }
         match payload.get("old_content").and_then(Value::as_str) {
             Some(s) if s.len() <= MAX_SNAPSHOT_FILE_BYTES => {}
@@ -151,8 +155,11 @@ pub(super) fn apply_inverse(
                 }
                 "character_book" => {
                     if let Some(wb) = world_books {
-                        let _ = wb
-                            .update_character_book_entry_content(target_id, entry_id, move |_| old);
+                        let _ = wb.update_character_book_entry_content(
+                            target_id,
+                            entry_id,
+                            move |_| old,
+                        );
                         Ok(())
                     } else {
                         mutate_character_book(db, target_id, |entries| {

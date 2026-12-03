@@ -414,7 +414,8 @@ impl WorldBookService {
                 probability: 100,
                 use_probability: false,
                 role: None,
-                decorators: Vec::new(), st: Default::default(),
+                decorators: Vec::new(),
+                st: Default::default(),
             },
             WorldEntry {
                 id: 1,
@@ -436,7 +437,8 @@ impl WorldBookService {
                 probability: 100,
                 use_probability: false,
                 role: None,
-                decorators: Vec::new(), st: Default::default(),
+                decorators: Vec::new(),
+                st: Default::default(),
             },
         ];
         let grouped = crate::agents::engine::worldbook::collect_world_text_grouped(

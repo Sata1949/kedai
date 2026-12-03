@@ -178,8 +178,14 @@ pub(super) fn trim(
         if !eligible.contains(&index) || is_placeholder(&messages[index].content) {
             continue;
         }
-        let arguments =
-            &mut messages[assistant_index].tool_calls.as_mut().unwrap()[call_index].arguments;
+        let Some(call) = messages[assistant_index]
+            .tool_calls
+            .as_mut()
+            .and_then(|calls| calls.get_mut(call_index))
+        else {
+            continue;
+        };
+        let arguments = &mut call.arguments;
         if arguments.starts_with(TOOL_ARGUMENTS_TRIMMED_PREFIX)
             && !arguments.contains(ARGUMENT_RECORD_MARKER)
         {
@@ -347,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn disabled_switch_preserves_bytes_and_existing_trim_behavior_without_writes() {
+    fn disabled_switch_never_trims_or_writes_to_preserve_cache_prefix() {
         let (_guard, app) = setup();
         app.settings.lock().unwrap().task_context_offload_enabled = false;
         let mut messages = vec![LlmMessage::plain("system", "系统")];
@@ -358,30 +364,28 @@ mod tests {
         trim_round_history(&app.engine, "task:a", 3, &mut messages);
         assert_eq!(bytes(&messages), original);
         assert!(list_packs(&app.db, "a", None, 20).unwrap().is_empty());
-        // 关闭时仍应跑旧裁剪，逐字节对照纯函数，而不是把“关闭卸载”误写成“关闭裁剪”。
-        app.settings.lock().unwrap().tool_history_keep_rounds = 1;
-        let mut expected = messages.clone();
-        trim_tool_history(
-            &mut expected,
-            1,
-            0,
-            &mut TokenService::new(),
-            &app.engine.model(),
-        );
+        // CACHE-TRIM-1 + CTXZIP-1 融合：关闭卸载开关时即便是严格 keep_rounds/budget
+        // 也不得原地改写历史中段，确保模型 prompt 缓存前缀稳定且不写库。
+        {
+            let mut s = app.settings.lock().unwrap();
+            s.tool_history_keep_rounds = 1;
+            s.tool_history_budget_tokens = 1;
+        }
         trim_round_history(&app.engine, "task:a", 3, &mut messages);
-        assert_eq!(bytes(&messages), bytes(&expected));
+        assert_eq!(bytes(&messages), original);
         assert!(list_packs(&app.db, "a", None, 20).unwrap().is_empty());
     }
 
     #[test]
-    fn chat_session_uses_legacy_trim_even_when_switch_enabled() {
+    fn chat_session_never_trims_or_archives_even_when_switch_enabled() {
         let (_guard, app) = setup();
+        app.settings.lock().unwrap().tool_history_keep_rounds = 1;
         let mut messages = vec![LlmMessage::plain("system", "系统")];
-        for id in ["one", "two"] {
+        for id in ["one", "two", "three"] {
             add_round(&mut messages, &[(id, "相同正文")]);
         }
         let original = bytes(&messages);
-        trim_round_history(&app.engine, "chat-session", 2, &mut messages);
+        trim_round_history(&app.engine, "chat-session", 3, &mut messages);
         assert_eq!(bytes(&messages), original);
         assert!(list_packs(&app.db, "a", None, 20).unwrap().is_empty());
     }

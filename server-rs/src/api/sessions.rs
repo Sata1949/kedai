@@ -292,13 +292,7 @@ pub async fn fork_session(
     let title = body.title;
     let res = state
         .db_call(move || {
-            crate::services::session_fork::fork_session(
-                &db,
-                &data_dir,
-                &id,
-                upto,
-                title.as_deref(),
-            )
+            crate::services::session_fork::fork_session(&db, &data_dir, &id, upto, title.as_deref())
         })
         .await;
     match res {
@@ -581,7 +575,11 @@ pub async fn swipe_message(
     } else {
         next_extra.remove("truncated");
     }
-    match swipe.get("thinking").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+    match swipe
+        .get("thinking")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
         Some(t) => {
             next_extra.insert("thinking".into(), json!(t));
         }

@@ -385,11 +385,12 @@ fn apply_edit_preserving_eol(
                 "匹配到 {direct_hits} 处,请给出更长的唯一上下文,或显式 replace_all=true"
             ));
         }
-        let replacement = if crlf_dominant && lf_only_count == 0 && new.contains('\n') && !new.contains("\r\n") {
-            new.replace('\n', "\r\n")
-        } else {
-            new.to_string()
-        };
+        let replacement =
+            if crlf_dominant && lf_only_count == 0 && new.contains('\n') && !new.contains("\r\n") {
+                new.replace('\n', "\r\n")
+            } else {
+                new.to_string()
+            };
         let updated = if replace_all {
             content.replace(old, &replacement)
         } else {
@@ -434,7 +435,8 @@ fn register_glob_tool(registry: &ToolRegistry, deps: Arc<ToolDeps>) {
         ToolDefinition {
             name: GLOB_TOOL.into(),
             description: "按通配模式列出本任务工作区内的文件(相对路径,字典序)。\
-                          `*` 不跨目录、`**` 跨目录(如 src/**/*.rs);.git/target/node_modules 等目录自动排除。"
+                          `*` 只匹配一层，`**/` 匹配零层或多层目录；`**/*` 包含根目录文件。\
+                          .git/target/node_modules 等目录自动排除。"
                 .into(),
             parameters: json!({
                 "type": "object",
@@ -633,21 +635,21 @@ fn walk_files(dir: &Path, f: &mut impl FnMut(&Path)) -> WalkResult {
     walk_tree(dir, EXCLUDED_SEGMENTS, None, &mut |path, _md| f(path))
 }
 
-/// 通配模式 → 正则:先归一分隔符,再 `**/`→`(?:.*/)?`(兼容零层目录,如 `**/*.rs` 命中根下 `main.rs`)、
-/// `**`→`.*`、`*`→`[^/]*`、`?`→`[^/]`,其余字符逐字转义(唯一依赖是仓库既有的 `regex`)。
+/// 只有整段 `**/` 能吃掉分隔符本身，因此 `src/**/*.rs` 也命中 `src/lib.rs`。
+/// 其它星号组合沿用字符级语义；glob 和 grep 共用，不能因过滤工具不同漏掉根文件。
 fn glob_matcher(pattern: &str) -> Result<regex::Regex, String> {
     let normalized = pattern.trim().replace('\\', "/");
     let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
     let mut re = String::from("^");
-    let mut chars = normalized.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut chars = normalized.char_indices().peekable();
+    while let Some((offset, c)) = chars.next() {
         match c {
             '*' => {
-                if chars.peek() == Some(&'*') {
-                    chars.next();
-                    if chars.peek() == Some(&'/') {
-                        chars.next();
-                        re.push_str("(?:.*/)?");
+                if chars.next_if(|(_, next)| *next == '*').is_some() {
+                    if (offset == 0 || normalized.as_bytes()[offset - 1] == b'/')
+                        && chars.next_if(|(_, next)| *next == '/').is_some()
+                    {
+                        re.push_str("(?:[^/]+/)*");
                     } else {
                         re.push_str(".*");
                     }

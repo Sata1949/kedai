@@ -267,7 +267,11 @@ async fn auto_compaction_keeps_prefix_and_freezes_prior_summary() {
     let before_tail = messages_digest(&sid);
     let _ = sse_events(app, &sid, &cid, &big).await;
     let rows2 = compactions(&sid);
-    assert_eq!(rows2.len(), 2, "投影 token 再次越线时应新增一行增量摘要(不是覆盖旧行)");
+    assert_eq!(
+        rows2.len(),
+        2,
+        "投影 token 再次越线时应新增一行增量摘要(不是覆盖旧行)"
+    );
     assert_eq!(
         rows2[0],
         (upto1, summary1.clone()),

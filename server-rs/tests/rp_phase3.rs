@@ -142,7 +142,10 @@ async fn continue_assistant_appends_in_place_updates_swipe_and_clears_flags() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "续写应返回 200 SSE: {sse}");
-    assert!(sse.contains("\"type\":\"finish\""), "应包含 finish 事件: {sse}");
+    assert!(
+        sse.contains("\"type\":\"finish\""),
+        "应包含 finish 事件: {sse}"
+    );
 
     let msgs = state.sessions.get_messages(&session.id);
     assert_eq!(msgs.len(), 2, "续写不得新增 user 或 assistant 消息行");
@@ -194,7 +197,12 @@ async fn fork_and_rename_session_http_endpoints_work_and_guard_active_runs() {
     let session = state.sessions.create(&cid, Some("原线")).unwrap();
     let m1 = state
         .sessions
-        .add_message(&session.id, "assistant", "第一楼", json!({"mvu": {"stat_data": {"aff": 10}}}))
+        .add_message(
+            &session.id,
+            "assistant",
+            "第一楼",
+            json!({"mvu": {"stat_data": {"aff": 10}}}),
+        )
         .unwrap();
     let m2 = state
         .sessions
@@ -202,7 +210,12 @@ async fn fork_and_rename_session_http_endpoints_work_and_guard_active_runs() {
         .unwrap();
     let _m3 = state
         .sessions
-        .add_message(&session.id, "assistant", "坏结局", json!({"mvu": {"stat_data": {"aff": -50}}}))
+        .add_message(
+            &session.id,
+            "assistant",
+            "坏结局",
+            json!({"mvu": {"stat_data": {"aff": -50}}}),
+        )
         .unwrap();
 
     // 1. 重命名
@@ -260,7 +273,10 @@ async fn fork_and_rename_session_http_endpoints_work_and_guard_active_runs() {
     assert_eq!(forked_msgs.len(), 2);
     assert_eq!(forked_msgs[0].content, m1.content);
     assert_eq!(forked_msgs[1].content, m2.content);
-    assert_eq!(state.sessions.load_assistant_vars(forked_id).tree()["aff"], 10);
+    assert_eq!(
+        state.sessions.load_assistant_vars(forked_id).tree()["aff"],
+        10
+    );
 }
 
 #[tokio::test]
@@ -280,7 +296,12 @@ async fn compaction_keep_recent_allows_floor_two() {
     for i in 1..=3 {
         state
             .sessions
-            .add_message(&session.id, if i % 2 == 1 { "user" } else { "assistant" }, &format!("第{i}条"), json!({}))
+            .add_message(
+                &session.id,
+                if i % 2 == 1 { "user" } else { "assistant" },
+                &format!("第{i}条"),
+                json!({}),
+            )
             .unwrap();
     }
     let (prev_mode, prev_keep) = {
@@ -296,9 +317,8 @@ async fn compaction_keep_recent_allows_floor_two() {
         s.compaction_mode = prev_mode;
         s.compaction_keep_recent = prev_keep;
     }
-    assert_eq!(
+    assert!(
         compacted.unwrap(),
-        true,
         "3 条历史 + compaction_keep_recent=2 必须能触发压缩(旧实现被锁死在 4)"
     );
 }

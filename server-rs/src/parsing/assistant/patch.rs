@@ -173,7 +173,11 @@ pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
                     continue;
                 }
                 let Some(val) = obj.get("value").cloned() else {
-                    tracing::warn!(op = op.as_str(), path = path.as_str(), "MVU 补丁缺少 value,已跳过");
+                    tracing::warn!(
+                        op = op.as_str(),
+                        path = path.as_str(),
+                        "MVU 补丁缺少 value,已跳过"
+                    );
                     continue;
                 };
                 ops.push(PatchOp::Replace {
@@ -215,7 +219,11 @@ pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
                         reason: None,
                     });
                 } else {
-                    tracing::warn!(op = op.as_str(), path = path.as_str(), "MVU add/addvar 补丁缺少 value,已跳过");
+                    tracing::warn!(
+                        op = op.as_str(),
+                        path = path.as_str(),
+                        "MVU add/addvar 补丁缺少 value,已跳过"
+                    );
                 }
             }
             "remove" => {
@@ -245,7 +253,10 @@ pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
     }
     if ops.is_empty() {
         if !arr.is_empty() {
-            tracing::warn!(count = arr.len(), "MVU patches 数组全部条目无效,未产生任何补丁");
+            tracing::warn!(
+                count = arr.len(),
+                "MVU patches 数组全部条目无效,未产生任何补丁"
+            );
         }
         None
     } else {
@@ -673,7 +684,8 @@ mod tests {
         );
 
         // 字符串化 + Markdown 代码围栏 patches 参数
-        let fenced_str = json!("```json\n[{\"op\":\"addvar\",\"path\":\"/金币\",\"value\":10}]\n```");
+        let fenced_str =
+            json!("```json\n[{\"op\":\"addvar\",\"path\":\"/金币\",\"value\":10}]\n```");
         let ops2 = parse_patch_array(&fenced_str).expect("应解析字符串化围栏 patches");
         assert_eq!(
             ops2,

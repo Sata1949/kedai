@@ -361,7 +361,7 @@ impl ToolRegistry {
                 let snap_args = args.clone();
                 let snap_ctx = ctx.clone();
                 let snap_identity = identity.clone();
-                tokio::task::spawn_blocking(move || {
+                crate::models::data_activity::spawn_blocking(move || {
                     undo.snapshot_before(&snap_name, &snap_args, &snap_ctx, snap_identity.as_ref())
                 })
                 .await
@@ -397,10 +397,13 @@ impl ToolRegistry {
         };
         // 剥离仅供 UndoService 消费的内部 _undo 元数据,避免旧正文泄露进 LLM/SSE
         let output = if name == "worldbook_update" {
-            serde_json::from_str::<Value>(&output).ok().and_then(|mut v| {
-                v.as_object_mut()?.remove("_undo");
-                Some(v.to_string())
-            }).unwrap_or(output)
+            serde_json::from_str::<Value>(&output)
+                .ok()
+                .and_then(|mut v| {
+                    v.as_object_mut()?.remove("_undo");
+                    Some(v.to_string())
+                })
+                .unwrap_or(output)
         } else {
             output
         };

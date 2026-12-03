@@ -224,6 +224,7 @@ mod tests {
             step_budget: None,
             semantic_guard: None,
             response_format: None,
+            focused_action: false,
         };
         let step = PlanStep {
             tools: Some(vec!["read".into()]),
@@ -260,6 +261,7 @@ mod tests {
             step_budget: None,
             semantic_guard: None,
             response_format: None,
+            focused_action: false,
         };
 
         // 宽松档:两个字段都带上
@@ -381,7 +383,10 @@ mod tests {
 
         for (action, generates) in [("direct", Some(true)), ("direct", None)] {
             let msgs = run(action, generates);
-            assert_eq!(msgs[0].content, "BASE", "顶层 system 前缀不得被步骤指令改写");
+            assert_eq!(
+                msgs[0].content, "BASE",
+                "顶层 system 前缀不得被步骤指令改写"
+            );
             let tail = msgs.last().expect("应尾部追加步骤消息");
             assert_eq!(tail.role, "system");
             assert!(

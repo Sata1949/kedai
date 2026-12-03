@@ -224,7 +224,11 @@ fn contains_with_boundary(haystack: &str, needle: &str, whole_word: bool) -> boo
             return true;
         }
         // 推进到下一个 UTF-8 字符边界
-        let step = haystack[pos..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        let step = haystack[pos..]
+            .chars()
+            .next()
+            .map(|c| c.len_utf8())
+            .unwrap_or(1);
         start = pos + step;
     }
     false
@@ -288,17 +292,17 @@ pub(crate) fn entry_matches_texts_st(
         }
     }
     // 若未传入预构建小写池且大小写不敏感的非正则匹配需要多 key 复用,局部构建一次
-    let owned_lowered: Option<Vec<String>> = if lowered.is_none() && !e.use_regex && !e.case_sensitive
-    {
-        let has_plain = e
-            .keys
-            .iter()
-            .chain(e.keys_secondary.iter())
-            .any(|k| !k.trim().is_empty() && parse_js_regex_literal(k).1.is_none());
-        has_plain.then(|| texts.iter().map(|t| t.to_lowercase()).collect())
-    } else {
-        None
-    };
+    let owned_lowered: Option<Vec<String>> =
+        if lowered.is_none() && !e.use_regex && !e.case_sensitive {
+            let has_plain = e
+                .keys
+                .iter()
+                .chain(e.keys_secondary.iter())
+                .any(|k| !k.trim().is_empty() && parse_js_regex_literal(k).1.is_none());
+            has_plain.then(|| texts.iter().map(|t| t.to_lowercase()).collect())
+        } else {
+            None
+        };
     let lower_ref = lowered.or(owned_lowered.as_deref());
     let match_one = |k: &str| {
         key_matches_pool(
@@ -403,15 +407,31 @@ mod tests {
         // 1: NOT_ALL
         let not_all = make(1);
         assert!(entry_matches_texts_st(&not_all, &["学院食堂".into()], None));
-        assert!(!entry_matches_texts_st(&not_all, &["夜晚的学院食堂".into()], None));
+        assert!(!entry_matches_texts_st(
+            &not_all,
+            &["夜晚的学院食堂".into()],
+            None
+        ));
         // 2: NOT_ANY
         let not_any = make(2);
         assert!(entry_matches_texts_st(&not_any, &["学院广场".into()], None));
-        assert!(!entry_matches_texts_st(&not_any, &["学院食堂".into()], None));
+        assert!(!entry_matches_texts_st(
+            &not_any,
+            &["学院食堂".into()],
+            None
+        ));
         // 3: AND_ALL
         let and_all = make(3);
-        assert!(!entry_matches_texts_st(&and_all, &["学院食堂".into()], None));
-        assert!(entry_matches_texts_st(&and_all, &["夜晚的学院食堂".into()], None));
+        assert!(!entry_matches_texts_st(
+            &and_all,
+            &["学院食堂".into()],
+            None
+        ));
+        assert!(entry_matches_texts_st(
+            &and_all,
+            &["夜晚的学院食堂".into()],
+            None
+        ));
     }
 
     #[test]

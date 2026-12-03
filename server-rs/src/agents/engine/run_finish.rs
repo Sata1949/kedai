@@ -208,10 +208,13 @@ impl AgentEngine {
             .get("swipe_id")
             .and_then(|v| v.as_u64())
             .map(|v| v as usize);
-        let entry_snapshot = build_swipe_entry(active_swipe.unwrap_or(0), &merged_content, &final_extra, ts);
+        let entry_snapshot =
+            build_swipe_entry(active_swipe.unwrap_or(0), &merged_content, &final_extra, ts);
         if let Some(swipes) = final_extra.get_mut("swipes").and_then(|v| v.as_array_mut()) {
             if !swipes.is_empty() {
-                let idx = active_swipe.unwrap_or(swipes.len() - 1).min(swipes.len() - 1);
+                let idx = active_swipe
+                    .unwrap_or(swipes.len() - 1)
+                    .min(swipes.len() - 1);
                 let mut updated = entry_snapshot;
                 updated["swipe_id"] = json!(idx);
                 swipes[idx] = updated;
@@ -279,7 +282,13 @@ impl AgentEngine {
                 rec
             })
         } else if let Some(regenerate_id) = req.regenerate_assistant_id {
-            self.upsert_regenerated_message(session_id, regenerate_id, clean_content, &mut extra, ts)
+            self.upsert_regenerated_message(
+                session_id,
+                regenerate_id,
+                clean_content,
+                &mut extra,
+                ts,
+            )
         } else {
             self.sessions
                 .add_message(session_id, "assistant", clean_content, extra.clone())
@@ -328,7 +337,12 @@ impl AgentEngine {
             .unwrap_or(ts);
         let mut swipes: Vec<Value> = match original.extra.get("swipes").and_then(|s| s.as_array()) {
             Some(arr) if !arr.is_empty() => arr.clone(),
-            _ => vec![build_swipe_entry(0, &original.content, &original.extra, orig_ts)],
+            _ => vec![build_swipe_entry(
+                0,
+                &original.content,
+                &original.extra,
+                orig_ts,
+            )],
         };
         let last_content = swipes
             .last()
@@ -361,7 +375,7 @@ impl AgentEngine {
         let usage = total_usage.clone();
         // 阻塞任务失败(线程池关闭/任务 panic)此前被 `let _ =` 吞掉:用量静默丢失,
         // 调用方无从察觉。改为留痕(不阻断生成收尾;2026-09-13 批次 3.7)。
-        if let Err(e) = tokio::task::spawn_blocking(move || {
+        if let Err(e) = crate::models::data_activity::spawn_blocking(move || {
             Self::record_usage_sync(&db, &sid, &usage);
         })
         .await
@@ -607,18 +621,9 @@ mod tests {
             strip_protocol_tags_lossy("正文<UpdateVariable>_.set('aff', 10, 20"),
             "正文"
         );
-        assert_eq!(
-            strip_protocol_tags_lossy("正文<StatusBar>HP: 80"),
-            "正文"
-        );
-        assert_eq!(
-            strip_protocol_tags_lossy("正文<UpdateVariable"),
-            "正文"
-        );
-        assert_eq!(
-            strip_protocol_tags_lossy("<StatusBar>仅状态栏未闭合"),
-            ""
-        );
+        assert_eq!(strip_protocol_tags_lossy("正文<StatusBar>HP: 80"), "正文");
+        assert_eq!(strip_protocol_tags_lossy("正文<UpdateVariable"), "正文");
+        assert_eq!(strip_protocol_tags_lossy("<StatusBar>仅状态栏未闭合"), "");
     }
 
     /// P0-3:build_swipe_entry 快照 mvu / status_bar / truncated

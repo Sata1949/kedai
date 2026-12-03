@@ -495,7 +495,11 @@ impl UndoService {
             mut payload,
             ..
         } = stager;
-        match payload.get("kind").and_then(|v| v.as_str()) {
+        let kind = payload
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        match kind.as_deref() {
             Some("bubble_insert") => {
                 let mid = serde_json::from_str::<Value>(tool_output)
                     .ok()
@@ -523,10 +527,10 @@ impl UndoService {
                 };
                 payload["inserted_id"] = json!(inserted);
             }
-            Some("worldbook_update") => {
-                if !undo_worldbook::finalize_payload(&mut payload, &mut label, tool_output) {
-                    return None;
-                }
+            Some("worldbook_update")
+                if !undo_worldbook::finalize_payload(&mut payload, &mut label, tool_output) =>
+            {
+                return None;
             }
             _ => {}
         }
@@ -755,7 +759,11 @@ impl UndoService {
         character_id: &str,
         payload: &Value,
     ) -> Result<(), String> {
-        match payload.get("kind").and_then(|v| v.as_str()) {
+        let kind = payload
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        match kind.as_deref() {
             Some("files") => {
                 let entries = payload
                     .get("entries")
@@ -818,13 +826,11 @@ impl UndoService {
                     .map_err(|e| format!("删除记忆 #{mid} 失败: {e}"))?;
                 Ok(())
             }
-            Some("worldbook_update") => {
-                undo_worldbook::apply_inverse(
-                    &self.db,
-                    self.world_books.get().map(Arc::as_ref),
-                    payload,
-                )
-            }
+            Some("worldbook_update") => undo_worldbook::apply_inverse(
+                &self.db,
+                self.world_books.get().map(Arc::as_ref),
+                payload,
+            ),
             _ => Err("未知快照类型,无法回退".into()),
         }
     }

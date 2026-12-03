@@ -773,13 +773,40 @@ mod tests {
             LlmMessage::plain("user", "M3"),
         ];
         let inserts = vec![
-            (InjectInsertion::Depth { depth: 0, role: "system".into() }, "D0".into()),
-            (InjectInsertion::Depth { depth: 1, role: "system".into() }, "D1-A".into()),
-            (InjectInsertion::Depth { depth: 1, role: "user".into() }, "D1-B".into()),
-            (InjectInsertion::Depth { depth: 99, role: "system".into() }, "TOP".into()),
+            (
+                InjectInsertion::Depth {
+                    depth: 0,
+                    role: "system".into(),
+                },
+                "D0".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 1,
+                    role: "system".into(),
+                },
+                "D1-A".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 1,
+                    role: "user".into(),
+                },
+                "D1-B".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 99,
+                    role: "system".into(),
+                },
+                "TOP".into(),
+            ),
         ];
         apply_inject_insertions(&mut msgs, &inserts);
         let seq: Vec<&str> = msgs.iter().map(|m| m.content.as_str()).collect();
-        assert_eq!(seq, vec!["SYS", "TOP", "M0", "M1", "M2", "D1-A", "D1-B", "M3", "D0"]);
+        assert_eq!(
+            seq,
+            vec!["SYS", "TOP", "M0", "M1", "M2", "D1-A", "D1-B", "M3", "D0"]
+        );
     }
 }

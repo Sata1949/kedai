@@ -53,7 +53,10 @@ fn cleanup_message_scope_variables<P: rusqlite::Params>(
     ps: P,
 ) {
     if let Err(e) = conn.execute(&message_scope_cleanup_sql(filter), ps) {
-        tracing::warn!(error = e.to_string(), "消息作用域变量清理失败(不阻断消息删除)");
+        tracing::warn!(
+            error = e.to_string(),
+            "消息作用域变量清理失败(不阻断消息删除)"
+        );
     }
 }
 
@@ -289,9 +292,18 @@ impl SessionService {
                 }
             }
         };
-        run(&message_scope_cleanup_sql("session_id = ?1"), "message 作用域变量");
-        run("DELETE FROM undo_snapshots WHERE session_id = ?1", "回退快照");
-        run("DELETE FROM kaleido_changelog WHERE session_id = ?1", "契约变更日志");
+        run(
+            &message_scope_cleanup_sql("session_id = ?1"),
+            "message 作用域变量",
+        );
+        run(
+            "DELETE FROM undo_snapshots WHERE session_id = ?1",
+            "回退快照",
+        );
+        run(
+            "DELETE FROM kaleido_changelog WHERE session_id = ?1",
+            "契约变更日志",
+        );
         match first_err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -427,7 +439,10 @@ impl SessionService {
         let before = self.get_message(session_id, id)?;
         let mut extra = before.extra.as_object().cloned().unwrap_or_default();
         extra.insert("edited".to_string(), serde_json::json!(true));
-        let active_swipe = extra.get("swipe_id").and_then(|v| v.as_u64()).map(|v| v as usize);
+        let active_swipe = extra
+            .get("swipe_id")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
         if let Some(swipes) = extra.get_mut("swipes").and_then(|v| v.as_array_mut()) {
             if !swipes.is_empty() {
                 let idx = active_swipe.unwrap_or(swipes.len() - 1);
@@ -601,7 +616,11 @@ impl SessionService {
             "DELETE FROM session_compactions WHERE session_id = ?1 AND upto_message_id >= ?2",
             params![session_id, anchor_id],
         );
-        if tx.commit().is_ok() { deleted } else { 0 }
+        if tx.commit().is_ok() {
+            deleted
+        } else {
+            0
+        }
     }
 
     /// 清空会话消息及伴生状态(同事务清理 message 作用域变量、压缩摘要、会话变量、变量树与 kaleido 运行态)。
@@ -610,7 +629,10 @@ impl SessionService {
         let Ok(tx) = conn.transaction() else {
             return;
         };
-        let _ = tx.execute(&message_scope_cleanup_sql("session_id = ?1"), params![session_id]);
+        let _ = tx.execute(
+            &message_scope_cleanup_sql("session_id = ?1"),
+            params![session_id],
+        );
         for sql in [
             "DELETE FROM messages WHERE session_id = ?1",
             "DELETE FROM session_compactions WHERE session_id = ?1",

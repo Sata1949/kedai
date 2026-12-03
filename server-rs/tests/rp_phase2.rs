@@ -54,7 +54,13 @@ async fn upload_card(app: &axum::Router, card: Value) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
-async fn sse_events(app: &axum::Router, sid: &str, cid: &str, message: &str, mode: &str) -> Vec<Value> {
+async fn sse_events(
+    app: &axum::Router,
+    sid: &str,
+    cid: &str,
+    message: &str,
+    mode: &str,
+) -> Vec<Value> {
     let body = json!({
         "session_id": sid,
         "character_id": cid,
@@ -117,7 +123,13 @@ async fn deferred_archive_runs_after_finish_and_worldbook_update_is_undoable() {
         }
     });
     let cid = upload_card(app, card).await;
-    let (s, sess) = send_json(app, "POST", "/api/chat/sessions", json!({ "character_id": cid })).await;
+    let (s, sess) = send_json(
+        app,
+        "POST",
+        "/api/chat/sessions",
+        json!({ "character_id": cid }),
+    )
+    .await;
     assert_eq!(s, StatusCode::CREATED);
     let sid = sess["id"].as_str().unwrap().to_string();
 
@@ -151,14 +163,23 @@ async fn deferred_archive_runs_after_finish_and_worldbook_update_is_undoable() {
         .iter()
         .find(|e| e["type"] == "tool_result" && e["name"] == "worldbook_update")
         .expect("应有 worldbook_update 的 tool_result");
-    assert!(tr["output"].get("_undo").is_none(), "内部 _undo 元数据不得泄露到 SSE");
+    assert!(
+        tr["output"].get("_undo").is_none(),
+        "内部 _undo 元数据不得泄露到 SSE"
+    );
     let snap_id = tr["snapshot_id"]
         .as_str()
         .expect("worldbook_update 应生成回退 snapshot_id")
         .to_string();
 
     // 确认世界书已被更新
-    let (st, wb) = send_json(app, "GET", &format!("/api/characters/{cid}/world-entries"), json!(null)).await;
+    let (st, wb) = send_json(
+        app,
+        "GET",
+        &format!("/api/characters/{cid}/world-entries"),
+        json!(null),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     let content_after = wb["entries"][0]["content"].as_str().unwrap();
     assert!(content_after.contains("营地遭到暴风雨袭击"));
@@ -171,9 +192,19 @@ async fn deferred_archive_runs_after_finish_and_worldbook_update_is_undoable() {
         json!({}),
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "worldbook_update 回退应成功: {restored}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "worldbook_update 回退应成功: {restored}"
+    );
 
-    let (_, wb_restored) = send_json(app, "GET", &format!("/api/characters/{cid}/world-entries"), json!(null)).await;
+    let (_, wb_restored) = send_json(
+        app,
+        "GET",
+        &format!("/api/characters/{cid}/world-entries"),
+        json!(null),
+    )
+    .await;
     assert_eq!(
         wb_restored["entries"][0]["content"],
         json!("营地风平浪静"),
@@ -198,12 +229,30 @@ async fn deferred_archive_runs_after_finish_and_worldbook_update_is_undoable() {
         .expect("新建路径应有 tool_result");
     assert_eq!(tr2["output"]["action"], json!("created"));
     let snap2 = tr2["snapshot_id"].as_str().expect("新建路径应产生回退快照");
-    let (_, wb_created) = send_json(app, "GET", &format!("/api/characters/{cid}/world-entries"), json!(null)).await;
+    let (_, wb_created) = send_json(
+        app,
+        "GET",
+        &format!("/api/characters/{cid}/world-entries"),
+        json!(null),
+    )
+    .await;
     assert_eq!(wb_created["entries"].as_array().unwrap().len(), 2);
 
-    let (st2, _) = send_json(app, "POST", &format!("/api/undo/{snap2}/restore"), json!({})).await;
+    let (st2, _) = send_json(
+        app,
+        "POST",
+        &format!("/api/undo/{snap2}/restore"),
+        json!({}),
+    )
+    .await;
     assert_eq!(st2, StatusCode::OK);
-    let (_, wb_after_delete) = send_json(app, "GET", &format!("/api/characters/{cid}/world-entries"), json!(null)).await;
+    let (_, wb_after_delete) = send_json(
+        app,
+        "GET",
+        &format!("/api/characters/{cid}/world-entries"),
+        json!(null),
+    )
+    .await;
     assert_eq!(
         wb_after_delete["entries"].as_array().unwrap().len(),
         1,
@@ -221,8 +270,20 @@ async fn outline_and_relations_files_are_isolated_per_session() {
         json!({ "name": "双线角色", "description": "隔离测试", "first_mes": "你好" }),
     )
     .await;
-    let (_, s1) = send_json(app, "POST", "/api/chat/sessions", json!({ "character_id": cid })).await;
-    let (_, s2) = send_json(app, "POST", "/api/chat/sessions", json!({ "character_id": cid })).await;
+    let (_, s1) = send_json(
+        app,
+        "POST",
+        "/api/chat/sessions",
+        json!({ "character_id": cid }),
+    )
+    .await;
+    let (_, s2) = send_json(
+        app,
+        "POST",
+        "/api/chat/sessions",
+        json!({ "character_id": cid }),
+    )
+    .await;
     let sid1 = s1["id"].as_str().unwrap().to_string();
     let sid2 = s2["id"].as_str().unwrap().to_string();
 
@@ -304,8 +365,18 @@ async fn outline_and_relations_files_are_isolated_per_session() {
 async fn swipe_restores_thinking_and_returns_extra() {
     let _g = test_lock().await;
     let (app, handles) = app_with_handles();
-    let cid = upload_card(app, json!({ "name": "思考卡", "description": "d", "first_mes": "hi" })).await;
-    let (_, s) = send_json(app, "POST", "/api/chat/sessions", json!({ "character_id": cid })).await;
+    let cid = upload_card(
+        app,
+        json!({ "name": "思考卡", "description": "d", "first_mes": "hi" }),
+    )
+    .await;
+    let (_, s) = send_json(
+        app,
+        "POST",
+        "/api/chat/sessions",
+        json!({ "character_id": cid }),
+    )
+    .await;
     let sid = s["id"].as_str().unwrap().to_string();
 
     let m = handles
