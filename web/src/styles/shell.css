@@ -236,7 +236,7 @@
   border-top: 3px solid var(--sv-pink);
 }
 
-/* 用户消息:黑底白字(纯展示容器,按阴影规则不挂投影——黑块本身即至上主义实体) */
+/* 任务指令继续用深底；角色扮演的纸签在 ChatMessageItem 内单独排版。 */
 .sv-msg.user .sv-msg-bubble {
   background: var(--sv-ink);
   color: var(--sv-white);

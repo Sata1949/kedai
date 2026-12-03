@@ -23,6 +23,7 @@ import ChatTopbar from './ChatTopbar.vue';
 import RenderPanelHost from './RenderPanelHost.vue';
 const CardScriptButtonsBar = defineAsyncComponent(() => import('./CardScriptButtonsBar.vue'));
 const GreetingPickerModal = defineAsyncComponent(() => import('./GreetingPickerModal.vue'));
+import TitleText from './TitleText.vue';
 /** 环境层懒加载:shader/WebGL 生命周期不进首屏 index chunk(预算见 check-bundle)。 */
 const AmbientField = defineAsyncComponent(() => import('./AmbientField.vue'));
 
@@ -40,7 +41,7 @@ const renderScriptHash = computed(() => `${currentScriptHash.value}:${renderScri
 /** 空态快捷角色:最多 3 个,复用列表已有数据,不额外请求 */
 const quickStartCharacters = computed(() => characters.value.slice(0, 3));
 
-/** 会话标题(空态 meta 与有消息时的 masthead 共用) */
+/** 会话标题放在正文页眉，不与顶栏的角色名混排。 */
 const currentSessionTitle = computed(
   () => sessions.value.find((s) => s.id === currentSessionId.value)?.title || '当前会话',
 );
@@ -435,7 +436,7 @@ function bindRowRef(id: number, target: unknown): void {
 </script>
 
 <template>
-  <section class="flex min-h-0 min-w-0 flex-1 flex-col">
+  <section class="sv-roleplay-view flex min-h-0 min-w-0 flex-1 flex-col">
     <!-- 顶栏(含渲染引导条):会话/开场/渲染开关/JS 授权/Agent 面板/token 统计 -->
     <ChatTopbar @open-greeting-picker="openGreetingPicker" />
 
@@ -544,11 +545,11 @@ function bindRowRef(id: number, target: unknown): void {
         <!-- 有消息时只展示会话与条数；角色留在顶栏，模型留在输入区。 -->
         <div v-else class="sv-chat-masthead">
           <div class="sv-chat-masthead-main">
-            <span class="sv-chat-masthead-kicker">当前会话</span>
-            <h2 class="sv-chat-masthead-title truncate" :title="currentSessionTitle">{{ currentSessionTitle }}</h2>
+            <span class="sv-chat-masthead-kicker">角色扮演 / 当前会话</span>
+            <h2 class="sv-chat-masthead-title"><TitleText :text="currentSessionTitle" /></h2>
           </div>
           <div class="sv-chat-masthead-meta">
-            <span class="sv-tnum">{{ messages.length }} 条消息</span>
+            <span>{{ messages.length }} 条消息</span>
           </div>
         </div>
 
@@ -581,7 +582,7 @@ function bindRowRef(id: number, target: unknown): void {
         <!-- 思考中占位:流式 assistant 气泡已出现时隐藏,避免出现双气泡 -->
         <div
           v-if="generating && !(messages.length && messages[messages.length - 1].role === 'assistant' && messages[messages.length - 1].streaming)"
-          class="sv-msg assistant"
+          class="sv-msg assistant sv-chat-thinking"
         >
           <span class="sv-avatar char">
             <template v-if="avatarUrl"><img :src="avatarUrl" alt="" /></template>
@@ -674,10 +675,10 @@ function bindRowRef(id: number, target: unknown): void {
     radial-gradient(72% 56% at 80% 10%, color-mix(in srgb, var(--sv-pink) 12%, transparent), transparent 72%),
     radial-gradient(58% 48% at 14% 92%, color-mix(in srgb, var(--sv-blue) 4%, transparent), transparent 76%);
 }
-.sv-stage :deep(.sv-canvas) {
-  position: relative;
-  z-index: 1;
-}
+.sv-stage :deep(.sv-canvas) { position: relative; z-index: 1; }
+.sv-roleplay-view { --chat-avatar-size: var(--space-8); --chat-avatar-gap: var(--space-3); }
+.sv-chat-thinking { gap: var(--chat-avatar-gap); }
+.sv-chat-thinking > .sv-avatar { width: var(--chat-avatar-size); height: var(--chat-avatar-size); }
 
 /* 回到底部:离底 >400px 才出现;不参与阅读路径,只在需要时给一个明确出口 */
 .sv-scroll-bottom {
@@ -749,19 +750,19 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-start-title {
-  max-width: 16ch;
   margin: var(--space-4) 0 var(--space-3);
-  font-family: var(--font-display);
-  font-size: clamp(28px, 3.4vw, 38px);
-  line-height: 1.12;
-  letter-spacing: -0.01em;
+  font: 620 var(--text-2xl)/var(--lh-tight) var(--font-reading-title);
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-wrap: balance;
 }
 .sv-start-desc {
-  max-width: 52ch;
+  max-width: 32em;
   margin: 0;
-  font-size: var(--text-base);
-  line-height: var(--lh-prose);
+  font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
   color: var(--sv-ink-dim);
+  line-break: strict;
+  text-wrap: pretty;
 }
 .sv-start-meta {
   display: grid;
@@ -928,43 +929,43 @@ function bindRowRef(id: number, target: unknown): void {
   color: var(--sv-ink-faint);
 }
 
-/* 有消息:masthead 给对话一个清晰的章节起点 */
+/* 页眉与角色正文共用左侧槽位；计数留在右边，长题名可完整折行。 */
 .sv-chat-masthead {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
   max-width: var(--measure-chat);
   margin: 0 auto var(--space-6);
-  padding-bottom: var(--space-3);
-  border-bottom: var(--bw) solid var(--sv-ink);
+  padding-inline-start: calc(var(--chat-avatar-size) + var(--chat-avatar-gap));
+  padding-block-end: var(--space-4);
+  border-bottom: var(--bw-hair) solid var(--sv-line);
 }
-.sv-chat-masthead-main { min-width: 0; flex: 1; }
-.sv-chat-masthead-kicker {
-  font-size: var(--text-2xs);
-  letter-spacing: 0.18em;
+.sv-chat-masthead-kicker, .sv-chat-masthead-meta {
   color: var(--sv-ink-faint);
-  text-transform: uppercase;
+  font: 500 var(--text-sm)/var(--lh-ui) var(--font-reading-body);
 }
-.sv-chat-masthead-title {
-  margin: var(--space-1) 0 0;
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  line-height: var(--lh-tight);
-}
-.sv-chat-masthead-meta {
+.sv-chat-masthead-kicker {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--space-2);
   font-size: var(--text-xs);
-  color: var(--sv-ink-faint);
+  letter-spacing: .045em;
 }
-.sv-chat-masthead-meta span + span {
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--sv-line);
+.sv-chat-masthead-kicker::before {
+  content: '';
+  width: var(--space-5);
+  height: var(--bw-hair);
+  background: var(--sv-accent);
 }
+.sv-chat-masthead-title {
+  margin: var(--space-1-5) 0 0;
+  font: 620 var(--text-2xl)/var(--lh-tight) var(--font-reading-title);
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.sv-chat-masthead-meta { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1099px) {
   .sv-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
@@ -977,17 +978,13 @@ function bindRowRef(id: number, target: unknown): void {
   /* 手机版观感(2026-11-06 第二遍):把桌面「编辑部」的粗横线/三栏表格收成一条
      安静的元信息,并用 16px 页边距与 20–32px 的段落节奏换呼吸感。目标不是把
      桌面版缩小,而是让手机首屏只留「角色名 → 一句说明 → 一个主动作 → 角色索引」。 */
-  .sv-canvas { padding: var(--space-4) var(--space-4) var(--space-6); }
+  .sv-roleplay-view { --chat-avatar-size: var(--space-6); --chat-avatar-gap: var(--space-2); }
+  .sv-stage :deep(.sv-canvas) { padding: var(--space-3) var(--space-3-5) var(--space-6); }
   .sv-start { margin: 0; padding: 0 0 var(--space-6); border-top: 0; }
   .sv-start-grid { gap: var(--space-8); }
   .sv-start-kicker { margin-top: var(--space-1); }
-  .sv-start-title {
-    max-width: none;
-    margin: var(--space-3) 0 var(--space-2);
-    font-size: 28px;
-    line-height: 1.2;
-  }
-  .sv-start-desc { max-width: 34ch; font-size: var(--text-sm); line-height: 1.8; }
+  .sv-start-title { margin: var(--space-3) 0 var(--space-2); font-size: var(--text-xl); }
+  .sv-start-desc { max-width: 34ch; }
   /* 三栏表格改为一行元信息:不再给「模型/连接/会话」各画一格 */
   .sv-start-meta {
     display: flex;
@@ -1034,22 +1031,8 @@ function bindRowRef(id: number, target: unknown): void {
     letter-spacing: 0;
   }
   .sv-start-cast-note { display: none; }
-  /* 有消息时的页头:两行 + 一条发丝线,不再用 2px 黑杠 */
-  .sv-chat-masthead {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin-bottom: var(--space-4);
-    padding-bottom: var(--space-2);
-    border-bottom: 1px solid var(--sv-line-strong);
-  }
-  .sv-chat-masthead-kicker { display: none; }
-  .sv-chat-masthead-title { margin: 0; font-size: var(--text-md); }
-  .sv-chat-masthead-meta {
-    justify-content: flex-start;
-    gap: var(--space-1-5);
-    font-size: var(--text-2xs);
-  }
-  .sv-chat-masthead-meta span + span { padding-left: var(--space-1-5); }
+  .sv-chat-masthead { margin-bottom: var(--space-4); padding-block-end: var(--space-2); }
+  .sv-chat-masthead-title { font-size: var(--text-xl); }
+  .sv-chat-masthead-meta { font-size: var(--text-xs); }
 }
 </style>

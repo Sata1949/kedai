@@ -19,7 +19,13 @@ vi.stubGlobal('localStorage', {
 
 vi.mock('../api', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../api')>();
-  return { ...orig, listModels: vi.fn().mockResolvedValue([]), getSlashCommands: vi.fn().mockResolvedValue([]) };
+  return {
+    ...orig,
+    listModels: vi.fn().mockResolvedValue([]),
+    listSlashCommands: vi.fn().mockResolvedValue([]),
+    listQuickReplies: vi.fn().mockResolvedValue([]),
+    listRegexScripts: vi.fn().mockResolvedValue([]),
+  };
 });
 
 // 脚本沙箱:避免真实创建 iframe / 沙箱 realm
@@ -79,6 +85,25 @@ describe('ChatWindow 组件(阶段 A 补测)', () => {
     // 空态消失(无角色时消息区可能仍受其他条件约束,故断言「与初始不同」而非绝对不存在)
     expect(before).toBe(true);
     expect(wrapper.text()).not.toContain('先选一个角色');
+  });
+
+  it('完整显示中英混排的会话标题，代码和数字单位不被拆开', async () => {
+    const { store, wrapper } = mountWindow();
+    const title = '雾汀岛观测日记：北岸灯塔第 07 封回信（TIDE-07）';
+    const when = '2026-01-01T00:00:00Z';
+    store.sessions = [{
+      id: 'tide', character_id: 'fixture', title, created_at: when, updated_at: when,
+    }];
+    store.currentSessionId = 'tide';
+    store.messages = [{ id: 1, role: 'assistant', content: '北岸回信', extra: {} }];
+    await wrapper.vm.$nextTick();
+
+    const heading = wrapper.get('h2');
+    expect(heading.text()).toBe(title);
+    expect(heading.classes()).not.toContain('truncate');
+    expect(heading.findAll('.sv-title-unit').map((unit) => unit.text())).toEqual(['第 07 封', 'TIDE-07']);
+    expect(heading.find('wbr').exists()).toBe(true);
+    wrapper.unmount();
   });
 
   it('渲染输入栏与顶栏(主交互链路常驻)', () => {

@@ -28,6 +28,7 @@ import { bufferLabel } from '../../utils/phaseLabel';
 import { createVirtualListState } from '../../composables/useVirtualMessages';
 import { ensureTranscriptMode } from '../../composables/useTaskTrace';
 import TaskTraceItem from './TaskTraceItem.vue';
+import TitleText from '../TitleText.vue';
 import type { TaskDetail, TaskRunMode, TaskStep } from '../../api';
 
 const props = defineProps<{
@@ -153,6 +154,10 @@ const showPlan = computed(
     taskMode.value !== 'team',
 );
 const planTitle = computed(() => (taskMode.value === 'custom' ? '流程步骤进度' : '计划步骤'));
+// 部分完成仍有未交付内容，不算进「已完成」。
+const completedPlanSteps = computed(() =>
+  planRendered.value.filter(({ step }) => step.status === 'done').length,
+);
 
 // ===== 档 2:扁平时间线(>阈值时窗口化)=====
 /**
@@ -462,21 +467,29 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- ===== 档 1:计划步骤(精修:状态色带 + 长结果折叠) ===== -->
-    <div v-if="mode === 'legacy'" class="sv-transcript-steps">
-      <template v-if="showPlan">
-        <div class="sv-task-section-title">{{ planTitle }}</div>
-        <div
+    <!-- 档 1：编号、名称、状态分列，长名称与流程徽标不占状态列。 -->
+    <div v-if="mode === 'legacy' && showPlan" class="sv-transcript-steps">
+      <div class="sv-task-plan-heading">
+        <h3>{{ planTitle }}</h3>
+        <span class="sv-task-plan-progress">
+          <progress :value="completedPlanSteps" :max="planRendered.length" aria-hidden="true" />
+          <span>{{ completedPlanSteps }} / {{ planRendered.length }} 已完成</span>
+        </span>
+      </div>
+      <ol class="sv-task-plan-list" role="list">
+        <li
           v-for="(rs, i) in planRendered"
           :key="i"
           class="sv-task-step"
           :class="statusClass(rs.step.status)"
         >
-          <span class="sv-task-step-idx" :class="statusClass(rs.step.status)">{{ i + 1 }}</span>
+          <span class="sv-task-step-idx" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
           <div class="sv-task-step-body">
             <div class="sv-task-step-name">
-              {{ rs.step.name }}
-              <span class="sv-tag sm" :class="statusClass(rs.step.status)">{{ statusLabel(rs.step.status) }}</span>
+              <span class="sv-task-step-title"><TitleText :text="rs.step.name" /></span>
+              <span class="sv-task-step-status" :class="statusClass(rs.step.status)">{{ statusLabel(rs.step.status) }}</span>
+            </div>
+            <div v-if="planBadges[i].length" class="sv-task-step-badges">
               <span
                 v-for="(badge, bi) in planBadges[i]"
                 :key="bi"
@@ -505,8 +518,8 @@ onUnmounted(() => {
               >收起步骤结果</button>
             </template>
           </div>
-        </div>
-      </template>
+        </li>
+      </ol>
     </div>
 
     <!-- 正在生成:活动指示,三档都保留(它是「还在动」的证据,不是中间过程) -->
@@ -589,22 +602,104 @@ onUnmounted(() => {
 }
 .sv-transcript-expand:hover { text-decoration: underline; }
 
-/* 档 1 精修:左侧 3px 状态色带。既有全局 .sv-task-step::before 是**竖向连线**,
-   两者作用在不同侧(连线在左、色带更靠左),故此处只覆盖 border-left 不改连线。 */
-.sv-transcript-steps .sv-task-step { border-left-width: 3px; }
-.sv-transcript-steps .sv-task-step.done { border-left-color: var(--sv-green); }
-.sv-transcript-steps .sv-task-step.active { border-left-color: var(--sv-yellow); }
-.sv-transcript-steps .sv-task-step.partial { border-left-color: var(--sv-orange); }
-.sv-transcript-steps .sv-task-step.error { border-left-color: var(--sv-red); }
-.sv-transcript-steps .sv-task-step.pending { border-left-color: var(--sv-line-strong); }
+/* 步骤清单以发丝线分隔，只让正在执行的一行占用底色。 */
+.sv-transcript-steps {
+  --step-inline-inset: var(--space-4);
+  --step-index-width: 2rem;
+  font-family: var(--font-reading-body);
+}
+.sv-task-plan-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--step-inline-inset) var(--space-3) 0;
+  border-bottom: var(--bw-hair) solid var(--sv-line);
+}
+.sv-task-plan-heading h3 { margin: 0; font: 650 var(--text-lg)/var(--lh-tight) var(--font-reading-body); }
+.sv-task-plan-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--sv-ink-faint);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.sv-task-plan-progress progress {
+  width: calc(var(--space-8) + var(--space-4));
+  height: var(--space-1);
+  appearance: none;
+  border: 0;
+  background: var(--sv-line);
+}
+.sv-task-plan-progress progress::-webkit-progress-bar { background: var(--sv-line); }
+.sv-task-plan-progress progress::-webkit-progress-value { background: var(--sv-green-deep); }
+.sv-task-plan-progress progress::-moz-progress-bar { background: var(--sv-green-deep); }
+.sv-task-plan-list { list-style: none; margin: 0; padding: 0; }
+.sv-task-plan-list .sv-task-step {
+  display: grid;
+  grid-template-columns: var(--step-index-width) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--step-inline-inset);
+  border: 0;
+  border-bottom: var(--bw-hair) solid var(--sv-line);
+  background: transparent;
+}
+.sv-task-plan-list .sv-task-step::before { content: none; }
+.sv-task-plan-list .sv-task-step.active {
+  background: color-mix(in srgb, var(--sv-yellow) 12%, var(--sv-surface-elevated));
+  box-shadow: inset 3px 0 0 var(--sv-yellow-deep);
+}
+.sv-task-plan-list .sv-task-step-idx {
+  width: auto;
+  height: auto;
+  display: block;
+  background: none;
+  color: var(--sv-ink-faint);
+  font: 600 var(--text-md)/var(--lh-ui) var(--font-reading-body);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.sv-task-plan-list .active .sv-task-step-idx { color: var(--sv-yellow-deep); }
+.sv-task-plan-list .sv-task-step-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  font: 620 1rem/var(--lh-ui) var(--font-reading-body);
+  line-break: strict;
+}
+.sv-task-step-title { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.sv-task-step-status {
+  color: var(--sv-ink-faint);
+  font: 550 var(--text-sm)/var(--lh-ui) var(--font-reading-body);
+  white-space: nowrap;
+  text-align: end;
+}
+.sv-task-step-status.active { color: var(--sv-yellow-deep); }
+.sv-task-step-status.done { color: var(--sv-green-deep); }
+.sv-task-step-status.error { color: var(--sv-red-deep); }
+.sv-task-step-status.partial { color: var(--sv-yellow-deep); }
+.sv-task-step-badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block-start: var(--space-1); }
+.sv-task-plan-list .sv-task-step-goal {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-base);
+  line-height: var(--lh-body);
+  text-wrap: pretty;
+}
+.sv-task-plan-list .sv-task-step-result { font-size: var(--text-sm); line-height: var(--lh-body); }
+@media (max-width: 767px) {
+  .sv-transcript-steps { --step-inline-inset: var(--space-2); --step-index-width: 1.5rem; }
+  .sv-task-plan-list .sv-task-step-name { font-size: var(--text-md); }
+}
 
 /* 自定义流程的运行态节点徽标(遗留.md IFW-5;C-2A 时在 TaskExecutionPanel,C-2A→TMSHOW-2
    随计划步骤模板一并迁入本文件 = CSS 单一所有者)。与画布节点卡片的 .flow-tag 同一套
    配色语义(层级灰、严格虚线、子流程实底粉、成果粉线、停用淡),但类名独立——
    那边 scoped 到 AgentFlowNodeCard,跨组件复用会被样式隔离挡掉。 */
-.sv-task-step-name .flow-node-tag {
-  margin-left: 2px;
-}
 .flow-node-tag.level {
   border-color: transparent;
   color: var(--sv-ink-faint);

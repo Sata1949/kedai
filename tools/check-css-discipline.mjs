@@ -91,9 +91,9 @@ const LINE_BASELINE = {
   'styles/base.css': 121,
   'styles/shell.css': 862,
   'styles/panels.css': 1000,
-  'styles/content.css': 1022,
-  'styles/task.css': 993,
-  'styles/mobile.css': 468, // UIREFINE：快捷入口合组，移动端网格定位净减一行
+  'styles/content.css': 1000,
+  'styles/task.css': 958,
+  'styles/mobile.css': 466, // UITYPE-1：任务表头窄屏样式收回组件
 };
 
 /**
@@ -121,7 +121,7 @@ const SPACING_BASELINE = {
   'styles/mobile.css': 4,
 };
 /** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-10-02 收编后实测)。 */
-const VUE_SPACING_BASELINE = 40;
+const VUE_SPACING_BASELINE = 39;
 
 /** 间距声明(属性含单后缀,如 margin-bottom / row-gap)。 */
 const SPACING_DECL =

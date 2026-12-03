@@ -759,11 +759,7 @@ impl UndoService {
         character_id: &str,
         payload: &Value,
     ) -> Result<(), String> {
-        let kind = payload
-            .get("kind")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned);
-        match kind.as_deref() {
+        match payload.get("kind").and_then(|v| v.as_str()) {
             Some("files") => {
                 let entries = payload
                     .get("entries")
@@ -1057,9 +1053,7 @@ fn precheck_payload(snapshot_id: &str, payload_raw: &str) -> Result<Value, Strin
                 .ok_or_else(|| format!("快照 {snapshot_id} 缺记忆 id,无法回退"))?;
         }
         Some("worldbook_update") => undo_worldbook::precheck(snapshot_id, &payload)?,
-        Some(other) => {
-            return Err(format!("快照 {snapshot_id} 类型未知({other}),无法回退"));
-        }
+        Some(other) => return Err(format!("快照 {snapshot_id} 类型未知({other}),无法回退")),
         None => return Err(format!("快照 {snapshot_id} 缺类型字段,无法回退")),
     }
     Ok(payload)
@@ -1068,10 +1062,10 @@ fn precheck_payload(snapshot_id: &str, payload_raw: &str) -> Result<Value, Strin
 /// 中文 label 辅助:按字符数截断(避免超长路径/事实撑爆列表展示)
 pub(super) fn truncate_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
-        return s.to_string();
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max).collect::<String>())
     }
-    let head: String = s.chars().take(max).collect();
-    format!("{head}…")
 }
 
 #[path = "undo_snapshot_precheck.rs"]

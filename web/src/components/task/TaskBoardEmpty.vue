@@ -285,18 +285,16 @@ async function createAndRun(): Promise<void> {
 .sv-task-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-task-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-task-start-title {
-  max-width: 16ch;
   margin: var(--space-4) 0 var(--space-3);
-  font-family: var(--font-display);
-  font-size: clamp(28px, 3.4vw, 38px);
-  line-height: 1.12;
-  letter-spacing: -0.01em;
+  font: 650 var(--text-2xl)/var(--lh-tight) var(--font-reading-body);
+  text-wrap: balance;
 }
 .sv-task-start-desc {
-  max-width: 52ch;
+  max-width: 32em;
   margin: 0;
-  font-size: var(--text-base);
-  line-height: var(--lh-prose);
+  font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
+  line-break: strict;
+  text-wrap: pretty;
   color: var(--sv-ink-dim);
 }
 .sv-task-start-modes {

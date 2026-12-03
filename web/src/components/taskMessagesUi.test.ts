@@ -82,8 +82,7 @@ beforeEach(() => {
 });
 
 describe('TaskBoard 批次 R2a:追加指令条', () => {
-  // 精确匹配标题 div 收尾:SSR 输出保留模板注释,纯文本断言会被注释文本污染
-  //(同 taskModeUi.test.ts 的「计划步骤</div>」先例)
+  // 精确匹配标题 div 收尾，避免 SSR 保留的模板注释污染纯文本断言。
   it('done 终态:输入条出现且可用(textarea/按钮无 disabled),禁用提示不出现', async () => {
     const html = await render(TaskBoard, (p) => seedCurrentTask(p, makeDetail(makeTask('done'), [])));
     // 标题含格式选择器(2026-09-10 F5:追加 / 重写)
