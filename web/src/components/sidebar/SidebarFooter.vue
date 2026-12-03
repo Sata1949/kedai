@@ -8,7 +8,7 @@
 // 两条路径的差异不是配置，是语义：角色卡是**可执行的实体**（解析后进角色库），
 // 附件只是**交给任务的文件**（落盘后由模型按需读取）。故各自一份 file input 与处理函数，
 // 而不是给同一个 input 加条件属性——那样 accept/multiple 的默认值会在两模式间互相污染。
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { useTaskAttachments } from '../../composables/useTaskAttachments';
@@ -21,6 +21,12 @@ const uploadError = ref('');
 
 /** 任务模式的附件入口(与详情面板共享同一份单例状态) */
 const attachments = useTaskAttachments();
+
+// ATTFIX-L7:切模式时清空上个模式遗留的导入/附件报错,避免跨模式串显
+watch(appMode, () => {
+  uploadError.value = '';
+  attachments.dismissError();
+});
 
 /** 当前是任务模式吗(决定按钮文案、input 属性与选中后的去向) */
 const isTaskMode = computed(() => appMode.value === 'task');

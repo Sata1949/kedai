@@ -139,6 +139,7 @@ export const useChatStore = defineStore('app.chat', () => {
     if (!cid) return;
     if (generating.value) abortActiveStream(true);
     const session = await api.createSession(cid, undefined, greetingIndex);
+    if (currentCharacterIdValue() !== cid) return;
     sessions.value.unshift(session);
     currentSessionId.value = session.id;
     writeLastSessionId(cid, session.id);
@@ -177,6 +178,11 @@ export const useChatStore = defineStore('app.chat', () => {
     if (generating.value) return;
     currentSessionId.value = id;
     lastError.value = null;
+    lastUsage.value = null;
+    contextTokens.value = 0;
+    sessionTotalTokens.value = 0;
+    cacheZeroStreak.value = 0;
+    agent.value = idleAgent();
     // 新会话恢复自动展开语义(上一会话的「不再自动弹」不跨越会话边界)
     useUiPrefsStore().resetAgentPanelAutoSuppress();
     const cid = currentCharacterIdValue();
@@ -367,19 +373,19 @@ export const useChatStore = defineStore('app.chat', () => {
         onSseEvent(event);
       },
     );
-    // HTTP 层未受理(400/409/网络不可达等):标「发送失败」并抑制重试按钮——此时没有
-    // 已落库的消息可作重发锚点,原文由输入框保留,用户改完原因直接在输入框重发。
+    // HTTP 层未受理(400/409/网络不可达等):仅全新发送时原文留在输入框(rejected=true),
+    // 重生成/继续/重发原文不在输入框,应标 rejected=false 且允许直接点「重试」。
     // 若为主动取消/切流(aborted)或已切到新流,则静默收尾不弹红条。
     if (!outcome.accepted && streamSeq === activeStreamSeq) {
-      if (outcome.code === 'aborted') {
-        generating.value = false;
-        stopping.value = false;
-      } else {
+      generating.value = false;
+      stopping.value = false;
+      if (outcome.code !== 'aborted') {
+        const isNewSend = !opts.resendMessageId && !opts.regenerateAssistantId && !opts.continueAssistantId;
         lastError.value = {
           code: outcome.code ?? `http_${outcome.status ?? 0}`,
           message: outcome.message ?? '发送未被受理',
-          retryable: false,
-          rejected: true,
+          retryable: !isNewSend,
+          rejected: isNewSend,
           at: Date.now(),
         };
       }
@@ -523,6 +529,8 @@ export const useChatStore = defineStore('app.chat', () => {
       } catch (e) {
         console.warn('回滚变量树失败(仅影响变量状态,不影响重生成)', e);
       }
+      // 快照原回复:若流请求被拒或未能开启,立即回滚避免气泡留白
+      const prevMsg = { ...msg, extra: { ...msg.extra }, streaming: false };
       // 清空旧内容、旧宏展开显示文本及旧轮截断/中断/状态栏标记再进入流式,避免气泡死锁旧文案
       const nextExtra: Record<string, unknown> = { ...msg.extra };
       delete nextExtra.truncated;
@@ -530,7 +538,13 @@ export const useChatStore = defineStore('app.chat', () => {
       delete nextExtra.status_bar;
       delete nextExtra.thinking;
       messages.value[idx] = { id: msg.id, role: msg.role, content: '', reasoning: '', extra: nextExtra, streaming: true };
-      await startStream(userText, { regenerateAssistantId: id });
+      const outcome = await startStream(userText, { regenerateAssistantId: id });
+      if (!outcome.accepted && currentSessionId.value === sid) {
+        const curIdx = messages.value.findIndex((m) => m.id === id);
+        if (curIdx >= 0 && !messages.value[curIdx].content.trim()) {
+          messages.value[curIdx] = prevMsg;
+        }
+      }
     } finally {
       timelineMutationLock = false;
     }
@@ -612,7 +626,8 @@ export const useChatStore = defineStore('app.chat', () => {
    */
   async function swipeMessage(id: number, swipeId: number): Promise<void> {
     const sid = currentSessionId.value;
-    if (!sid || generating.value) return;
+    if (!sid || generating.value || timelineMutationLock) return;
+    timelineMutationLock = true;
     try {
       const res = await api.swipeMessage(sid, id, swipeId);
       if (currentSessionId.value !== sid) return;
@@ -624,6 +639,7 @@ export const useChatStore = defineStore('app.chat', () => {
           ? { ...m.extra, ...resExtra, swipe_id: res.swipe_id }
           : { ...m.extra, swipe_id: res.swipe_id };
         messages.value[idx] = { id: m.id, role: m.role, content: res.content, extra: mergedExtra, streaming: false };
+        updateContextTokens(messages.value);
         mvuVariables.value = replayMvuVariables(messages.value);
         broadcastMvuUpdate(mvuVariables.value);
         // 卡级脚本事件流:广播 swipe 切换,payload 为楼层序号(0-based 数组下标,
@@ -634,6 +650,8 @@ export const useChatStore = defineStore('app.chat', () => {
       }
     } catch (e) {
       console.warn('切换 swipe 版本失败', e);
+    } finally {
+      timelineMutationLock = false;
     }
   }
 

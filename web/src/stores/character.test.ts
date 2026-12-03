@@ -222,4 +222,33 @@ describe('全局正则库纳入授权哈希(IMPHUB ⑥ 缓存键闸门)', () => 
     await c2.selectCharacter('c2');
     expect(useRegexScriptsStore().regexScriptsLoaded).toBe(true);
   });
+
+  it('P0-3:快切角色 c1→c2 时 c1 迟到的正则加载不会清空 c2 已就位的会话与消息', async () => {
+    const lateRegex = deferred<unknown[]>();
+    mocked.getRegexScripts.mockReturnValueOnce(lateRegex.promise);
+    mocked.fetchHistory.mockResolvedValue([{ id: 101, role: 'assistant', content: 'c2 开场白', extra: {} }]);
+
+    const character = useCharacterStore();
+    const regexStore = useRegexScriptsStore();
+    const chat = useChatStore();
+
+    // 发起 c1 选角（挂起在 ensureRegexScriptsLoaded）
+    const p1 = character.selectCharacter('c1');
+    // 立刻切到 c2（标记全局正则已就位让 c2 率先完成全部加载）
+    regexStore.regexScriptsLoaded = true;
+    await character.selectCharacter('c2');
+    expect(character.currentCharacterId).toBe('c2');
+    expect(chat.currentSessionId).toBe('s8');
+    expect(chat.messages.map((m) => m.content)).toEqual(['c2 开场白']);
+
+    // c1 挂起的正则加载迟到完成：不得把 c2 的会话与消息抹白
+    lateRegex.resolve([]);
+    await p1;
+    await flush();
+
+    expect(character.currentCharacterId).toBe('c2');
+    expect(chat.currentSessionId).toBe('s8');
+    expect(chat.sessions.length).toBeGreaterThan(0);
+    expect(chat.messages.map((m) => m.content)).toEqual(['c2 开场白']);
+  });
 });

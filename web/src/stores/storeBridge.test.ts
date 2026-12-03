@@ -103,17 +103,25 @@ describe('uiPrefs 桥:注册取能力 / 未注册安全空实现', () => {
     const bridge = await freshBridge();
     let open = true;
     const collapse = vi.fn();
+    const hide = vi.fn();
     const autoOpen = vi.fn();
+    const resetSuppress = vi.fn();
     bridge.registerUiPrefsSink({
       collapseAgentPanel: collapse,
+      hideAgentPanel: hide,
       autoOpenAgentPanel: autoOpen,
+      resetAgentPanelAutoSuppress: resetSuppress,
       isCallTraceOpen: () => open,
     });
     const sink = bridge.uiPrefsBridge();
     sink.collapseAgentPanel();
+    sink.hideAgentPanel();
     sink.autoOpenAgentPanel();
+    sink.resetAgentPanelAutoSuppress();
     expect(collapse).toHaveBeenCalledTimes(1);
+    expect(hide).toHaveBeenCalledTimes(1);
     expect(autoOpen).toHaveBeenCalledTimes(1);
+    expect(resetSuppress).toHaveBeenCalledTimes(1);
     expect(sink.isCallTraceOpen()).toBe(true);
     open = false;
     expect(sink.isCallTraceOpen()).toBe(false);
@@ -123,7 +131,9 @@ describe('uiPrefs 桥:注册取能力 / 未注册安全空实现', () => {
     const bridge = await freshBridge();
     const sink = bridge.uiPrefsBridge();
     expect(() => sink.collapseAgentPanel()).not.toThrow();
+    expect(() => sink.hideAgentPanel()).not.toThrow();
     expect(() => sink.autoOpenAgentPanel()).not.toThrow();
+    expect(() => sink.resetAgentPanelAutoSuppress()).not.toThrow();
     expect(sink.isCallTraceOpen()).toBe(false);
   });
 });

@@ -18,6 +18,9 @@ import TaskApprovalPanel from './TaskApprovalPanel.vue';
 import TaskExecutionPanel from './TaskExecutionPanel.vue';
 import TaskResultPanel from './TaskResultPanel.vue';
 import TaskBoardEmpty from './TaskBoardEmpty.vue';
+import taskBoardSource from '../TaskBoard.vue?raw';
+import taskApprovalSource from './TaskApprovalPanel.vue?raw';
+import taskExecutionSource from './TaskExecutionPanel.vue?raw';
 
 const memStorage = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -331,5 +334,33 @@ describe('C-2A 任务面板拆分', () => {
     await flushPromises();
     expect(store.createTask).toHaveBeenCalledWith('重构登录模块', undefined, undefined);
     expect(store.runTask).toHaveBeenCalledWith('t-new');
+  });
+
+  it('P0-1:TaskStatusPanel 点击「去审批」滚动到真实 .sv-task-approve 且留出 sticky 偏移', async () => {
+    const planned = makeDetail({}, { status: 'planned', task_mode: 'plan' });
+    seed(planned);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wStatus = mount(TaskStatusPanel, { props: { detail: planned, running: false }, attachTo: host });
+    const wApproval = mount(TaskApprovalPanel, { props: { detail: planned }, attachTo: host });
+    const targetEl = wApproval.find('.sv-task-approve').element as HTMLElement;
+    const scrollSpy = vi.fn();
+    targetEl.scrollIntoView = scrollSpy;
+    try {
+      const btn = wStatus.findAll('button').find((b) => b.text().includes('去审批'));
+      expect(btn).toBeTruthy();
+      await btn?.trigger('click');
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(taskApprovalSource).toMatch(/\.sv-task-approve\s*\{[^}]*scroll-margin-top:/);
+    } finally {
+      wStatus.unmount();
+      wApproval.unmount();
+      host.remove();
+    }
+  });
+
+  it('P0-2:TaskBoard 与 TaskExecutionPanel 的 .sv-task-error 不使用负上边距遮挡内容', () => {
+    expect(taskBoardSource).not.toMatch(/\.sv-task-error\s*\{[^}]*calc\(-1\s*\*/);
+    expect(taskExecutionSource).not.toMatch(/\.sv-task-error\s*\{[^}]*calc\(-1\s*\*/);
   });
 });

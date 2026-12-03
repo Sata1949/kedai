@@ -403,4 +403,73 @@ describe('RP 核心修复回归(防串台 + 重生成清缓存 + 取消不锁死
     expect(slot.extra.status_bar).toBeUndefined();
     expect(slot.streaming).toBe(true);
   });
+
+  it('P0-3:switchSession 清空旧会话用量/统计,newSession 切角期间丢弃写入,swipeMessage 互斥并发', async () => {
+    const store = useChatStore();
+    mocked.fetchHistory.mockResolvedValue([{ id: 1, role: 'assistant', content: '旧消息', extra: {} }]);
+    await store.switchSession('s-a');
+    store.lastUsage = {
+      prompt_tokens: 100,
+      completion_tokens: 50,
+      total_tokens: 150,
+      context_tokens: 100,
+      prompt_cache_hit_tokens: 0,
+      prompt_cache_miss_tokens: 0,
+    };
+    store.contextTokens = 999;
+    store.sessionTotalTokens = 888;
+    store.cacheZeroStreak = 2;
+
+    // 切到空会话后,在 loadHistory 返回前旧统计不应残留
+    const historyGate: { resolve: ((v: unknown[]) => void) | null } = { resolve: null };
+    mocked.fetchHistory.mockReturnValueOnce(new Promise((r) => { historyGate.resolve = r; }));
+    const pSwitch = store.switchSession('s-b');
+    expect(store.lastUsage).toBeNull();
+    expect(store.contextTokens).toBe(0);
+    expect(store.sessionTotalTokens).toBe(0);
+    expect(store.cacheZeroStreak).toBe(0);
+    historyGate.resolve?.([]);
+    await pSwitch;
+
+    // swipeMessage 并发连点应被 timelineMutationLock 串行拦截(仅发 1 次)
+    store.messages = [{ id: 10, role: 'assistant', content: 'v0', extra: { swipes: ['v0', 'v1', 'v2'], swipe_id: 0 }, streaming: false }];
+    const swipeGate: { resolve: ((v: unknown) => void) | null } = { resolve: null };
+    mocked.swipeMessage.mockReset().mockReturnValueOnce(new Promise((r) => { swipeGate.resolve = r; }));
+    const p1 = store.swipeMessage(10, 1);
+    const p2 = store.swipeMessage(10, 2);
+    expect(mocked.swipeMessage).toHaveBeenCalledTimes(1);
+    swipeGate.resolve?.({ content: 'v1', swipe_id: 1 });
+    await Promise.all([p1, p2]);
+    expect(store.messages[0].content).toBe('v1');
+  });
+
+  it('P0-4:regenerateMessage 请求被拒时恢复原回复内容,且不误报为「输入框已保留原文」', async () => {
+    mocked.fetchHistory.mockResolvedValue([
+      { id: 1, role: 'user', content: '问句', extra: {} },
+      {
+        id: 2,
+        role: 'assistant',
+        content: '原本完整的回复',
+        content_display: '原本完整的回复',
+        extra: { thinking: '旧思考' },
+      },
+    ]);
+    mocked.streamChat.mockReturnValue({
+      controller: { abort: vi.fn() },
+      accepted: Promise.resolve({ accepted: false, status: 503, code: 'upstream_down', message: '服务暂不可用' }),
+    });
+    const store = useChatStore();
+    await store.switchSession('s-regen-fail');
+    await store.regenerateMessage(2);
+
+    const slot = store.messages[1];
+    expect(slot.content).toBe('原本完整的回复');
+    expect(slot.streaming).toBe(false);
+    expect(store.generating).toBe(false);
+    expect(store.lastError).toMatchObject({
+      code: 'upstream_down',
+      rejected: false,
+      retryable: true,
+    });
+  });
 });

@@ -163,6 +163,7 @@ export const useAppStore = defineStore('app', () => {
     openSidebar: uiPrefs.openSidebar,
     openAgentPanel: uiPrefs.openAgentPanel,
     collapseAgentPanel: uiPrefs.collapseAgentPanel,
+    hideAgentPanel: uiPrefs.hideAgentPanel,
     toggleAgentPanel: uiPrefs.toggleAgentPanel,
     autoOpenAgentPanel: uiPrefs.autoOpenAgentPanel,
     resetAgentPanelAutoSuppress: uiPrefs.resetAgentPanelAutoSuppress,

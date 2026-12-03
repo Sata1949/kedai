@@ -80,19 +80,18 @@ const narrowViewport = typeof window !== 'undefined' && typeof window.matchMedia
   : null;
 
 /** 收起全部移动端抽屉(遮罩点击、切换模式、打开设置时调用)。
- *  Agent 面板走 collapseAgentPanel(收起时记抑制标记,本会话生成不再自动弹);
- *  直接置 agentPanelOpen=false 会漏掉该标记,导致刚收起又被生成撑开。 */
+ *  Agent 面板走 hideAgentPanel(程序性退让,不置用户主动抑制标记,不锁死后续自动展开)。 */
 function closeDrawers(): void {
   store.sidebarOpen = false;
-  store.collapseAgentPanel();
+  store.hideAgentPanel();
 }
 
 /** 底部导航抽屉互斥开合:开一个时收起另一个,避免两层抽屉叠加。
- *  Agent 抽屉走 toggleAgentPanel(收起时记抑制,生成不会再自动弹);左栏为程序性收起。 */
+ *  Agent 抽屉走 toggleAgentPanel(收起时记抑制,生成不会再自动弹);左栏为程序性退让。 */
 function toggleDrawer(which: 'sidebar' | 'agent'): void {
   if (which === 'sidebar') {
     const next = !store.sidebarOpen;
-    store.collapseAgentPanel();
+    store.hideAgentPanel();
     store.sidebarOpen = next;
   } else {
     store.sidebarOpen = false;
@@ -292,6 +291,7 @@ onMounted(() => {
     // 实跑问题 4:列表就绪后恢复上次选中的任务,Agent 面板/调用记录才有入口加载。
     if (store.appMode === 'task') {
       void store.loadTasks().then(() => store.restoreSelectedTask());
+      void store.loadGlobalTaskUsage();
       store.startTaskEvents();
     }
   });

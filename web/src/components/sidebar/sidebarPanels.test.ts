@@ -344,4 +344,32 @@ describe('C-2A 侧栏面板拆分', () => {
     await flushPromises();
     expect(useTaskAttachments().pendingFiles.value.map((p) => p.file.name)).toEqual(['spec.txt']);
   });
+
+  it('P0-5:CharacterListPanel 搜索命中时不显示「没有匹配的角色」,仅无命中时显示', async () => {
+    const store = freshStore();
+    store.characters = [makeCharacter({ id: 'c1', chara_name: '小春' }), makeCharacter({ id: 'c2', chara_name: '秋明' })];
+    store.setSearchQuery('小春');
+    const wrapper = mount(CharacterListPanel);
+    expect(wrapper.text()).toContain('小春');
+    expect(wrapper.text()).not.toContain('没有匹配的角色');
+
+    store.setSearchQuery('不存在的名字');
+    await flushPromises();
+    expect(wrapper.text()).toContain('没有匹配的角色');
+  });
+
+  it('P0-7:SidebarFooter 切换模式时清空跨模式残留的附件错误提示(ATTFIX-L7)', async () => {
+    const store = freshStore();
+    store.appMode = 'task';
+    const { resetTaskAttachmentsForTest, useTaskAttachments } = await import('../../composables/useTaskAttachments');
+    resetTaskAttachmentsForTest();
+    const att = useTaskAttachments();
+    att.enqueue([new File([], 'empty.txt')]); // 空文件触发 lastError
+    const wrapper = mount(SidebarFooter);
+    expect(wrapper.find('.sv-feedback.err').exists()).toBe(true);
+
+    store.appMode = 'roleplay';
+    await flushPromises();
+    expect(wrapper.find('.sv-feedback.err').exists()).toBe(false);
+  });
 });

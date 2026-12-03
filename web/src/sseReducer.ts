@@ -332,6 +332,7 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
       // 此前该字段进了线格式却无人消费,界面表现为「可重试却没有重试入口」。
       a.retryable = event.retryable;
       a.chain.push({ at: Date.now(), text: `执行出错:${event.message}`, detail: event.code });
+      let emptyPersistedAssistant = false;
       const last = state.messages[state.messages.length - 1];
       if (last && last.role === 'assistant') {
         if (last.id < 0) {
@@ -340,6 +341,8 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
           state.messages.pop();
         } else {
           last.streaming = false;
+          // 重生成首 token 前出错:已落库槽位被清空,触发历史回拉恢复服务端权威回复
+          if (!last.content.trim()) emptyPersistedAssistant = true;
         }
       }
       // 同 interrupted:削除残留的未落库用户临时气泡并请求刷新历史回填正 id
@@ -349,7 +352,7 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
         state.messages.pop();
         droppedUserDraft = true;
       }
-      return { generating: false, reloadHistory: droppedUserDraft };
+      return { generating: false, reloadHistory: droppedUserDraft || emptyPersistedAssistant };
     }
     case 'task':
       // 任务模式事件(WP5 起为后端 /api/tasks/events 真实 SSE 推送):任务数据刷新由

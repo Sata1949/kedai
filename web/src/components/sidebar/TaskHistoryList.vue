@@ -64,6 +64,10 @@ function startNewTask(): void {
     >＋ 新建</button>
   </div>
   <div class="sv-task-list">
+    <div v-if="store.taskListError" class="sv-feedback err sv-task-list-err" role="alert">
+      <span>{{ store.taskListError }}</span>
+      <button type="button" class="sv-btn ghost sv-btn-sm" @click="store.loadTasks()">重试</button>
+    </div>
     <div v-if="tasks.length > 0" class="sv-task-filter">
       <input
         v-model="query"
@@ -122,6 +126,13 @@ function startNewTask(): void {
   min-height: 24px;
   padding: 0 var(--space-2);
   font-size: var(--text-2xs);
+}
+.sv-task-list-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .sv-task-filter {
   display: flex;

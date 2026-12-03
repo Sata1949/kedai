@@ -13,6 +13,7 @@ import {
   useGenSettingsStore,
 } from './genSettings';
 import { useTaskStore } from './task';
+import { useModelConnStore } from './modelConn';
 import * as api from '../api';
 import type { RuntimeSettings } from '../api';
 
@@ -850,5 +851,31 @@ describe('genSettings 文学包选择型字段(LIT-6/LIT-7)', () => {
     expect(store.literaryStylePreset).toBe('classical');
     // 推荐档写入会顺带改压缩三项,故保存响应必须整份回填(否则 UI 与已落库值分叉)
     expect(store.literaryRecommendPreset).toBe('medium');
+  });
+});
+
+describe('P0-8:saveSettings 模式守卫覆盖模型回写', () => {
+  beforeEach(() => {
+    memStorage.clear();
+    setActivePinia(createPinia());
+  });
+
+  it('saveSettings 在飞期间切模式后,迟到响应不得覆盖当前模式 model', async () => {
+    const task = useTaskStore();
+    const modelConn = useModelConnStore();
+    const store = useGenSettingsStore();
+
+    task.appMode = 'roleplay';
+    modelConn.model = 'current-task-model';
+    const saveGate: { resolve: ((v: { ok: boolean; settings: RuntimeSettings }) => void) | null } = { resolve: null };
+    saveSettingsMock.mockReset().mockReturnValueOnce(new Promise((r) => { saveGate.resolve = r; }));
+
+    const p = store.saveSettings({ default_temperature: 0.7 }, 'roleplay');
+    // 在飞期间切到 task 模式
+    task.appMode = 'task';
+    saveGate.resolve?.({ ok: true, settings: makeSettings({ model: 'stale-roleplay-model' }) });
+    await p;
+
+    expect(modelConn.model, '迟到的旧模式保存响应不得覆盖新模式模型').toBe('current-task-model');
   });
 });

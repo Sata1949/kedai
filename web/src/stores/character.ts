@@ -187,8 +187,9 @@ export const useCharacterStore = defineStore('app.character', () => {
     const regexHash = await hashRegexScripts(
       mergedRegexScripts(regexStore.regexScripts, selected?.regex_scripts ?? []),
     );
-    // 迟到守卫:等待期间已切到别的角色则丢弃(否则旧角色的哈希覆盖新角色的)
-    if (currentCharacterId.value === id) currentScriptHash.value = regexHash;
+    // 迟到守卫:等待期间已切到别的角色则立刻丢弃,不得清空新角色已加载的会话与消息
+    if (currentCharacterId.value !== id) return;
+    currentScriptHash.value = regexHash;
     void fetchCharacterDetail(id).then(async (detail) => {
       if (!detail || currentCharacterId.value !== id) return;
       const cardScripts = collectCardScripts(detail.data_raw as Record<string, unknown> | undefined);

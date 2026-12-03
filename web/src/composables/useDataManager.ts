@@ -153,7 +153,7 @@ export function useGenerationParams() {
       // 任务模式下已隐藏——批量保存不得把它们写进任务覆盖层(否则是永不生效的死写)。
       // 子代理三参数与回退快照为全局字段(直写扁平),两模式都保留在 patch 里。
       const isTask = store.appMode === 'task';
-      await store.saveSettings({
+      await store.queueSettingsSave({
         default_temperature: temperature.value,
         default_top_p: topP.value,
         default_max_tokens: maxTokens.value,

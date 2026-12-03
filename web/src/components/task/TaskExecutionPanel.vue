@@ -194,5 +194,5 @@ function openCallTrace(): void {
   border-left: 2px solid var(--sv-line-strong);
   background: var(--sv-surface-elevated);
 }
-.sv-task-error { margin: calc(-1 * var(--space-4)) 0 var(--space-5); }
+.sv-task-error { margin: var(--space-1-5) 0 0; }
 </style>

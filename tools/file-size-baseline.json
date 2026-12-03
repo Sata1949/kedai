@@ -24,7 +24,7 @@
     "server-rs/src/tools/registry.rs": 1021,
     "server-rs/src/tools/screenshot.rs": 1153,
     "web/src/components/ChatWindow.vue": 1038,
-    "web/src/stores/task.ts": 1179
+    "web/src/stores/task.ts": 1168
   },
   "updated": "2026-12-03"
 }

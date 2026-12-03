@@ -81,6 +81,11 @@ const h = vi.hoisted(() => ({
   backendUsage: { prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0 } as TaskUsageTotal,
   /** FE-1:迟到响应时序控制——命中 (fn,key) 时该 api 返回给定挂起 Promise(旧响应迟到场景) */
   delay: null as PendingApiResponse | null,
+  /** P0-6:true 时 listTasks 抛错,验证 taskListError 可见暴露 */
+  listFail: false,
+  /** P0-6:getTaskToolAuthorizations / getTaskTrace 调用计数(验证断线兜底轮询补拉) */
+  authSnapshotFetchCount: 0,
+  traceFetchCount: 0,
 }));
 
 vi.mock('../api', async (importOriginal) => {
@@ -98,7 +103,16 @@ vi.mock('../api', async (importOriginal) => {
     }),
     listTasks: vi.fn(async (): Promise<TaskRecord[]> => {
       h.listFetchCount += 1;
+      if (h.listFail) throw new Error('任务列表服务异常');
       return [makeTask(h.backendStatus)];
+    }),
+    getTaskToolAuthorizations: vi.fn(async () => {
+      h.authSnapshotFetchCount += 1;
+      return [];
+    }),
+    getTaskTrace: vi.fn(async () => {
+      h.traceFetchCount += 1;
+      return { rows: [], truncated: false };
     }),
     getTask: vi.fn(async (id: string): Promise<TaskDetail> => {
       h.detailFetchCount += 1;
@@ -1626,5 +1640,98 @@ describe('FE-1 迟到响应守卫(切任务不丢新选择)', () => {
     await flush();
 
     expect(store.taskFileChanges.map((c) => c.task_id), '迟到响应不得覆盖当前任务变更清单').toEqual(['B']);
+  });
+});
+
+describe('P0-6 / P0-7 双模式切换与 SSE 断线兜底回归', () => {
+  beforeEach(() => {
+    memStorage.clear();
+    setActivePinia(createPinia());
+    h.subscribeCalls = 0;
+    h.closeCalls = 0;
+    h.listFetchCount = 0;
+    h.detailFetchCount = 0;
+    h.usageFetchCount = 0;
+    h.authSnapshotFetchCount = 0;
+    h.traceFetchCount = 0;
+    h.listFail = false;
+    h.detailFail = false;
+    h.autoFailSubscribe = false;
+    h.delay = null;
+    h.emitEvent = null;
+    h.emitClose = null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useTaskStore().stopTaskEvents();
+  });
+
+  it('P0-6:SSE 断开进入 reconnecting 且 5s 兜底轮询补拉待确认快照与轨迹,settle 后回到 connected', async () => {
+    vi.useFakeTimers();
+    const store = useTaskStore();
+    store.setAppMode('task');
+    await vi.advanceTimersByTimeAsync(0);
+    await store.selectTask('t1');
+    expect(store.taskEventsState).toBe('connecting');
+
+    // settle 窗口通过 → connected
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(store.taskEventsState).toBe('connected');
+
+    const authBefore = h.authSnapshotFetchCount;
+    const traceBefore = h.traceFetchCount;
+    // 模拟 SSE 断开 → 进入 reconnecting 并启动 5s 兜底轮询
+    h.emitClose?.(new Error('network reset'));
+    expect(store.taskEventsState).toBe('reconnecting');
+
+    // 阻止 1s 后重连自动 settle（只测轮询本身补拉能力）：让重连后立即失败
+    h.autoFailSubscribe = true;
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(h.authSnapshotFetchCount, '5s 兜底轮询必须补拉待确认快照防 300s 超时').toBeGreaterThan(authBefore);
+    expect(h.traceFetchCount, '5s 兜底轮询必须补拉执行轨迹').toBeGreaterThan(traceBefore);
+
+    store.stopTaskEvents();
+    expect(store.taskEventsState).toBe('idle');
+  });
+
+  it('P0-6:loadTasks 失败写入 taskListError,下次成功自动清空', async () => {
+    const store = useTaskStore();
+    h.listFail = true;
+    await store.loadTasks();
+    expect(store.taskListError).toContain('任务列表服务异常');
+
+    h.listFail = false;
+    await store.loadTasks();
+    expect(store.taskListError).toBeNull();
+  });
+
+  it('P0-7:setAppMode 同模式幂等不关抽屉不重拉;切入任务不锁死后续 autoOpenAgentPanel', async () => {
+    const uiPrefs = useUiPrefsStore();
+    const store = useTaskStore();
+    uiPrefs.openAgentPanel();
+
+    // 角色扮演 → 任务：应隐藏抽屉但不置位用户主动抑制
+    store.setAppMode('task');
+    await flush();
+    expect(uiPrefs.agentPanelOpen).toBe(false);
+    expect(uiPrefs.agentPanelAutoSuppressed).toBe(false);
+
+    // 切入任务后执行任务：autoOpenAgentPanel 必须能自动展开
+    await store.runTask('t1');
+    expect(uiPrefs.agentPanelOpen).toBe(true);
+
+    // 重复点击当前模式 'task'：必须幂等早返，不重拉列表、不关掉用户正看着的抽屉
+    const listBefore = h.listFetchCount;
+    store.setAppMode('task');
+    expect(h.listFetchCount).toBe(listBefore);
+    expect(uiPrefs.agentPanelOpen).toBe(true);
+
+    // 切回 roleplay：清掉残留的 taskLoadError 并隐藏抽屉且不锁死抑制位
+    store.taskLoadError = '旧错误';
+    store.setAppMode('roleplay');
+    expect(store.taskLoadError).toBeNull();
+    expect(uiPrefs.agentPanelOpen).toBe(false);
+    expect(uiPrefs.agentPanelAutoSuppressed).toBe(false);
   });
 });
