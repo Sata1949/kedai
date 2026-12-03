@@ -5,7 +5,9 @@
 use super::*;
 
 use super::tool_loop::LoopStop;
-pub(crate) use super::tool_loop::{run_tool_loop, ToolLoopRequest};
+pub(crate) use super::tool_loop::{
+    execute_tool_round, run_tool_loop, ToolLoopRequest, ToolRoundContext,
+};
 
 mod generation;
 mod guard;
@@ -13,15 +15,15 @@ mod heal;
 mod transport;
 
 // 再导出保持既有调用路径 `engine::executor::…` 不变（纯代码移动，不改调用方）。
-pub(crate) use generation::execute_generation;
+pub(crate) use generation::{add_usage, execute_generation, task_input_token_budget};
 pub(super) use generation::{generate_round, maybe_run_tool, tool_origin_str, trim_round_history};
 // 仅测试直接消费的内部小函数（生产侧在 generation 内自用）。
 #[cfg(test)]
-pub(super) use generation::{add_usage, process_chunk};
+pub(super) use generation::process_chunk;
 pub(crate) use guard::ToolGate;
 pub(super) use guard::{
-    budget_reached, budget_stop_content, has_declared_change, is_declared_file_write,
-    resolve_max_rounds, step_budget_reached,
+    budget_reached, budget_stop_content, has_declared_change, resolve_max_rounds,
+    step_budget_reached,
 };
 // 自愈纯函数的唯一消费方是 generation/transport 与测试（测试经 super::* 取用）。
 #[cfg(test)]

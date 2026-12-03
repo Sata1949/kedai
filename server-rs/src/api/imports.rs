@@ -80,19 +80,19 @@ pub async fn archive(
     let safe = sanitize_import_name(&original);
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let dir = state.config.imports_dir.clone();
-    if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-        return internal(format!("创建导入归档目录失败: {e}"));
-    }
-    // DATA-LOC-4:归档写盘是同步文件 IO,放到阻塞线程里执行,避免占着 async worker。
+    // DATA-LOC-4 + ARCH-P1-4：在数据活动租约保护下（state.db_call → spawn_blocking）
+    // 以 create_new 独占落盘，同秒同名不覆写，且与数据目录迁移互斥。
     let content = part.content.clone();
-    let written = match tokio::task::spawn_blocking(move || {
-        write_archive_with_stamp(&dir, &safe, &content, &stamp)
-    })
-    .await
-    {
+    let saved = state
+        .db_call(move || {
+            std::fs::create_dir_all(&dir).map_err(|e| format!("创建导入归档目录失败: {e}"))?;
+            write_archive_with_stamp(&dir, &safe, &content, &stamp)
+                .map_err(|e| format!("写导入归档失败: {e}"))
+        })
+        .await;
+    let written = match saved {
         Ok(Ok(name)) => name,
-        Ok(Err(e)) => return internal(format!("写导入归档失败: {e}")),
-        Err(e) => return internal(format!("写导入归档失败: 归档任务异常 {e}")),
+        Ok(Err(error)) | Err(error) => return internal(error),
     };
     Json(json!({ "ok": true, "name": written })).into_response()
 }

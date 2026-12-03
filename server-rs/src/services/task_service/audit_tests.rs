@@ -106,7 +106,7 @@ fn audit_cancelled_complete_keeps_ended_and_token_semantics() {
     ] {
         let id = task(&svc);
         let (cancel, token) = svc.register_cancel(&id);
-        svc.set_result(&id, "停止前成果", TaskStatus::Running);
+        svc.set_result_with_error(&id, "停止前成果", TaskStatus::Running, None);
         assert!(svc.stop(&id));
         assert!(svc.is_current_run(&id, token), "stop 不提前移除 token");
         assert!(*cancel.borrow());
