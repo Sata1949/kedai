@@ -230,7 +230,10 @@ pub(crate) fn run_tool_loop<'a>(
         let mut live_verification =
             crate::services::task_engine::verification::LiveVerification::default();
         loop {
-            // 任务只在阈值处做一次阶段替换；聊天保持既有逐轮工具历史裁剪语义。
+            // CACHE-TRIM-1 + CTXZIP-1 融合：
+            // 聊天与默认任务均不做逐轮原地工具历史摘要，保护模型 prompt 缓存前缀；
+            // 任务开启 task_context_offload_enabled 时先执行无损卸载与回读坐标挂载，
+            // 再由阶段压缩兜底输入预算上限。
             if let Some(task_context) = &task_context {
                 if let Some(stop) = repair_budget_stop(
                     &mut guards,
@@ -252,6 +255,7 @@ pub(crate) fn run_tool_loop<'a>(
                         stop,
                     ));
                 }
+                trim_round_history(engine, session_id, round, llm_messages);
                 task_context
                     .compact(context::CompactRequest {
                         engine,
@@ -289,8 +293,6 @@ pub(crate) fn run_tool_loop<'a>(
                         stop,
                     ));
                 }
-            } else {
-                trim_round_history(engine, session_id, round, llm_messages);
             }
 
             // ===== 单轮生成(看门狗 + 传输重试 + 截断自愈)=====
