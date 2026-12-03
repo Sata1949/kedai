@@ -13,6 +13,7 @@ import { callableFlows } from '../../utils/flowCallStats';
 import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
 import { FLOW_MODE_LABELS, MODE_LABELS, TASK_AUTHORIZATION_TIER_LABELS } from '../../api/labels';
 import type { TaskDetail, TaskRunMode } from '../../api';
+import TitleText from '../TitleText.vue';
 
 const props = defineProps<{
   /** 当前任务详情（父级已做 v-if 判空） */
@@ -121,11 +122,8 @@ async function copyWorkspacePath(): Promise<void> {
   <div class="sv-task-sticky">
     <div class="sv-task-head">
       <div class="sv-task-head-copy">
-        <span class="sv-task-head-kicker">任务 / TASK</span>
-        <div class="sv-task-head-title">
-          <span class="sv-supreme pink-deep" />
-          {{ task.title }}
-        </div>
+        <span class="sv-task-head-kicker">任务详情</span>
+        <h2 class="sv-task-head-title"><TitleText :text="task.title" /></h2>
       </div>
       <div class="sv-task-head-actions">
         <button
@@ -180,7 +178,7 @@ async function copyWorkspacePath(): Promise<void> {
         :title="taskCompareTitle"
       >{{ taskCompareLabel }}</span>
       <span class="sv-task-usage sv-task-status-tag">
-        累计 token: <b class="sv-tnum">{{ taskTotalTokens.toLocaleString() }}</b>
+        累计 token：<b>{{ taskTotalTokens.toLocaleString() }}</b>
       </span>
     </div>
 
@@ -254,18 +252,7 @@ async function copyWorkspacePath(): Promise<void> {
   margin: calc(-1 * var(--space-3-5)) 0 var(--space-5);
 }
 
-/* ===== 常驻表头(UIFIX-8) =====
-   任务身份 + 状态矩阵 + 档位切换三者同块 sticky,滚动时始终可见。
-
-   **必须有实色背景**:sticky 元素若透明,下面滚过的内容会从它背后透出。这里是整块
-   （含状态矩阵与档位条）铺 --sv-paper,而不是只垫在标题上的矩形——三者同块才有意义。
-
-   **顶部发丝线**:任务详情区顶端原本只有左边一条 96px 宽的红黑段带(--sv-top-stripe),
-   标题与上方内容之间没有任何横向分隔(截图点名)。这里补一条整宽 1px 线,
-   让「段带 → 空隙 → 发丝线 → 任务 / TASK」形成明确的章节起点。
-
-   **高度纪律**:常驻表头是吃掉视口高度的固定成本(实测首版 166px / 720px 视口 = 23%),
-   故内边距、行高与矩阵高度都按紧凑值给;标题字号仍保持海报级,它是这一块的主角。 */
+/* 常驻表头保留实色。标题可换行，状态与档位保持紧凑，尽量不挤占步骤的视口。 */
 .sv-task-sticky {
   position: sticky;
   top: 0;
@@ -276,67 +263,75 @@ async function copyWorkspacePath(): Promise<void> {
   background: var(--sv-paper);
 }
 .sv-task-head {
-  align-items: flex-start;
-  margin-bottom: var(--space-1-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
 }
-.sv-task-head-copy { min-width: 0; }
+.sv-task-head-copy { flex: 1; min-width: 0; }
 .sv-task-head-kicker {
-  display: block;
-  font-size: var(--text-2xs);
-  line-height: var(--lh-tight);
-  letter-spacing: 0.18em;
   color: var(--sv-ink-faint);
-  text-transform: uppercase;
+  font: 550 var(--text-xs)/var(--lh-ui) var(--font-reading-body);
+  letter-spacing: .06em;
 }
 .sv-task-head-title {
-  align-items: flex-start;
-  margin-top: var(--space-1);
-  font-size: clamp(20px, 2.2vw, 26px);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+  margin: var(--space-1) 0 0;
+  font: 650 var(--text-xl)/var(--lh-tight) var(--font-reading-body);
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
-.sv-task-head-title .sv-supreme { flex: none; margin-top: var(--space-1-5); }
+.sv-task-head-actions { display: flex; gap: var(--space-2); flex: none; }
 .sv-task-head-actions .sv-btn { min-height: var(--control-h-sm); }
-
-/* 状态矩阵:一格一项,发丝分隔;状态色只改文字/左侧记号,不画彩色盒子。
-   上下边线用 --sv-line:它现在紧贴表头底部的同色线,用强线会叠成一条粗黑边。 */
+.sv-task-head-actions .ghost, .sv-task-head-actions .stop {
+  border: var(--bw-hair) solid var(--sv-line-strong);
+  background: var(--sv-surface-elevated);
+  box-shadow: none;
+}
+.sv-task-head-actions .stop { border-color: var(--sv-red-deep); color: var(--sv-red-deep); }
 .sv-task-status-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0;
-  margin-bottom: 0;
-  border-top: 1px solid var(--sv-line);
-  border-bottom: 1px solid var(--sv-line);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
 }
 .sv-task-status-tag {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
+  display: inline;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
-  padding: 0 var(--space-3);
-  border: none;
-  border-right: 1px solid var(--sv-line);
+  padding: 0;
+  border: 0;
   background: transparent;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0;
+  color: var(--sv-ink-faint);
+  font: 450 var(--text-sm)/var(--lh-ui) var(--font-reading-body);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
 }
-.sv-task-status-tag:last-child { border-right: none; }
-.sv-task-status-tag:first-child { box-shadow: inset 3px 0 0 currentColor; }
-.sv-task-usage b { font-weight: 800; color: var(--sv-ink); }
+.sv-task-status-tag:first-child { color: var(--sv-ink); font-weight: 650; }
+.sv-task-status-tag:first-child::before {
+  content: '';
+  display: inline-block;
+  width: .45em;
+  height: .45em;
+  margin-inline-end: var(--space-1-5);
+  background: var(--sv-ink-faint);
+  vertical-align: .15em;
+}
+.sv-task-status-tag.active::before { background: var(--sv-yellow-deep); }
+.sv-task-status-tag.done::before { background: var(--sv-green-deep); }
+.sv-task-status-tag.error::before { background: var(--sv-red-deep); }
+.sv-task-usage { font-variant-numeric: lining-nums tabular-nums; }
+.sv-task-usage b { margin-inline-start: .2em; font-weight: 650; color: var(--sv-ink); }
 .sv-task-error { margin: 0 0 var(--space-5); }
-
-/* 档位条嵌在表头底缘:上边距把它与状态矩阵分开,底边不再另画线(表头自带) */
-.sv-task-sticky-modes { margin-top: var(--space-2); }
+.sv-task-sticky-modes { margin-top: var(--space-1); }
 
 @media (max-width: 767px) {
-  .sv-task-sticky { padding-top: var(--space-1); }
-  /* 窄屏压缩纵向占用:kicker 是装饰性英文标记,此时删掉不影响识别 */
-  .sv-task-head-kicker { display: none; }
-  .sv-task-head-title { margin-top: 0; }
-  .sv-task-status-tag { min-height: 30px; padding: 0 var(--space-2); }
-  .sv-task-sticky-modes { margin-top: var(--space-1-5); }
+  .sv-task-head { flex-wrap: wrap; }
+  .sv-task-head-copy { flex: 1 1 max-content; max-width: 100%; }
+  .sv-task-head-title { font-size: 1.25rem; }
+  .sv-task-head-actions { margin-inline-start: auto; gap: var(--space-1); }
+  .sv-task-head-actions .sv-btn { min-width: 44px; min-height: 44px; }
 }
-
 </style>

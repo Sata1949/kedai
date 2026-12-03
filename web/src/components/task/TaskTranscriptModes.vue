@@ -57,7 +57,7 @@ function pickMode(next: TranscriptMode): void {
         {{ TRANSCRIPT_MODE_LABELS[m] }}
       </button>
     </div>
-    <span v-if="totalBadge" class="sv-transcript-badge sv-tnum">{{ totalBadge }}</span>
+    <span v-if="totalBadge" class="sv-transcript-badge">{{ totalBadge }}</span>
   </div>
 </template>
 
@@ -71,29 +71,33 @@ function pickMode(next: TranscriptMode): void {
 }
 .sv-transcript-modes {
   display: inline-flex;
-  border: var(--bw-thin) solid var(--sv-line-strong);
-  background: var(--sv-white);
+  gap: var(--space-2);
 }
 .sv-transcript-mode {
-  padding: var(--space-1-5) var(--space-3);
+  min-height: var(--control-h-sm);
+  padding: var(--space-1) var(--space-2);
   border: 0;
-  background: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
   color: var(--sv-ink-dim);
-  font-size: var(--text-xs);
-  font-weight: 700;
+  font: 500 var(--text-sm)/var(--lh-ui) var(--font-reading-body);
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-.sv-transcript-mode + .sv-transcript-mode { border-left: var(--bw-thin) solid var(--sv-line); }
 .sv-transcript-mode:hover { background: var(--sv-pink-light); }
-.sv-transcript-mode.active { background: var(--sv-ink); color: var(--sv-white); }
+.sv-transcript-mode.active { border-bottom-color: var(--sv-accent); color: var(--sv-ink); font-weight: 650; }
+@media (max-width: 767px) {
+  .sv-transcript-mode { min-width: 44px; min-height: 44px; }
+}
 .sv-transcript-badge {
   margin-left: auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
+  font: 500 var(--text-xs)/var(--lh-ui) var(--font-reading-body);
+  font-variant-numeric: tabular-nums;
   color: var(--sv-ink-faint);
 }
 </style>

@@ -284,6 +284,31 @@ describe('档 3 condensed:分组折叠 + 分类计数', () => {
 });
 
 describe('档 1 legacy:步骤视图精修', () => {
+  it('独立呈现长步骤名与状态，完成数只统计真正完成的步骤', async () => {
+    const long = '复核 A-07 至 A-12 号木栈桥的潮位与绕行标记';
+    const plan: TaskStep[] = [
+      { name: '归拢记录', goal: '', status: 'done', result: '已完成' },
+      { name: long, goal: '核对两个时刻', status: 'running', result: '' },
+      { name: '汇总简报', goal: '', status: 'partial', result: '' },
+    ];
+    const detail = makeDetail({}, { plan });
+    seed(detail, [], 'legacy');
+    const wrapper = mount(TaskTranscript, { props: { detail } });
+    const rows = wrapper.findAll('ol > li');
+    expect(rows).toHaveLength(3);
+    const second = rows[1];
+    expect(second.get('.sv-task-step-idx').text()).toBe('02');
+    expect(second.get('.sv-task-step-title').text()).toBe(long);
+    expect(second.get('.sv-task-step-status').text()).toBe('执行中');
+    expect(wrapper.get('.sv-task-plan-progress').text()).toContain('1 / 3 已完成');
+
+    const next = plan.map((step, i): TaskStep => i === 1 ? { ...step, status: 'done' } : step);
+    await wrapper.setProps({ detail: makeDetail({}, { plan: next }) });
+    expect(second.get('.sv-task-step-status').text()).toBe('已完成');
+    expect(wrapper.get('.sv-task-plan-progress').text()).toContain('2 / 3 已完成');
+    wrapper.unmount();
+  });
+
   it('渲染步骤序号/状态徽标/目标,长结果默认折叠', async () => {
     const longResult = '很长的结果'.repeat(200);
     const plan: TaskStep[] = [

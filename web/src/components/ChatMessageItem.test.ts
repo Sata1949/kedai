@@ -66,11 +66,16 @@ describe('ChatMessageItem', () => {
     void useAppStore();
   });
 
-  it('user 角色渲染为右侧用户气泡,不走 markdown 容器', () => {
-    const w = mountItem(msg({ role: 'user', content: '用户输入' }));
-    expect(w.find('.sv-msg.user').exists()).toBe(true);
+  it('自己的消息显示「你」作为署名，并保留 Markdown 和编辑入口', async () => {
+    const m = msg({ role: 'user', content: '> 北岸：复核 **A-07**' });
+    const w = mountItem(m);
+    expect(w.get('.sv-msg.user .sv-msg-name').text()).toBe('你');
     expect(w.find('.sv-msg.assistant').exists()).toBe(false);
-    expect(w.text()).toContain('用户输入');
+    expect(w.get('blockquote strong').text()).toBe('A-07');
+    const editButton = w.findAll('button').find((button) => button.text() === '编辑');
+    if (!editButton) throw new Error('缺少编辑入口');
+    await editButton.trigger('click');
+    expect(w.emitted('start-edit')).toEqual([[m]]);
   });
 
   it('assistant 角色渲染 markdown 容器,并显示角色名', () => {
