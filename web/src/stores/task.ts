@@ -282,12 +282,10 @@ export const useTaskStore = defineStore('app.task', () => {
    */
   const lastAgentStatus = ref<string | null>(null);
 
-  /**
-   * 任务详情加载失败的可见错误(仅 selectTask 切换/恢复路径写入)。
-   * 失败时 UI 会回退到上一个任务;若只 console.error,用户会以为点击没生效。
-   * 错误条由 TaskBoard 渲染,下一次成功选择或手动关闭时清空。
-   */
+  /** 任务详情/列表加载失败与事件流可观测状态(P0-6) */
   const taskLoadError = ref<string | null>(null);
+  const taskListError = ref<string | null>(null);
+  const taskEventsState = ref<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle');
 
   /** 记录一条 agent 状态(仅当前任务;detail 缺失视为旧服务端事件,忽略) */
   function setAgentStatus(ev: api.TaskEvent): void {
@@ -441,6 +439,7 @@ export const useTaskStore = defineStore('app.task', () => {
         tasksPending = false;
         try {
           const list = await api.listTasks();
+          taskListError.value = null;
           // 内容签名去重:列表未变时保持原引用(侧栏任务列表零重渲染)
           const sig = contentSignature(list);
           if (sig !== listSignature) {
@@ -449,6 +448,7 @@ export const useTaskStore = defineStore('app.task', () => {
           }
         } catch (e) {
           console.error('加载任务列表失败', e);
+          taskListError.value = `加载任务列表失败：${(e as Error).message ?? e}`;
         }
       } while (tasksPending);
     } finally {
@@ -624,6 +624,7 @@ export const useTaskStore = defineStore('app.task', () => {
     const previousSignature = detailSignature;
     const previousAgentStatus = lastAgentStatus.value;
     taskLoadError.value = null;
+    if (previousId !== id) uiPrefsBridge().resetAgentPanelAutoSuppress();
     currentTaskId.value = id;
     persistCurrentTaskId(id);
     // 先清详情再加载:加载失败时绝不能把旧任务详情挂在新 id 下(否则批准/删除会发往新 id,
@@ -695,13 +696,15 @@ export const useTaskStore = defineStore('app.task', () => {
     await loadTaskCalls(saved);
   }
 
-  /** 切换顶层模式;进入任务模式时加载任务并启动 SSE 订阅,退出时停止订阅与兜底轮询 */
+  /** 切换顶层模式(同模式幂等;程序性隐藏抽屉不置抑制标记,切模式清空残留错误) */
   function setAppMode(mode: 'roleplay' | 'task'): void {
+    if (appMode.value === mode) return;
     appMode.value = mode;
+    taskLoadError.value = null;
+    uiPrefsBridge().hideAgentPanel();
     if (mode === 'task') {
       void loadTasks().then(() => restoreSelectedTask());
       void loadGlobalTaskUsage();
-      uiPrefsBridge().collapseAgentPanel();
       startTaskEvents();
     } else {
       stopTaskEvents();
@@ -908,16 +911,15 @@ export const useTaskStore = defineStore('app.task', () => {
 
   /** 建立一次事件订阅;settle 窗口内未断开视为连接成功(复位退避 + 停兜底轮询 + 全量刷新) */
   function connectTaskEvents(): void {
+    taskEventsState.value = reconnectDelay > RECONNECT_BASE_MS ? 'reconnecting' : 'connecting';
     closeTaskEvents = api.streamTaskEvents(onTaskEvent, onTaskEventsClosed);
     settleTimer = setTimeout(() => {
       settleTimer = null;
-      // 可观测性(批次 5.3):settle 窗口内未再断开即视为恢复。此处 reconnectDelay 仍大于
-      // 起步值,说明本次是「断线后的重连」而非首次连接,才记一行——否则每次进任务模式都会刷。
-      // 纯观测,不参与任何判定(退避与重连策略见下方两处,未改)。
       if (reconnectDelay > RECONNECT_BASE_MS) {
         console.info('[kedai] 任务事件流已恢复(settle 窗口内未再断开),退避复位');
       }
       reconnectDelay = RECONNECT_BASE_MS;
+      taskEventsState.value = 'connected';
       stopTaskPolling();
       // 补偿断开期间可能遗漏的变更
       void loadTasks();
@@ -942,9 +944,11 @@ export const useTaskStore = defineStore('app.task', () => {
       clearTimeout(settleTimer);
       settleTimer = null;
     }
-    if (appMode.value !== 'task') return; // 已退出任务模式,不再重连
-    // 可观测性(批次 5.3):重连过程此前在控制台完全不可见,排查「当时发生了什么」只能靠猜。
-    // 记录本次退避值(即下方 setTimeout 实际使用的值)与兜底轮询状态,只加信号不改策略。
+    if (appMode.value !== 'task') {
+      taskEventsState.value = 'idle';
+      return;
+    }
+    taskEventsState.value = 'reconnecting';
     console.warn(`[kedai] 任务事件流断开,${reconnectDelay}ms 后重连(期间 5s 兜底轮询保活)`, err);
     startTaskPolling();
     reconnectTimer = setTimeout(() => {
@@ -963,6 +967,7 @@ export const useTaskStore = defineStore('app.task', () => {
 
   /** 停止订阅与一切兜底/重连定时器(退出任务模式时调用) */
   function stopTaskEvents(): void {
+    taskEventsState.value = 'idle';
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -979,13 +984,18 @@ export const useTaskStore = defineStore('app.task', () => {
     }
   }
 
-  // ===== 兜底轮询(SSE 断开期间的 5s 低频保活:仅列表 + 当前任务详情) =====
+  // ===== 兜底轮询(SSE 断开期间 5s 保活:列表 + 详情 + 轨迹 + 待确认授权快照) =====
   function startTaskPolling(): void {
     if (taskPollTimer) return;
     console.debug('[kedai] 任务兜底轮询启动(SSE 断开期间 5s 保活)');
     taskPollTimer = setInterval(() => {
       void loadTasks();
-      if (currentTaskId.value) void loadTaskDetail(currentTaskId.value);
+      const id = currentTaskId.value;
+      if (id) {
+        void loadTaskDetail(id);
+        resumeTaskTrace(id);
+        void loadTaskToolAuthSnapshot(id);
+      }
     }, FALLBACK_POLL_MS);
   }
 
@@ -999,18 +1009,7 @@ export const useTaskStore = defineStore('app.task', () => {
 
   // ===== CRUD(本地乐观更新保留;状态变化由 SSE 事件驱动后续刷新,不再合成伪事件) =====
 
-  /** 新建任务。`executorId` 为执行者库 id(缺省 = 通用执行者);
-   *  执行者与角色扮演角色卡已解耦,本入口不再接受 characterId。
-   *  二维批次 5a:custom 模式下 `taskFlowId` 非空即随请求下发(绑定即冻结),空则跟随当前流程。
-   *  二维批次 7b:custom 模式 + `taskFlowMode === 'compare'` 时随请求下发 `flowIds`
-   *  (名单为空 = 不下发该键,后端会 400;UI 侧已在选择器给出即时警示)。
-   *  B 批 B1:`taskConnectionId` 非空即随请求下发(逐任务选用连接;**与模式无关**——
-   *  它绑的是 provider 而不是编排,legacy 到 custom 六模式都吃它),空则跟随设置的默认连接。
-   *  CODE-1:`workspace` 非空即随请求下发(后端创建期 canonical 化并冻结;非法路径 400
-   *  中文文案原样上抛);空/缺省 = 未绑定(与工作区功能上线前逐字节一致)。
-   *
-   *  模式门控放在 store 而不是组件:非 custom 模式下选择器不渲染,但持久化的名单/绑定
-   *  仍在内存里——若照原样下发,后端会以「只有自定义流程模式可以…」400 掉一次**正常**创建。 */
+  /** 新建任务(执行者库/六模式/custom 绑定与对比名单/逐任务连接/工作区冻结;非 custom 门控不下发流程键) */
   async function createTask(
     title: string,
     executorId?: string,
@@ -1053,19 +1052,7 @@ export const useTaskStore = defineStore('app.task', () => {
     await loadTaskDetail(id);
   }
 
-  /**
-   * 改绑自定义流程(B 批 B3;仅 custom 模式且非进行中任务,其余由后端 400 拦下,
-   * 错误原文(点名原因)原样抛给调用方显示)。
-   *
-   * `flowId` / `flowIds` 是**全量替换**语义(`null` = 跟随当前流程,`[]` = 强制模式干净名单),
-   * 故一律显式传给 `api.bindTask`,不做「仅非空下发」的省略——省掉就表达不出「解绑/清空」。
-   *
-   * 成功后**本地就地更新**列表项与当前任务详情做即时反馈:SSE 的 `flow_bound` 事件同样会
-   * 触发刷新,但事件流断开时用户不该看到「点了保存界面没反应」。
-   * 快照(`flow_snapshot`)已被后端**重新冻结**,本地那份必然过期,故显式置空:徽标与流程名
-   * 随即回退到当前流程库(改绑后的编排正是库里的那份),好过继续用旧快照错标;权威快照由
-   * 随后的 flow_bound 刷新(或列表兜底轮询)补上。
-   */
+  /** 改绑自定义流程(B 批 B3;全量替换 flowId/flowIds,本地就地更新并清过期 flow_snapshot) */
   async function bindTask(id: string, flowId: string | null, flowIds: string[]): Promise<void> {
     const task = await api.bindTask(id, flowId, flowIds);
     tasks.value = tasks.value.map((t) => (t.id === id ? task : t));
@@ -1138,6 +1125,8 @@ export const useTaskStore = defineStore('app.task', () => {
     liveBuffers,
     lastAgentStatus,
     taskLoadError,
+    taskListError,
+    taskEventsState,
     // 执行轨迹(TMSHOW-2/3):override = 本任务档位覆盖(null 跟随设置页默认档)
     taskTrace: traceState.rows,
     taskTraceTruncated: traceState.truncated,

@@ -481,10 +481,10 @@ export const useGenSettingsStore = defineStore('app.genSettings', () => {
   ): Promise<void> {
     const res = await api.saveSettings(patch, requestedMode);
     const s = res.settings;
-    useModelConnStore().model = s.model;
-    // 模式时效:写入本身落在发起时的覆盖层(正确);但界面回填只在该模式仍是当前模式时做。
+    // 模式时效:写入本身落在发起时的覆盖层(正确);但模型与界面回填只在该模式仍是当前模式时做。
     // 否则会把旧模式的值写进已切到新模式的界面——与 loadSettings 同一类覆盖。
     if (useTaskStore().appMode !== requestedMode) return;
+    useModelConnStore().model = s.model;
     applyRuntimeSettings(s);
     settingsMode.value = requestedMode;
   }

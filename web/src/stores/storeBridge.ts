@@ -66,10 +66,14 @@ export type ChatEventSink = (ev: api.SseEvent) => void;
  * 以整体注册而非三组函数,便于 uiPrefs 一处声明、语义集中。
  */
 export type UiPrefsSink = {
-  /** 进入任务模式时收起 Agent 面板(走 collapseAgentPanel,记抑制标记) */
+  /** 用户显式收起 Agent 面板(记抑制标记) */
   collapseAgentPanel: () => void;
+  /** 程序性收起 Agent 面板(切换模式等退让动作,不置抑制标记) */
+  hideAgentPanel: () => void;
   /** 新建/切换任务时自动展开 Agent 面板(受用户抑制标记约束) */
   autoOpenAgentPanel: () => void;
+  /** 复位自动展开抑制(切换任务时恢复自动展开语义) */
+  resetAgentPanelAutoSuppress: () => void;
   /** 调用追踪面板是否展开(决定 llm_call 事件是否触发重拉) */
   isCallTraceOpen: () => boolean;
 };
@@ -119,7 +123,9 @@ export const storeBridges = {
   /** 界面偏好能力(owner:uiPrefs;调用方:task) */
   uiPrefs: createBridge<UiPrefsSink>('uiPrefs', {
     collapseAgentPanel: () => {},
+    hideAgentPanel: () => {},
     autoOpenAgentPanel: () => {},
+    resetAgentPanelAutoSuppress: () => {},
     isCallTraceOpen: () => false,
   }),
   /** 任务附件缓存失效(owner:useTaskAttachments;调用方:task 删除任务时) */

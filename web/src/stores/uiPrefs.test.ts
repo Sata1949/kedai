@@ -149,3 +149,16 @@ describe('uiPrefs 双库分叉提示(DB-7)', () => {  it('检测到另一套库�
     expect(store.splitDataDirs).toBeNull();
   });
 });
+
+describe('P0-7:程序性隐藏 Agent 面板不置位自动展开抑制', () => {
+  it('hideAgentPanel 关闭面板但不锁死 autoOpenAgentPanel', () => {
+    const store = useUiPrefsStore();
+    store.openAgentPanel();
+    expect(store.agentPanelOpen).toBe(true);
+    store.hideAgentPanel();
+    expect(store.agentPanelOpen).toBe(false);
+    expect(store.agentPanelAutoSuppressed).toBe(false);
+    store.autoOpenAgentPanel();
+    expect(store.agentPanelOpen).toBe(true);
+  });
+});

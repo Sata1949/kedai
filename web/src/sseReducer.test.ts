@@ -468,4 +468,16 @@ describe('retry 事件与 retryable 消费(HB-4)', () => {
     reduceSseEvent(current, { type: 'step', step: '归档与词条同步完成' });
     expect(current.agent.archiving).toBe(false);
   });
+
+  it('P0-4:正 ID 助手消息重生成首 token 前出错时触发 reloadHistory 避免留下空白气泡', () => {
+    const current = state();
+    current.messages = [
+      { id: 1, role: 'user', content: '问句', extra: {}, streaming: false },
+      { id: 2, role: 'assistant', content: '', reasoning: '', extra: {}, streaming: true },
+    ];
+    const changes = reduceSseEvent(current, { type: 'error', message: '上游超时', code: 'timeout', retryable: true });
+    expect(current.messages[1].streaming).toBe(false);
+    expect(changes.generating).toBe(false);
+    expect(changes.reloadHistory).toBe(true);
+  });
 });

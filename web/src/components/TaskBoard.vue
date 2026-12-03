@@ -78,6 +78,12 @@ watch([taskMode, currentTaskId], ensureFlowLib);
       </span>
 
       <span class="sv-topbar-right">
+        <span
+          v-if="store.taskEventsState === 'reconnecting'"
+          class="sv-tag sv-task-sse-badge"
+          role="status"
+          title="任务事件流已断开，正在自动重连（期间每 5 秒轮询同步状态与待确认授权）"
+        >重连中</span>
         <!-- Agent 面板开关(面板合并后原「调用情况」独立拨杆收编:与聊天顶栏同一入口,两模式共用)
              sv-topbar-agent:移动端隐藏,该入口已由底部导航「AGENT」承载 -->
         <div class="sv-topbar-group sv-topbar-agent">
@@ -205,7 +211,14 @@ watch([taskMode, currentTaskId], ensureFlowLib);
 /* 详情区顶部不再留内边距(UIFIX-8):sticky 表头贴顶常驻,留白会让滚动内容从缝里
    透出来(表头背景只在自身盒内)。首行留白已由表头自身的 padding-top 承担。 */
 .sv-task-detail { padding-top: 0; }
-.sv-task-error { margin: calc(-1 * var(--space-4)) 0 var(--space-5); }
+.sv-task-error { margin: var(--space-3) 0 var(--space-4); }
+.sv-task-sse-badge {
+  border-color: var(--sv-red);
+  background: var(--sv-pink-light);
+  color: var(--sv-red-deep);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
 
 /* 执行中:2px 进度轨 + 当前进展单行 */
 .sv-task-progress-line {

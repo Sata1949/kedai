@@ -240,6 +240,7 @@ async function sendPlanChat(): Promise<void> {
 
 /* 待批准:hero 卡(2px 外框 + 4px 红顶线 + 实黑硬影) */
 .sv-task-approve {
+  scroll-margin-top: calc(var(--space-8) * 5);
   padding: var(--space-5);
   border: var(--bw) solid var(--sv-ink);
   border-top: 4px solid var(--sv-red);

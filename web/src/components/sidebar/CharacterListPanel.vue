@@ -211,7 +211,7 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
       <p v-if="characters.length > 0 && !store.searchQuery.trim()" class="sv-char-empty">
         更多角色可从下方「导入角色卡」继续添加 · 右键或长按可编辑提示词
       </p>
-      <p v-else-if="characters.length > 0" class="sv-char-empty">没有匹配的角色</p>
+      <p v-else-if="characters.length > 0 && filteredCharacters.length === 0" class="sv-char-empty">没有匹配的角色</p>
     </div>
 
     <!-- 角色操作菜单(编辑提示词 / 删除)。

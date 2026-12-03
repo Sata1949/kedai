@@ -363,11 +363,13 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     syncRenderHtmlToCurrent();
   });
 
-  // 注册给回调桥(M5 断环):task store 需要的三个界面操作,经桥调用免去
+  // 注册给回调桥(M5 断环):task store 需要的界面操作,经桥调用免去
   // task → uiPrefs 的顶层 import。
   registerUiPrefsSink({
     collapseAgentPanel,
+    hideAgentPanel,
     autoOpenAgentPanel,
+    resetAgentPanelAutoSuppress,
     isCallTraceOpen: () => callTraceOpen.value,
   });
 
@@ -384,6 +386,10 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
   function collapseAgentPanel(): void {
     agentPanelOpen.value = false;
     agentPanelAutoSuppressed.value = true;
+  }
+  /** 程序性收起(切换模式/移动端遮罩退让):只关闭面板,不置位用户主动抑制标记 */
+  function hideAgentPanel(): void {
+    agentPanelOpen.value = false;
   }
   /** 切换开合(桌面右缘竖条 / 顶栏开关 / 底部导航共用) */
   function toggleAgentPanel(): void {
@@ -470,6 +476,7 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     agentPanelAutoSuppressed,
     openAgentPanel,
     collapseAgentPanel,
+    hideAgentPanel,
     toggleAgentPanel,
     autoOpenAgentPanel,
     resetAgentPanelAutoSuppress,

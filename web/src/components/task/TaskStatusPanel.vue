@@ -37,7 +37,7 @@ const isTerminal = computed(() =>
   task.value.status === 'ended',
 );
 function scrollToApproval(): void {
-  const el = document.querySelector<HTMLElement>('.sv-task-approval');
+  const el = document.querySelector<HTMLElement>('.sv-task-approve');
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
