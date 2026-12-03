@@ -54,11 +54,13 @@ function mkTaskRecord(): TaskRecord {
   };
 }
 
-/** 切到任务模式并等待重渲染(task 表单与历史列表在 v-else 分支) */
+/** 切到任务模式并展开侧栏快捷表单(P1-1 起空态默认让位主画布,故显式点开快捷表单测侧栏内表单) */
 async function mountTaskSidebar() {
   const m = mountSidebar();
   m.store.appMode = 'task';
   await m.wrapper.vm.$nextTick();
+  const toggle = m.wrapper.find('.sv-task-yield-toggle');
+  if (toggle.exists()) await toggle.trigger('click');
   return m;
 }
 
@@ -78,13 +80,13 @@ describe('Sidebar 组件(阶段 A 补测)', () => {
     expect(wrapper.text()).toContain('暂无角色');
   });
 
-  it('任务模式且无任务时显示任务空态文案', () => {
+  it('任务模式且无任务时显示任务空态文案且默认折叠侧栏冗余大输入框(P1-1)', async () => {
     const { store, wrapper } = mountSidebar();
     store.appMode = 'task';
-    // appMode 变化后需等待渲染
-    return wrapper.vm.$nextTick().then(() => {
-      expect(wrapper.text()).toContain('暂无任务');
-    });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('暂无任务');
+    expect(wrapper.find('.sv-task-yield').exists()).toBe(true);
+    expect(wrapper.find('.sv-task-new textarea').exists()).toBe(false);
   });
 
   it('有角色时按列表渲染角色项,不再显示空态', () => {

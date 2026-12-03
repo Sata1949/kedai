@@ -149,37 +149,36 @@ export function useGenerationParams() {
     saveParams.value = true;
     paramsMsg.value = '';
     try {
-      // 模式过滤(TM-SET-3):最大上下文窗口/压缩/记忆为聊天专属(任务侧零消费),
-      // 任务模式下已隐藏——批量保存不得把它们写进任务覆盖层(否则是永不生效的死写)。
-      // 子代理三参数与回退快照为全局字段(直写扁平),两模式都保留在 patch 里。
+      // 模式过滤(TM-SET-3 / P1-2):单侧专属字段按当前模式双向隔离，不往对方覆盖层写死值；
+      // 子代理三参数、工具历史预算、单次 token 预算、空转熔断与回退快照为全局共享字段。
       const isTask = store.appMode === 'task';
       await store.queueSettingsSave({
         default_temperature: temperature.value,
         default_top_p: topP.value,
         default_max_tokens: maxTokens.value,
-        max_tool_rounds: maxToolRounds.value,
-        // 流程调用闸与节点默认上下文(A 批 A3/A4;三者都是任务侧设置)
-        max_flow_call_depth: maxFlowCallDepth.value,
-        max_flow_calls_per_task: maxFlowCallsPerTask.value,
-        default_node_max_context: defaultNodeMaxContext.value,
-        tool_history_keep_rounds: toolHistoryKeepRounds.value,
         tool_history_budget_tokens: toolHistoryBudgetTokens.value,
         session_token_budget: sessionTokenBudget.value,
         session_budget_action: sessionBudgetAction.value,
         loop_guard_semantic_window: loopGuardSemanticWindow.value,
         loop_guard_semantic_min_calls: loopGuardSemanticMinCalls.value,
         loop_guard_semantic_max_distinct: loopGuardSemanticMaxDistinct.value,
-        task_step_budget_secs: taskStepBudgetSecs.value,
-        task_total_budget_secs: taskTotalBudgetSecs.value,
-        task_team_budget_secs: normalizeTaskTeamBudgetSecs(taskTeamBudgetSecs.value),
-        task_idle_timeout_secs: taskIdleTimeoutSecs.value,
         subagent_max_depth: subagentMaxDepth.value,
         subagent_max_concurrency: subagentMaxConcurrency.value,
         subagent_result_max_chars: subagentResultMaxChars.value,
         undo_enabled: undoEnabled.value,
         ...(isTask
-          ? {}
+          ? {
+              max_flow_call_depth: maxFlowCallDepth.value,
+              max_flow_calls_per_task: maxFlowCallsPerTask.value,
+              default_node_max_context: defaultNodeMaxContext.value,
+              task_step_budget_secs: taskStepBudgetSecs.value,
+              task_total_budget_secs: taskTotalBudgetSecs.value,
+              task_team_budget_secs: normalizeTaskTeamBudgetSecs(taskTeamBudgetSecs.value),
+              task_idle_timeout_secs: taskIdleTimeoutSecs.value,
+            }
           : {
+              max_tool_rounds: maxToolRounds.value,
+              tool_history_keep_rounds: toolHistoryKeepRounds.value,
               max_context_tokens: maxContextTokens.value,
               compaction_mode: compactionMode.value,
               compaction_threshold: compactionThreshold.value,
@@ -211,7 +210,6 @@ export function useGenerationParams() {
     maxFlowCallDepth: maxFlowCallDepth.value,
     maxFlowCallsPerTask: maxFlowCallsPerTask.value,
     defaultNodeMaxContext: defaultNodeMaxContext.value,
-    toolHistoryKeepRounds: toolHistoryKeepRounds.value,
     toolHistoryBudgetTokens: toolHistoryBudgetTokens.value,
     subagentMaxDepth: subagentMaxDepth.value,
     subagentMaxConcurrency: subagentMaxConcurrency.value,

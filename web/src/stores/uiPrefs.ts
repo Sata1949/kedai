@@ -64,6 +64,10 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
   function openSidebar(): void {
     sidebarOpen.value = true;
   }
+  /** 打开任务执行者管理弹窗(组件不直写 taskExecutorsOpen)。 */
+  function openTaskExecutors(): void {
+    taskExecutorsOpen.value = true;
+  }
   const worldBooksOpen = ref(false);
   const quickRepliesOpen = ref(false);
   const audioOpen = ref(false);
@@ -482,6 +486,7 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     resetAgentPanelAutoSuppress,
     sidebarOpen,
     openSidebar,
+    openTaskExecutors,
     worldBooksOpen,
     quickRepliesOpen,
     audioOpen,

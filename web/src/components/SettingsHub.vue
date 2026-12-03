@@ -171,14 +171,34 @@ const domains: Domain[] = [
  *  域的 action(综合导入/导出)两模式可见,故任务模式下本域不再整域隐藏。 */
 const ROLEPLAY_ONLY: ReadonlySet<SectionKey> = new Set<SectionKey>(['prompt', 'userPersona']);
 
-/** 按顶层模式过滤二级 section 项;过滤后为空的功能域整域隐藏 */
+/** 角色扮演专属 action:任务模式下隐藏（防误清后台聊天或露出纯角色工具；世界书保留作资料库） */
+const ROLEPLAY_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'records',
+  'contracts',
+  'prompts',
+  'scripts',
+  'quickReplies',
+  'macros',
+  'events',
+  'optimize',
+  'clear',
+]);
+
+const ACTION_DESCRIPTIONS: Partial<Record<string, string>> = {
+  importBundle: '批量导入或导出技能、执行流程、世界书与配置包（任务模式自动过滤角色专属段）。',
+  assets: '统一管理技能、自定义流程、插件与预设正则等资产。',
+};
+
+/** 按顶层模式过滤二级 section 与 action 项;过滤后为空的功能域整域隐藏 */
 const visibleDomains = computed<Domain[]>(() =>
   domains
     .map((d) => ({
       ...d,
-      items: d.items.filter(
-        (it) => it.type === 'action' || store.appMode !== 'task' || !ROLEPLAY_ONLY.has(it.key),
-      ),
+      items: d.items.filter((it) => {
+        if (store.appMode !== 'task') return true;
+        if (it.type === 'section') return !ROLEPLAY_ONLY.has(it.key);
+        return !ROLEPLAY_ONLY_ACTIONS.has(it.key);
+      }),
     }))
     .filter((d) => d.items.length > 0),
 );
@@ -186,6 +206,10 @@ const visibleDomains = computed<Domain[]>(() =>
 const activeDomain = ref<string>('conn');
 const activeSection = ref<SectionKey>('api');
 const activeDomainLabel = computed(() => visibleDomains.value.find((d) => d.key === activeDomain.value)?.label ?? '设置分区');
+const switchingMode = computed(
+  () => store.settingsMode !== null && store.settingsMode !== store.appMode,
+);
+const targetModeLabel = computed(() => (store.appMode === 'task' ? '任务模式' : '角色扮演模式'));
 
 /**
  * 已并入其他分区的**旧分区键** → 现分区键(2026-11-07 设置分区合并)。
@@ -207,6 +231,21 @@ const currentItems = computed<HubItem[]>(
   () => visibleDomains.value.find((d) => d.key === activeDomain.value)?.items ?? [],
 );
 
+/** 当前功能域是否存在内嵌 section(纯 action 域不显示上一个域的 SettingsModal，防止图文错位) */
+const activeDomainHasSection = computed(() =>
+  currentItems.value.some((it) => it.type === 'section'),
+);
+
+/** 纯 action 域的动作列表(供右侧动作引导卡展示) */
+const currentActionItems = computed(() =>
+  currentItems.value.filter((it): it is Extract<HubItem, { type: 'action' }> => it.type === 'action'),
+);
+
+/** 弹窗内切模式预览与配置(仅改当前工作模式，不改写 defaultAppMode 启动偏好) */
+function switchSettingsMode(mode: 'roleplay' | 'task'): void {
+  store.setAppMode(mode);
+}
+
 /** 一级切换:自动落到该域第一个 section 项,保证右侧始终有内容可显示 */
 function selectDomain(key: string): void {
   activeDomain.value = key;
@@ -226,12 +265,22 @@ function onItemClick(item: HubItem): void {
   }
 }
 
-// 切换模式后若当前激活分区被隐藏,回退到第一个可见分区的首个 section
+// 切换模式后若当前激活分区被隐藏,回退到第一个可见分区的首个 section;
+// 若当前域从纯 action 域恢复了 section(如任务→角色扮演时的「对话与提示词」),落到该域首个 section
 watch(
   () => store.appMode,
   () => {
     const visible = visibleDomains.value;
     if (!visible.length) return;
+    const curDomain = visible.find((d) => d.key === activeDomain.value);
+    const curDomainFirstSection = curDomain?.items.find((it) => it.type === 'section');
+    const stillVisibleInCurDomain = curDomain?.items.some(
+      (it) => it.type === 'section' && it.key === activeSection.value,
+    );
+    if (curDomain && curDomainFirstSection && curDomainFirstSection.type === 'section' && !stillVisibleInCurDomain) {
+      activeSection.value = curDomainFirstSection.key;
+      return;
+    }
     const stillVisible = visible.some((d) =>
       d.items.some((it) => it.type === 'section' && it.key === activeSection.value),
     );
@@ -304,6 +353,28 @@ const activeLabel = computed(() => {
         <button class="sv-btn ghost sv-btn-square" aria-label="关闭综合设置" @click="close">✕</button>
       </div>
 
+      <!-- 模式上下文条(P1-2):放在头部之后，既保证首个可聚焦元素仍是关闭键，又让当前编辑模式一目了然 -->
+      <div class="sv-hub-context-bar" role="region" aria-label="设置编辑模式">
+        <span class="sv-hub-context-label">当前配置模式</span>
+        <div class="sv-hub-mode-switch" role="group" aria-label="切换配置模式">
+          <button
+            type="button"
+            class="sv-btn ghost sv-btn-sm"
+            :class="{ 'sv-btn-on': store.appMode === 'roleplay' }"
+            :aria-pressed="store.appMode === 'roleplay'"
+            @click="switchSettingsMode('roleplay')"
+          >角色扮演</button>
+          <button
+            type="button"
+            class="sv-btn ghost sv-btn-sm"
+            :class="{ 'sv-btn-on': store.appMode === 'task' }"
+            :aria-pressed="store.appMode === 'task'"
+            @click="switchSettingsMode('task')"
+          >任务</button>
+        </div>
+        <span class="sv-hub-context-hint">切换仅用于预览与配置该模式设置，不修改启动默认模式</span>
+      </div>
+
       <div class="sv-hub-body">
         <!-- 左侧导航:一级功能域 + 二级分区/工具(2026-09 两层结构) -->
         <div class="sv-hub-nav">
@@ -334,6 +405,10 @@ const activeLabel = computed(() => {
             >
               <span class="hub-sub-mark" />
               <span>{{ it.label }}</span>
+              <span
+                v-if="store.appMode === 'task' && it.type === 'action' && it.key === 'worldbooks'"
+                class="hub-sub-badge"
+              >资料库</span>
               <span v-if="it.type === 'action'" class="hub-sub-arrow">→</span>
             </button>
           </div>
@@ -348,12 +423,42 @@ const activeLabel = computed(() => {
 
         <!-- 右侧内容区:嵌入 SettingsModal(完整设置功能) -->
         <div class="sv-hub-content">
+          <div v-if="switchingMode" class="sv-feedback info sv-hub-status" role="status">
+            正在切换为{{ targetModeLabel }}…当前显示的可能仍是上一模式的设置。
+          </div>
+          <div v-if="store.settingsError" class="sv-feedback err sv-hub-status" role="alert">
+            {{ store.settingsError }}
+          </div>
           <Transition name="sv-fade" mode="out-in">
-            <h3 :key="activeSection" class="sv-hub-content-title">{{ activeLabel }}</h3>
+            <h3 :key="activeDomainHasSection ? activeSection : `domain:${activeDomain}`" class="sv-hub-content-title">{{ activeLabel }}</h3>
           </Transition>
 
+          <!-- 纯动作域引导视图(P1-2):当该域在当前模式下只剩 action 时，不再误显上一个域的 SettingsModal -->
+          <div v-if="!activeDomainHasSection" class="sv-hub-action-stage">
+            <p class="sv-note">
+              当前模式（{{ targetModeLabel }}）下本分区仅包含以下独立工具入口；如需调整角色专属的提示词注入或用户设定，可点击上方切回「角色扮演」。
+            </p>
+            <div class="sv-hub-action-cards">
+              <button
+                v-for="act in currentActionItems"
+                :key="act.key"
+                type="button"
+                class="sv-hub-action-card"
+                @click="onItemClick(act)"
+              >
+                <span class="sv-hub-action-card-head">
+                  <b>{{ act.label }}</b>
+                  <span aria-hidden="true">打开 →</span>
+                </span>
+                <span v-if="ACTION_DESCRIPTIONS[act.key]" class="sv-hub-action-card-desc">
+                  {{ ACTION_DESCRIPTIONS[act.key] }}
+                </span>
+              </button>
+            </div>
+          </div>
+
           <!-- 嵌入原 SettingsModal 全部内容(单模式壳,按 activeSection 切换分区) -->
-          <SettingsModal :active-section="activeSection" />
+          <SettingsModal v-show="activeDomainHasSection" :active-section="activeSection" />
         </div>
       </div>
     </div>
@@ -431,5 +536,79 @@ const activeLabel = computed(() => {
   margin-left: auto;
   font-size: var(--text-2xs);
   color: var(--sv-ink-faint);
+}
+.hub-sub-badge {
+  padding: 0 var(--space-1);
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  font-size: var(--text-2xs);
+  color: var(--sv-ink-faint);
+}
+.sv-hub-context-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--sv-line);
+  background: var(--sv-surface-elevated);
+}
+.sv-hub-context-label {
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--sv-ink-soft);
+}
+.sv-hub-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.sv-hub-context-hint {
+  font-size: var(--text-xs);
+  color: var(--sv-ink-faint);
+}
+.sv-hub-status {
+  margin-bottom: var(--space-3);
+}
+.sv-hub-action-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.sv-hub-action-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+.sv-hub-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-3);
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  background: var(--sv-white);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.sv-hub-action-card:hover {
+  border-color: var(--sv-ink);
+  background: var(--sv-pink-light);
+}
+.sv-hub-action-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--sv-ink);
+}
+.sv-hub-action-card-desc {
+  font-size: var(--text-xs);
+  line-height: var(--lh-body);
+  color: var(--sv-ink-dim);
+}
+@media (max-width: 767px) {
+  .sv-hub-context-hint { display: none; }
 }
 </style>

@@ -6,6 +6,7 @@
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
+import { askConfirm } from '../../composables/useFeedback';
 import { flowCandidates, staleMembers, type FlowCandidate } from '../../utils/flowCandidates';
 import type { TaskDetail, TaskRunMode } from '../../api';
 
@@ -105,9 +106,9 @@ function bindConfirmText(): string {
       ? `可调用名单 ${bindIds.value.length} 个流程`
       : '强制模式(清空可调用名单)';
   return (
-    `将把本任务改绑到「${rootName}」(${list})。` +
-    '改绑会替换流程快照:历史步骤的编排徽标按新编排重新解析,对不上的不再显示;' +
-    '已跑过的步骤结果与调用记录不受影响。确定改绑吗?'
+    `将把本任务改绑到「${rootName}」（${list}）。` +
+    '改绑会替换流程快照：历史步骤的编排徽标按新编排重新解析，对不上的不再显示；' +
+    '已跑过的步骤结果与调用记录不受影响。确定改绑吗？'
   );
 }
 
@@ -115,7 +116,12 @@ function bindConfirmText(): string {
 async function saveBind(): Promise<void> {
   const id = currentTaskId.value;
   if (!id || bindSaving.value) return;
-  if (!confirm(bindConfirmText())) return;
+  const ok = await askConfirm({
+    title: '改绑执行流程',
+    message: bindConfirmText(),
+    confirmText: '确认改绑',
+  });
+  if (!ok) return;
   bindSaving.value = true;
   bindError.value = '';
   try {

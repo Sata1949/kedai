@@ -13,7 +13,7 @@ import TaskHistoryList from './sidebar/TaskHistoryList.vue';
 import SidebarFooter from './sidebar/SidebarFooter.vue';
 
 const store = useAppStore();
-const { appMode } = storeToRefs(store);
+const { appMode, currentTaskId } = storeToRefs(store);
 </script>
 
 <template>
@@ -33,7 +33,7 @@ const { appMode } = storeToRefs(store);
              sv-task-scroll(UIP-4):表单+历史合并为单一滚动区,页脚恒固定;
              自定义流程表单超高时不再压住「综合设置」(规则在 styles/task.css)。 -->
         <div v-else key="task" class="sv-task-scroll flex min-h-0 flex-1 flex-col">
-          <TaskComposer />
+          <TaskComposer :yield-to-stage="!currentTaskId" />
           <TaskHistoryList />
         </div>
       </Transition>

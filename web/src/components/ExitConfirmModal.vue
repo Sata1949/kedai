@@ -23,6 +23,7 @@
 import { computed } from 'vue';
 import { useAppStore } from '../store';
 import { isAndroidTauri } from '../platform';
+import { showToast } from '../composables/useFeedback';
 
 const store = useAppStore();
 
@@ -48,7 +49,7 @@ async function confirm(): Promise<void> {
   } catch (e) {
     // 事件送不出去时明确告知用户,而不是留一个点了没反应的按钮
     console.warn('[kedai] 退出请求发送失败', e);
-    window.alert('退出请求发送失败,请手动关闭窗口');
+    showToast('退出请求发送失败，请手动关闭窗口', 'error');
   }
 }
 </script>

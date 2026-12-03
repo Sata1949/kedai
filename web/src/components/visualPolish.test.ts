@@ -23,7 +23,8 @@ beforeEach(() => { localStorage.clear(); setActivePinia(createPinia()); });
 afterEach(() => vi.restoreAllMocks());
 
 describe('UIREFINE 视觉层级与入口', () => {
-  it('附件与快速回复保持同一操作组，快捷菜单仍可打开', async () => {
+  it('附件与快速回复保持同一操作组，工具权限仅在 AGENT/CUSTOM 下展示(P1-4)', async () => {
+    const store = useAppStore();
     const wrapper = mount(ChatInput);
     await flushPromises();
     const actions = wrapper.get('.sv-composer-actions');
@@ -32,6 +33,11 @@ describe('UIREFINE 视觉层级与入口', () => {
     await actions.get('[aria-label="快速回复"]').trigger('click');
     expect(wrapper.get('.sv-slash-empty').text()).toContain('暂无启用');
     expect(wrapper.findAll('.sv-mode button')).toHaveLength(4);
+    // 默认 FAST 档隐藏文件工具权限三档，切到 AGENT 后才显示并标「工具权限」
+    expect(wrapper.find('.sv-auth-mode').exists()).toBe(false);
+    store.setAgentMode('agent');
+    await flushPromises();
+    expect(wrapper.get('.sv-auth-mode-label').text()).toBe('工具权限');
     expect(wrapper.findAll('.sv-auth-toggle button')).toHaveLength(3);
   });
 
@@ -55,12 +61,12 @@ describe('UIREFINE 视觉层级与入口', () => {
     expect(read('./ChatTopbar.vue')).not.toContain('v-if="model"');
   });
 
-  it('移动端任务面板与模式切换具有不同名称和切换图标', () => {
+  it('移动端任务面板与模式切换具有不同名称且显式标出当前模式(P1-4)', () => {
     const source = read('../App.vue');
     const nav = source.slice(source.indexOf('<nav class="sv-mobile-nav"'), source.indexOf('</nav>'));
     expect(nav).toContain('v-if="store.appMode === \'roleplay\'">角色库</span>');
     expect(nav).toContain('<span v-else>任务面板</span>');
-    expect(nav).toContain('<span>切换模式</span>');
+    expect(nav).toContain("store.appMode === 'roleplay' ? '角色中 ⇄' : '任务中 ⇄'");
     expect(nav).toContain('@click="toggleAppMode"');
     expect(nav).not.toContain(':class="{ active: true }"');
   });
@@ -73,13 +79,16 @@ describe('UIREFINE 视觉层级与入口', () => {
     expect(wrapper.get('.hub-sub-item.active').text()).toContain('Agent 设置');
   });
 
-  it('任务空态模式是说明清单而非假按钮，主入口仍打开目标输入区', async () => {
+  it('任务空态模式支持点击切换且次级入口仍可打开历史抽屉(P1-1)', async () => {
     const store = useAppStore();
     const open = vi.spyOn(store, 'openSidebar').mockImplementation(() => {});
     const wrapper = mount(TaskBoardEmpty);
     const modes = wrapper.get('[aria-label="执行模式一览"]');
-    expect(modes.findAll('.sv-task-start-mode')).toHaveLength(6);
-    expect(modes.findAll('button, .active')).toHaveLength(0);
+    const btns = modes.findAll('button.sv-task-start-mode');
+    expect(btns).toHaveLength(6);
+    await btns[1].trigger('click');
+    expect(store.taskRunMode).toBe('solo');
+    expect(btns[1].classes()).toContain('active');
     await wrapper.get('.sv-task-start-actions button').trigger('click');
     expect(open).toHaveBeenCalledOnce();
   });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useAppStore } from '../store';
 import { useTaskActions } from './useTaskActions';
+import { resetFeedbackState, useFeedbackState } from './useFeedback';
 import type { TaskRecord } from '../api';
 
 const memStorage = new Map<string, string>();
@@ -41,6 +42,7 @@ describe('useTaskActions（C-2A 删除/执行/停止单一出口）', () => {
   });
 
   afterEach(() => {
+    resetFeedbackState();
     vi.restoreAllMocks();
   });
 
@@ -75,7 +77,7 @@ describe('useTaskActions（C-2A 删除/执行/停止单一出口）', () => {
     expect(store.deleteTask).not.toHaveBeenCalled();
   });
 
-  it('失败路径给出中文 alert（不吞错）', async () => {
+  it('P1-3:失败路径发出非阻塞中文错误 toast（不再调用阻塞 window.alert）', async () => {
     store.runTask = vi.fn().mockRejectedValue(new Error('网络错误'));
     store.stopTask = vi.fn().mockRejectedValue(new Error('已结束'));
     store.deleteTask = vi.fn().mockRejectedValue(new Error('不存在'));
@@ -83,8 +85,13 @@ describe('useTaskActions（C-2A 删除/执行/停止单一出口）', () => {
     await runCurrent();
     await stopCurrent();
     await removeTask(task);
-    expect(alert).toHaveBeenCalledWith('执行失败:网络错误');
-    expect(alert).toHaveBeenCalledWith('停止失败:已结束');
-    expect(alert).toHaveBeenCalledWith('删除失败:不存在');
+    expect(alert).not.toHaveBeenCalled();
+    const { toasts } = useFeedbackState();
+    expect(toasts.value.map((t) => t.message)).toEqual([
+      '执行失败：网络错误',
+      '停止失败：已结束',
+      '删除失败：不存在',
+    ]);
+    expect(toasts.value.every((t) => t.variant === 'error')).toBe(true);
   });
 });

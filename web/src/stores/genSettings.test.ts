@@ -526,7 +526,7 @@ describe('genSettings 记忆槽预算与容量上限(B2/B3)', () => {  beforeEac
 });
 
 describe('genSettings 任务参数档位(TPROF-2)', () => {
-  it('保守档 = 旧任务优先参数(1.0 / 32768,流程 3/24,历史 12/64K,子代理 3/8/8000)', () => {
+  it('保守档 = 旧任务优先参数(1.0 / 32768,流程 3/24,历史预算 64K,子代理 3/8/8000)', () => {
     const tier = TASK_PARAM_TIERS.steady;
     expect(tier.temperature).toBe(1.0);
     expect(tier.topP).toBe(1.0);
@@ -534,7 +534,6 @@ describe('genSettings 任务参数档位(TPROF-2)', () => {
     expect(tier.maxFlowCallDepth).toBe(3);
     expect(tier.maxFlowCallsPerTask).toBe(24);
     expect(tier.defaultNodeMaxContext).toBe(0);
-    expect(tier.toolHistoryKeepRounds).toBe(12);
     expect(tier.toolHistoryBudgetTokens).toBe(65536);
     expect(tier.subagentMaxDepth).toBe(3);
     expect(tier.subagentMaxConcurrency).toBe(8);
@@ -545,13 +544,12 @@ describe('genSettings 任务参数档位(TPROF-2)', () => {
     expect(tier.taskIdleTimeoutSecs).toBe(2400);
   });
 
-  it('任务优先档即后端任务缺省(1.0 / 65536,流程 5/64,历史 16/128K,子代理 4/16/8000)', () => {
+  it('任务优先档即后端任务缺省(1.0 / 65536,流程 5/64,历史预算 128K,子代理 4/16/8000)', () => {
     expect(TASK_PARAM_DEFAULTS.temperature).toBe(1.0);
     expect(TASK_PARAM_DEFAULTS.topP).toBe(1.0);
     expect(TASK_PARAM_DEFAULTS.maxTokens).toBe(65536);
     expect(TASK_PARAM_DEFAULTS.maxFlowCallDepth).toBe(5);
     expect(TASK_PARAM_DEFAULTS.maxFlowCallsPerTask).toBe(64);
-    expect(TASK_PARAM_DEFAULTS.toolHistoryKeepRounds).toBe(16);
     expect(TASK_PARAM_DEFAULTS.toolHistoryBudgetTokens).toBe(131072);
     expect(TASK_PARAM_DEFAULTS.subagentMaxDepth).toBe(4);
     expect(TASK_PARAM_DEFAULTS.subagentMaxConcurrency).toBe(16);
@@ -564,7 +562,6 @@ describe('genSettings 任务参数档位(TPROF-2)', () => {
     expect(tier.maxTokens).toBe(131072);
     expect(tier.maxFlowCallDepth).toBe(5);
     expect(tier.maxFlowCallsPerTask).toBe(64);
-    expect(tier.toolHistoryKeepRounds).toBe(32);
     expect(tier.toolHistoryBudgetTokens).toBe(1048576);
     expect(tier.subagentMaxDepth).toBe(4);
     expect(tier.subagentMaxConcurrency).toBe(16);
@@ -587,7 +584,7 @@ describe('genSettings 任务参数档位(TPROF-2)', () => {
     ).toBe('task');
   });
 
-  it('buildTaskParamTierPatch 输出完整档位字段(极限档取上限)', () => {
+  it('buildTaskParamTierPatch 输出完整档位字段(极限档取上限,且不串改聊天侧保留轮数)', () => {
     const patch = buildTaskParamTierPatch('extreme');
     expect(patch.default_temperature).toBe(1.0);
     expect(patch.default_top_p).toBe(1.0);
@@ -595,7 +592,7 @@ describe('genSettings 任务参数档位(TPROF-2)', () => {
     expect(patch.max_flow_call_depth).toBe(5);
     expect(patch.max_flow_calls_per_task).toBe(64);
     expect(patch.default_node_max_context).toBe(0);
-    expect(patch.tool_history_keep_rounds).toBe(32);
+    expect(patch.tool_history_keep_rounds).toBeUndefined();
     expect(patch.tool_history_budget_tokens).toBe(1048576);
     expect(patch.subagent_max_depth).toBe(4);
     expect(patch.subagent_max_concurrency).toBe(16);

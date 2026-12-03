@@ -211,77 +211,79 @@ function onTeamBudgetUnlimitedChange(event: Event): void {
           <p class="sv-note">超出上限时按时间裁剪最旧的历史消息(角色设定始终保留)。</p>
         </div>
       </template>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag" title="聊天 AGENT 工具轮次上限">聊天 AGENT 工具轮次上限</label>
-        <input
-          v-model.number="maxToolRounds"
-          type="number"
-          min="1"
-          max="200"
-          step="1"
-          class="sv-input inject-num"
-          title="聊天 AGENT 模式工具循环轮次上限(每轮可执行多个工具调用;默认 32)。任务模式已取消默认轮次限制,本项不再生效"
-        />
-        <span class="sv-note">仅聊天 AGENT 生效(1-200,默认 32);任务模式默认不限轮次</span>
-      </div>
-      <!-- 流程调用闸与节点默认上下文(A 批 A3/A4):三者都是**任务侧**设置
-           (服务端 `apply!(s, is_task, …)` 落在任务覆盖层),角色扮演侧不受影响。
-           TPROF-2 起缺省:深度 5 / 每任务 64 / 不裁剪(0)。 -->
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag">流程调用深度</label>
-        <input
-          v-model.number="maxFlowCallDepth"
-          type="number"
-          min="1"
-          max="5"
-          step="1"
-          class="sv-input inject-num"
-          title="任务里节点用 run_flow 工具逐层调用流程的嵌套深度上限(1-5,默认 5);静态子流程(sub_flow_id)的嵌套上限另有 3 层的结构限制"
-        />
-        <span class="sv-note">任务侧：流程动态调用嵌套深度(1-5,默认 5)</span>
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag" title="每任务调用上限">每任务调用上限</label>
-        <input
-          v-model.number="maxFlowCallsPerTask"
-          type="number"
-          min="1"
-          max="64"
-          step="1"
-          class="sv-input inject-num"
-          title="单个任务内流程调用(run_flow)的次数上限(1-64,默认 64);达到后该任务不再允许新的流程调用"
-        />
-        <span class="sv-note">任务侧：单个任务的流程调用次数上限(1-64,默认 64)</span>
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag" title="节点默认上下文">节点默认上下文</label>
-        <input
-          v-model.number="defaultNodeMaxContext"
-          type="number"
-          min="0"
-          max="1048576"
-          step="1"
-          class="sv-input inject-num"
-          placeholder="0 = 不裁剪"
-          title="节点自己没写「上下文上限」时用的默认 token 上限(0 = 不裁剪,默认;否则 256-1048576);节点级配置优先"
-        />
-        <span class="sv-note"
-          >任务侧：节点未单独设置时的输入 token 上限(0 = 不裁剪，否则 256-1048576)</span
-        >
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag" title="仅聊天侧生效">聊天工具历史保留轮数</label>
-        <input
-          v-model.number="toolHistoryKeepRounds"
-          type="number"
-          min="1"
-          max="32"
-          step="1"
-          class="sv-input inject-num"
-          title="仅聊天侧按此轮数处理工具历史；任务侧按输入预算做阶段压缩，不逐轮改写中段历史"
-        />
-        <span class="sv-note">仅聊天侧生效（1-32，默认 16）；任务侧不使用轮数裁剪</span>
-      </div>
+      <template v-if="!isTaskMode">
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag" title="聊天 AGENT 工具轮次上限">聊天 AGENT 工具轮次上限</label>
+          <input
+            v-model.number="maxToolRounds"
+            type="number"
+            min="1"
+            max="200"
+            step="1"
+            class="sv-input inject-num"
+            title="聊天 AGENT 模式工具循环轮次上限(每轮可执行多个工具调用;默认 32)。任务模式已取消默认轮次限制,本项不再生效"
+          />
+          <span class="sv-note">仅聊天 AGENT 生效（1-200，默认 32）；任务模式默认不限轮次</span>
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag" title="仅聊天侧生效">聊天工具历史保留轮数</label>
+          <input
+            v-model.number="toolHistoryKeepRounds"
+            type="number"
+            min="1"
+            max="32"
+            step="1"
+            class="sv-input inject-num"
+            title="仅聊天侧按此轮数处理工具历史；任务侧按输入预算做阶段压缩，不逐轮改写中段历史"
+          />
+          <span class="sv-note">仅聊天侧生效（1-32，默认 16）；任务侧不使用轮数裁剪</span>
+        </div>
+      </template>
+      <!-- 流程调用闸与节点默认上下文(A 批 A3/A4):三者都是**任务侧**设置,仅任务模式显示(P1-2) -->
+      <template v-if="isTaskMode">
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag">流程调用深度</label>
+          <input
+            v-model.number="maxFlowCallDepth"
+            type="number"
+            min="1"
+            max="5"
+            step="1"
+            class="sv-input inject-num"
+            title="任务里节点用 run_flow 工具逐层调用流程的嵌套深度上限(1-5,默认 5);静态子流程(sub_flow_id)的嵌套上限另有 3 层的结构限制"
+          />
+          <span class="sv-note">任务侧：流程动态调用嵌套深度（1-5，默认 5）</span>
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag" title="每任务调用上限">每任务调用上限</label>
+          <input
+            v-model.number="maxFlowCallsPerTask"
+            type="number"
+            min="1"
+            max="64"
+            step="1"
+            class="sv-input inject-num"
+            title="单个任务内流程调用(run_flow)的次数上限(1-64,默认 64);达到后该任务不再允许新的流程调用"
+          />
+          <span class="sv-note">任务侧：单个任务的流程调用次数上限（1-64，默认 64）</span>
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag" title="节点默认上下文">节点默认上下文</label>
+          <input
+            v-model.number="defaultNodeMaxContext"
+            type="number"
+            min="0"
+            max="1048576"
+            step="1"
+            class="sv-input inject-num"
+            placeholder="0 = 不裁剪"
+            title="节点自己没写「上下文上限」时用的默认 token 上限(0 = 不裁剪,默认;否则 256-1048576);节点级配置优先"
+          />
+          <span class="sv-note"
+            >任务侧：节点未单独设置时的输入 token 上限（0 = 不裁剪，否则 256-1048576）</span
+          >
+        </div>
+      </template>
       <div class="sv-inp-row">
         <label class="sv-inp-tag" title="工具历史 token 预算">工具历史 token 预算</label>
         <input
@@ -359,82 +361,87 @@ function onTeamBudgetUnlimitedChange(event: Event): void {
         />
         <span class="sv-note">窗口 4-64(默认 16);去重上限 1-8(默认 2)</span>
       </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag">步骤墙钟预算</label>
-        <input
-          v-model.number="taskStepBudgetSecs"
-          type="number"
-          min="0"
-          max="86400"
-          step="1"
-          class="sv-input inject-num"
-          title="任务模式**单步工具循环**的墙钟上限(秒):到点带着已有产出收尾并记完成,不判失败;0 = 关闭本闸门"
-        />
-        <span class="sv-note">任务侧：单步工具循环上限(默认 3600;0 = 关；建议 ≥300)</span>
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag">任务总预算</label>
-        <input
-          v-model.number="taskTotalBudgetSecs"
-          type="number"
-          min="0"
-          max="86400"
-          step="1"
-          class="sv-input inject-num"
-          title="任务模式:一次任务执行(含多步/多节点/多子目标)的总墙钟上限(秒):到点后不再启动新步骤,以已完成部分收尾并说明原因;0 = 关闭本闸门(默认关)"
-        />
-        <span class="sv-note">任务侧：整任务上限(默认 0 = 关；0 或 1-86400)</span>
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag">团队总预算</label>
-        <input
-          v-model.number="taskTeamBudgetSecs"
-          type="number"
-          :min="TASK_TEAM_BUDGET_MIN_SECS"
-          :max="TASK_TEAM_BUDGET_MAX_SECS"
-          step="60"
-          class="sv-input inject-num"
-          :disabled="teamBudgetInputDisabled"
-          title="团队模式:规划完成后的执行阶段总墙钟上限(秒);可调 600-1200,超过 1200 = 不限(不设团队闸门);从规划完成后起算"
-          @change="onTeamBudgetChange"
-        />
-        <label
-          style="display: flex; gap: var(--space-1-5); align-items: center; cursor: pointer"
-          title="不限团队执行阶段时长(等价于输入 0 或任意 >1200 的值)"
-        >
+      <template v-if="isTaskMode">
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag">步骤墙钟预算</label>
           <input
-            type="checkbox"
-            :checked="teamBudgetUnlimited"
-            style="flex-shrink: 0"
-            @change="onTeamBudgetUnlimitedChange"
+            v-model.number="taskStepBudgetSecs"
+            type="number"
+            min="0"
+            max="86400"
+            step="1"
+            class="sv-input inject-num"
+            title="任务模式**单步工具循环**的墙钟上限(秒):到点带着已有产出收尾并记完成,不判失败;0 = 关闭本闸门"
           />
-          <span class="sv-note">不限</span>
-        </label>
-        <span class="sv-note"
-          >团队侧：执行阶段上限(600-1200 秒；超过 1200 或勾选「不限」= 不设限；默认 0 = 不限)</span
-        >
-      </div>
-      <div class="sv-inp-row">
-        <label class="sv-inp-tag">任务空闲超时</label>
-        <input
-          v-model.number="taskIdleTimeoutSecs"
-          type="number"
-          min="0"
-          max="86400"
-          step="1"
-          class="sv-input inject-num"
-          title="任务模式:运行中的任务连续该秒数既无模型调用也无事件时,由看守自动收尾(与手动停止同源,原因写入任务错误栏);0 = 关闭看守"
-        />
-        <span class="sv-note"
-          >任务侧：无活动自动收尾(默认 2400;0 = 关；下限 2101 = 命令上限 + 调用上限 + 1)</span
-        >
-      </div>
-      <div class="sv-inp-row">
-        <span class="sv-note">
-          任务模式不限轮次；实际停止条件 = 模型收尾 / 单步墙钟 / 空闲超时 / 语义或只读熔断 /
-          手动停止 / 总预算（可选）。
-        </span>
-      </div>
+          <span class="sv-note">任务侧：单步工具循环上限（默认 3600；0 = 关；建议 ≥300）</span>
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag">任务总预算</label>
+          <input
+            v-model.number="taskTotalBudgetSecs"
+            type="number"
+            min="0"
+            max="86400"
+            step="1"
+            class="sv-input inject-num"
+            title="任务模式:一次任务执行(含多步/多节点/多子目标)的总墙钟上限(秒):到点后不再启动新步骤,以已完成部分收尾并说明原因;0 = 关闭本闸门(默认关)"
+          />
+          <span class="sv-note">任务侧：整任务上限（默认 0 = 关；0 或 1-86400）</span>
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag">团队总预算</label>
+          <input
+            v-model.number="taskTeamBudgetSecs"
+            type="number"
+            :min="TASK_TEAM_BUDGET_MIN_SECS"
+            :max="TASK_TEAM_BUDGET_MAX_SECS"
+            step="60"
+            class="sv-input inject-num"
+            :disabled="teamBudgetInputDisabled"
+            title="团队模式:规划完成后的执行阶段总墙钟上限(秒);可调 600-1200,超过 1200 = 不限(不设团队闸门);从规划完成后起算"
+            @change="onTeamBudgetChange"
+          />
+          <label
+            style="display: flex; gap: var(--space-1-5); align-items: center; cursor: pointer"
+            title="不限团队执行阶段时长(等价于输入 0 或任意 >1200 的值)"
+          >
+            <input
+              type="checkbox"
+              :checked="teamBudgetUnlimited"
+              style="flex-shrink: 0"
+              @change="onTeamBudgetUnlimitedChange"
+            />
+            <span class="sv-note">不限</span>
+          </label>
+          <span class="sv-note"
+            >团队侧：执行阶段上限（600-1200 秒；超过 1200 或勾选「不限」= 不设限；默认 0 = 不限）</span
+          >
+        </div>
+        <div class="sv-inp-row">
+          <label class="sv-inp-tag">任务空闲超时</label>
+          <input
+            v-model.number="taskIdleTimeoutSecs"
+            type="number"
+            min="0"
+            max="86400"
+            step="1"
+            class="sv-input inject-num"
+            title="任务模式:运行中的任务连续该秒数既无模型调用也无事件时,由看守自动收尾(与手动停止同源,原因写入任务错误栏);0 = 关闭看守"
+          />
+          <span class="sv-note"
+            >任务侧：无活动自动收尾（默认 2400；0 = 关；下限 2101 = 命令上限 + 调用上限 + 1）</span
+          >
+        </div>
+        <div class="sv-inp-row">
+          <span class="sv-note">
+            任务模式不限轮次；实际停止条件 = 模型收尾 / 单步墙钟 / 空闲超时 / 语义或只读熔断 /
+            手动停止 / 总预算（可选）。
+          </span>
+        </div>
+      </template>
+      <p v-else class="sv-note">
+        流程调用限制、节点上下文与任务墙钟预算仅任务模式使用，已在角色扮演模式下隐藏；如需调整请切到任务模式。
+      </p>
       <!-- 压缩 + 记忆:仅角色扮演(聊天)消费,任务模式隐藏(TM-SET-3) -->
       <template v-if="!isTaskMode">
         <div class="sv-inp-row">
@@ -649,7 +656,7 @@ function onTeamBudgetUnlimitedChange(event: Event): void {
           任务未单独设置时使用：温度 1.0 · Top-P 1.0 · 输出上限 65536（只抬不压，更大时保持）；
           显式保存的值优先于缺省，应用档位会覆盖当前任务参数（含降低）。极限档把输出/流程/历史/子代理
           拉到设置上限，但仍保留步骤墙钟 3600 秒与空闲 2400 秒两个安全闸。
-          工具预算与子代理为全局参数；保留轮数只影响聊天，任务按输入预算阶段压缩。空转熔断任务侧仍按
+          工具预算与子代理为全局参数，应用任务档位不会改动聊天侧的工具历史保留轮数。空转熔断任务侧仍按
           8/4/2 收紧。
         </p>
         <div v-if="taskRecMsg" class="sv-feedback ok sv-feedback-flex">{{ taskRecMsg }}</div>

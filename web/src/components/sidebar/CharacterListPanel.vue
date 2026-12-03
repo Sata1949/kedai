@@ -4,7 +4,7 @@
 import { computed, onUnmounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
-import { askConfirm } from '../../composables/useFeedback';
+import { askConfirm, showToast } from '../../composables/useFeedback';
 import CharacterPromptEditor from './CharacterPromptEditor.vue';
 import type { CharacterRecord } from '../../api';
 
@@ -145,7 +145,11 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
     danger: true,
   });
   if (!ok) return;
-  void store.deleteCharacter(c.id);
+  try {
+    await store.deleteCharacter(c.id);
+  } catch (e) {
+    showToast(`删除角色失败：${(e as Error).message}`, 'error');
+  }
 }
 </script>
 

@@ -5,6 +5,7 @@
 import { computed, ref } from 'vue';
 import { useAppStore } from '../store';
 import * as api from '../api';
+import { askConfirm } from './useFeedback';
 import type {
   ConnectionProfile,
   ConnectionProfilePatch,
@@ -119,10 +120,16 @@ export function useConnectionProfiles() {
   }
 
   /** 删除(带二次确认);草稿层移除,保存时才落库 */
-  function requestRemove(index: number): void {
+  async function requestRemove(index: number): Promise<void> {
     const d = drafts.value[index];
     if (!d) return;
-    if (!confirm(`确定删除连接「${d.name}」?其 API 密钥会一并删除,不可恢复。`)) return;
+    const ok = await askConfirm({
+      title: '删除连接',
+      message: `确定删除连接「${d.name}」？其 API 密钥会一并删除，不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    });
+    if (!ok) return;
     removeDraft(index);
   }
 

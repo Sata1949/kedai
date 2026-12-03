@@ -104,9 +104,14 @@ const VERBOSE = process.argv.includes('--verbose');
  *   与两个 css),所以不影响首屏;但它远超「未列出前缀」的默认上限 12,000,不登记就会
  *   被默认上限判红——这正是默认上限的作用(拦住「有重依赖落进某个小 chunk」)。
  *   全部资产预算同步上调:画布库计入总量是事实,不能用「反正不首屏加载」绕过总量兜底。
+ * 全部资产 617,100 → 682,200(2026-12-03,双模式前端优化 P1 批后重测):
+ *   TaskBoardEmpty 升级为可就地编辑的主发起台(新增共享组合式 `useTaskWorkspace`),
+ *   SettingsHub 新增模式上下文条与纯动作域引导卡片,15 处原生 alert/confirm 迁移为带标题与危险语义的
+ *   useFeedback 非阻塞弹窗;全部资产实测 620,149 gz(超 617,100 约 3,049 B),首屏仅 199,997 / 317,030
+ *   (余 117 KB),全部单 chunk 均在预算内。属功能正常增长,按协议上调到实测值 + 10% ≈ 682,200。
  */
 const FIRST_PAINT_BUDGET_GZ = 317030;
-const ALL_ASSETS_BUDGET_GZ = 617100;
+const ALL_ASSETS_BUDGET_GZ = 682200;
 
 /**
  * 单 chunk 预算:键为「去哈希后的文件名」(`index.js` / `index.css` / `vendor.js` …)。

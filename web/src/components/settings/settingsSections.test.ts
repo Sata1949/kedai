@@ -16,6 +16,7 @@ import VisionScreenshotSection from './VisionScreenshotSection.vue';
 import DataManagementSection from './DataManagementSection.vue';
 import AgentSettingsSection from './AgentSettingsSection.vue';
 import GenParamsSection from './GenParamsSection.vue';
+import UiSection from './UiSection.vue';
 import UserPersonaSection from './UserPersonaSection.vue';
 import SettingsModal from '../SettingsModal.vue';
 
@@ -528,5 +529,37 @@ describe('SettingsModal 装配 · 视觉与截图', () => {
   it('切到 vision 分区时渲染「视觉与截图」(挂进壳)', async () => {
     const html = await render(SettingsModal, { activeSection: 'vision' });
     expect(html).toContain('视觉与截图');
+  });
+});
+
+describe('P1-2 双模式字段分流与界面角标', () => {
+  it('GenParamsSection:任务模式隐藏聊天专属轮次/保留轮数，角色模式隐藏任务专属流程与墙钟预算', async () => {
+    const rpHtml = stripComments(await render(GenParamsSection));
+    expect(rpHtml).toContain('聊天 AGENT 工具轮次上限');
+    expect(rpHtml).toContain('聊天工具历史保留轮数');
+    expect(rpHtml).not.toContain('流程调用深度');
+    expect(rpHtml).not.toContain('每任务调用上限');
+    expect(rpHtml).not.toContain('节点默认上下文');
+    expect(rpHtml).not.toContain('步骤墙钟预算');
+    expect(rpHtml).not.toContain('任务总预算');
+    expect(rpHtml).not.toContain('团队总预算');
+    expect(rpHtml).not.toContain('任务空闲超时');
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useTaskStore().appMode = 'task';
+    const taskHtml = stripComments(await render(GenParamsSection, {}, pinia));
+    expect(taskHtml).not.toContain('聊天 AGENT 工具轮次上限');
+    expect(taskHtml).not.toContain('聊天工具历史保留轮数');
+    expect(taskHtml).toContain('流程调用深度');
+    expect(taskHtml).toContain('步骤墙钟预算');
+    expect(taskHtml).toContain('团队总预算');
+  });
+
+  it('UiSection:标注模式角标并明确 Agent 面板为双模式通用', async () => {
+    const state = useDataManager();
+    const html = stripComments(await render(UiSection, { state }));
+    expect(html).toContain('角色扮演与任务模式共用');
+    expect(html).toContain('sv-mode-badge');
   });
 });

@@ -25,6 +25,9 @@ vi.mock('../api', () => ({
   deleteCharacter: vi.fn(),
   uploadCharacter: vi.fn(),
   updateCharacter: vi.fn(),
+  getScriptAuthorization: vi.fn().mockResolvedValue({ current_hash: '' }),
+  grantScriptAuthorization: vi.fn().mockResolvedValue(undefined),
+  revokeScriptAuthorization: vi.fn().mockResolvedValue(undefined),
   streamChat: vi.fn(),
   stopChat: vi.fn(),
   // 卡级脚本收集/授权哈希/initvar 兜底经 fetchCharacterDetail 拉详情;拒绝=无详情(不缓存,下
@@ -250,5 +253,21 @@ describe('全局正则库纳入授权哈希(IMPHUB ⑥ 缓存键闸门)', () => 
     expect(chat.currentSessionId).toBe('s8');
     expect(chat.sessions.length).toBeGreaterThan(0);
     expect(chat.messages.map((m) => m.content)).toEqual(['c2 开场白']);
+  });
+
+  it('P1-3:authorizeCharacterScripts 后端授权同步失败时回滚本地授权并弹错误 toast', async () => {
+    const { resetFeedbackState, useFeedbackState } = await import('../composables/useFeedback');
+    resetFeedbackState();
+    mocked.getScriptAuthorization.mockRejectedValueOnce(new Error('后端拒绝'));
+    const character = useCharacterStore();
+    character.characters = [
+      { id: 'c1', name: 'c1.png', chara_name: '小春', description: '', file_path: 'c1.png', avatar_path: null, created_at: '' },
+    ];
+    character.currentCharacterId = 'c1';
+
+    await character.authorizeCurrentCharacterScripts();
+    expect(character.scriptAuthorizations.some((g) => g.characterId === 'c1')).toBe(false);
+    expect(useFeedbackState().toasts.value.some((t) => t.variant === 'error' && t.message.includes('后端拒绝'))).toBe(true);
+    resetFeedbackState();
   });
 });

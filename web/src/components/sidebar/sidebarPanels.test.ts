@@ -13,6 +13,7 @@ import CharacterPromptEditor from './CharacterPromptEditor.vue';
 import TaskComposer from './TaskComposer.vue';
 import TaskHistoryList from './TaskHistoryList.vue';
 import SidebarFooter from './SidebarFooter.vue';
+import { formatAttachmentSize } from '../../composables/useTaskWorkspace';
 
 // 三个选择器子组件各自带连接/流程加载;本文件只测版式与父级动作,统一替换为空壳。
 vi.mock('../TaskModeSelect.vue', () => ({ default: { render: () => null } }));
@@ -316,12 +317,13 @@ describe('C-2A 侧栏面板拆分', () => {
 
   // ==================== ATTACH-1(2026-11-03)任务附件入口 ====================
 
-  it('SidebarFooter:任务模式改「导入附件」,input 无 accept 且支持多选', async () => {
+  it('SidebarFooter:任务模式改附件入口,input 无 accept 且支持多选', async () => {
     const store = freshStore();
     store.appMode = 'task';
     const wrapper = mount(SidebarFooter);
-    expect(wrapper.text()).toContain('导入附件');
+    expect(wrapper.text()).toContain('添加待传附件');
     expect(wrapper.text()).not.toContain('导入角色卡');
+    expect(formatAttachmentSize(1536)).toBe('1.5 KB');
     // 两个 file input 同时存在(角色卡那份保留,切回角色扮演即用)
     const inputs = wrapper.findAll('input[type="file"]');
     expect(inputs).toHaveLength(2);
@@ -371,5 +373,69 @@ describe('C-2A 侧栏面板拆分', () => {
     store.appMode = 'roleplay';
     await flushPromises();
     expect(wrapper.find('.sv-feedback.err').exists()).toBe(false);
+  });
+
+  it('P1-1:TaskComposer 让位态默认折叠冗余大输入框，点击可展开快捷表单', async () => {
+    const store = freshStore();
+    store.appMode = 'task';
+    store.loadExecutors = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(TaskComposer, { props: { yieldToStage: true } });
+    expect(wrapper.find('.sv-task-new textarea').exists()).toBe(false);
+    expect(wrapper.find('.sv-task-yield').exists()).toBe(true);
+    await wrapper.find('.sv-task-yield-toggle').trigger('click');
+    expect(wrapper.find('.sv-task-new textarea').exists()).toBe(true);
+  });
+
+  it('P1-1:SidebarFooter 任务模式下按是否选中任务区分附件入口文案', async () => {
+    const store = freshStore();
+    store.appMode = 'task';
+    store.currentTaskId = null;
+    const wrapper = mount(SidebarFooter);
+    expect(wrapper.text()).toContain('添加待传附件');
+
+    store.currentTaskId = 't1';
+    await flushPromises();
+    expect(wrapper.text()).toContain('加到当前任务');
+  });
+
+  it('P1-3:CharacterListPanel 删除角色失败时弹出错误 toast（不再静默吞错）', async () => {
+    const { resetFeedbackState, useFeedbackState } = await import('../../composables/useFeedback');
+    resetFeedbackState();
+    const store = freshStore();
+    store.characters = [makeCharacter()];
+    store.deleteCharacter = vi.fn().mockRejectedValueOnce(new Error('权限不足'));
+    const wrapper = mount(CharacterListPanel, { attachTo: document.body });
+    await wrapper.find('.sv-char-item').trigger('contextmenu', { clientX: 10, clientY: 10 });
+    await flushPromises();
+    const delBtn = [...document.body.querySelectorAll<HTMLButtonElement>('.sv-ctx-item')].find((b) => b.textContent?.includes('删除'));
+    if (!delBtn) throw new Error('删除角色菜单项应存在');
+    delBtn.click();
+    await flushPromises();
+    expect(useFeedbackState().toasts.value.some((t) => t.variant === 'error' && t.message.includes('删除角色失败'))).toBe(true);
+    wrapper.unmount();
+    resetFeedbackState();
+  });
+
+  it('P1-4:SidebarTop 任务按钮显示运行中/待处理计数点，未连接时支持点击重测并跳连接设置', async () => {
+    const store = freshStore();
+    store.connStatus = 'fail';
+    store.tasks = [
+      makeTask({ id: 't1', status: 'running' }),
+      makeTask({ id: 't2', status: 'planned' }),
+      makeTask({ id: 't3', status: 'done' }),
+    ];
+    store.testConnection = vi.fn().mockResolvedValue(undefined);
+    store.openSettingsAt = vi.fn();
+    const wrapper = mount(SidebarTop);
+
+    const badge = wrapper.find('.sv-appmode-badge');
+    expect(badge.exists()).toBe(true);
+    expect(badge.text()).toBe('2');
+
+    const connBtn = wrapper.find('button.sv-conn');
+    expect(connBtn.exists()).toBe(true);
+    await connBtn.trigger('click');
+    expect(store.testConnection).toHaveBeenCalledTimes(1);
+    expect(store.openSettingsAt).toHaveBeenCalledWith('api');
   });
 });

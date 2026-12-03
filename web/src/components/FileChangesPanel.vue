@@ -21,6 +21,7 @@ import {
   type TaskFileChange,
 } from '../api';
 import { saveTextFile } from '../exportFile';
+import { askConfirm } from '../composables/useFeedback';
 
 const store = useAppStore();
 const { appMode, currentTaskId, taskFileChanges, taskChangesUndected } = storeToRefs(store);
@@ -144,7 +145,12 @@ async function toggleDiff(row: TaskFileChange): Promise<void> {
 async function doRollback(row: TaskFileChange): Promise<void> {
   const taskId = currentTaskId.value;
   if (!taskId || busy.value || !canDiff(row)) return;
-  const ok = window.confirm(`把 ${row.path} 恢复到本任务内它上一次改动前的状态?`);
+  const ok = await askConfirm({
+    title: '回滚文件',
+    message: `把 ${row.path} 恢复到本任务内它上一次改动前的状态？`,
+    confirmText: '回滚',
+    danger: true,
+  });
   if (!ok) return;
   busy.value = row.path;
   feedback.value = null;
@@ -177,10 +183,14 @@ async function doRollbackAll(): Promise<void> {
   const taskId = currentTaskId.value;
   if (!taskId || bulkBusy.value) return;
   const paths = new Set(taskFileChanges.value.map((r) => r.path)).size;
-  const ok = window.confirm(
-    `把本任务涉及的 ${paths} 个文件逐项回滚到各自的上一次改动前?` +
-      '(无基线的项会跳过并逐项报告)',
-  );
+  const ok = await askConfirm({
+    title: '全部回滚',
+    message:
+      `把本任务涉及的 ${paths} 个文件逐项回滚到各自的上一次改动前？` +
+      '（无基线的项会跳过并逐项报告）',
+    confirmText: '全部回滚',
+    danger: true,
+  });
   if (!ok) return;
   bulkBusy.value = true;
   bulkFeedback.value = null;

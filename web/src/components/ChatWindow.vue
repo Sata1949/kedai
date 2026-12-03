@@ -501,7 +501,7 @@ function bindRowRef(id: number, target: unknown): void {
                   @click="store.newSession()"
                 >新建会话</button>
               </div>
-              <p class="sv-start-hint">输入含算式（如「帮我算 12*34」）时，Agent 会自动调用计算器工具。</p>
+              <p class="sv-start-hint">默认快速模式直接对话；切换到深思 / AGENT 模式可启用推理与工具调用。</p>
             </div>
 
             <aside class="sv-start-cast" aria-labelledby="sv-cast-head">

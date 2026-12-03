@@ -91,11 +91,12 @@ async function onTaskFilesPicked(e: Event): Promise<void> {
   }
 }
 
-/** 任务模式下按钮的提示文案(如实说明去向) */
+/** 任务模式下按钮的文案与提示(按是否选中任务显式区分去向,消除隐式分叉) */
+const taskPickerLabel = computed(() => (currentTaskId.value ? '加到当前任务' : '添加待传附件'));
 const taskPickerTitle = computed(() =>
   currentTaskId.value
-    ? '导入附件:任意文件,可多选(直接加到当前任务)'
-    : '导入附件:任意文件,可多选(创建任务时一并提交)',
+    ? '添加附件到当前任务（任意文件，可多选）'
+    : '添加待传附件（任意文件，可多选，创建任务时一并提交）',
 );
 
 onBeforeUnmount(() => {
@@ -134,7 +135,7 @@ onBeforeUnmount(() => {
           <path d="M5 12h14" />
         </svg>
       </span>
-      导入附件
+      {{ taskPickerLabel }}
     </button>
     <button
       class="sv-btn primary sv-side-btn"

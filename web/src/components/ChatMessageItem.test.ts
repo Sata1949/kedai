@@ -361,4 +361,21 @@ describe('ChatMessageItem · 酒馆式 HTML 子集渲染(RPFLOW 提交 3)', () =
     expect(w.find('.sv-msg-bubble [data-kd-scope]').exists()).toBe(true);
     expect(w.find('.sv-msg-bubble').text()).toContain('界面');
   });
+
+  it('P1-3:删除消息服务端失败时弹出错误 toast，不再静默无回执', async () => {
+    const { resetFeedbackState, useFeedbackState } = await import('../composables/useFeedback');
+    const { flushPromises } = await import('@vue/test-utils');
+    const { useAppStore } = await import('../store');
+    resetFeedbackState();
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const w = mountItem(msg({ id: 5, role: 'assistant', content: '测试回复' }));
+    const store = useAppStore();
+    store.removeMessage = vi.fn().mockRejectedValueOnce(new Error('后端忙碌'));
+    const delBtn = w.findAll('button').find((b) => b.text().trim() === '删除');
+    if (!delBtn) throw new Error('删除消息按钮应存在');
+    await delBtn.trigger('click');
+    await flushPromises();
+    expect(useFeedbackState().toasts.value.some((t) => t.variant === 'error' && t.message.includes('删除消息失败'))).toBe(true);
+    resetFeedbackState();
+  });
 });

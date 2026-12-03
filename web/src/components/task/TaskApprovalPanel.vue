@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { useTaskActions } from '../../composables/useTaskActions';
+import { askConfirm, showToast } from '../../composables/useFeedback';
 import { renderMarkdownCached } from '../../utils/markdownCache';
 import MarkdownBlock from './MarkdownBlock.vue';
 import { APPROVE_EXEC_MODE_LABELS, APPROVE_EXEC_MODE_ORDER } from '../../api/labels';
@@ -82,7 +83,7 @@ async function approveCurrent(plan?: TaskStep[]): Promise<void> {
     planEditing.value = false;
     editedPlan.value = [];
   } catch (err) {
-    alert(`批准失败:${(err as Error).message}`);
+    showToast(`批准失败：${(err as Error).message}`, 'error');
   } finally {
     approving.value = false;
   }
@@ -90,7 +91,13 @@ async function approveCurrent(plan?: TaskStep[]): Promise<void> {
 
 /** 放弃计划:复用既有停止接口(任务进入已停止终态) */
 async function discardPlan(): Promise<void> {
-  if (!confirm('确定放弃该计划?任务将停止,不再执行。')) return;
+  const ok = await askConfirm({
+    title: '放弃计划',
+    message: '确定放弃该计划？任务将停止，不再执行。',
+    confirmText: '放弃',
+    danger: true,
+  });
+  if (!ok) return;
   await stopCurrent();
 }
 
@@ -104,9 +111,16 @@ async function sendPlanChat(): Promise<void> {
     await store.planChatTask(id, content);
     planChatDraft.value = '';
   } catch (err) {
-    alert(`修订失败:${(err as Error).message}`);
+    showToast(`修订失败：${(err as Error).message}`, 'error');
   } finally {
     planChatting.value = false;
+  }
+}
+
+function onPlanChatKeydown(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    void sendPlanChat();
   }
 }
 </script>
@@ -212,8 +226,9 @@ async function sendPlanChat(): Promise<void> {
           class="sv-input"
           rows="2"
           :disabled="planChatting || approving"
-          placeholder="对计划提出修改意见,例如:把第二步换成先做竞品调研…"
+          placeholder="对计划提出修改意见（Ctrl+Enter 发送），例如：把第二步换成先做竞品调研…"
           spellcheck="false"
+          @keydown="onPlanChatKeydown"
         />
         <button
           class="sv-btn primary sv-btn-sm"

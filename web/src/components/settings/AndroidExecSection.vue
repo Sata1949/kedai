@@ -15,6 +15,7 @@ import { useAppStore } from '../../store';
 import { storeToRefs } from 'pinia';
 import * as execApi from '../../api/exec';
 import { isAndroidTauri } from '../../platform';
+import { askConfirm } from '../../composables/useFeedback';
 
 withDefaults(defineProps<{ show?: boolean }>(), { show: true });
 
@@ -151,7 +152,13 @@ async function requestShizuku(): Promise<void> {
 }
 
 async function clearAudit(): Promise<void> {
-  if (!window.confirm('确定清空全部命令审计记录?此操作不可恢复。')) return;
+  const ok = await askConfirm({
+    title: '清空审计记录',
+    message: '确定清空全部命令审计记录？此操作不可恢复。',
+    confirmText: '清空',
+    danger: true,
+  });
+  if (!ok) return;
   try {
     const n = await execApi.clearExecAudit();
     msgKind.value = 'ok';

@@ -26,6 +26,7 @@ import { MiniMap } from '@vue-flow/minimap';
 import AgentFlowNodeCard from './AgentFlowNodeCard.vue';
 import AgentFlowEdge from './AgentFlowEdge.vue';
 import AgentFlowStepEditor from './AgentFlowStepEditor.vue';
+import { askConfirm } from '../../composables/useFeedback';
 import { useFlowCanvas } from '../../composables/useFlowCanvas';
 import { normalizeStepAction, type ToolPolicyCtx } from '../../utils/agentFlowTools';
 import type { AgentFlowConfig, AgentFlowStep } from '../../api/types';
@@ -82,8 +83,15 @@ function onNodeClick(e: NodeMouseEvent): void {
   canvas.inspect(e.node.id);
 }
 
-function onRelayout(): void {
-  if (canvas.hasLayout.value && !window.confirm('重新布局会覆盖你手工拖拽的节点位置,确定继续?')) {
+async function onRelayout(): Promise<void> {
+  if (
+    canvas.hasLayout.value &&
+    !(await askConfirm({
+      title: '重新布局',
+      message: '重新布局会覆盖你手工拖拽的节点位置，确定继续？',
+      confirmText: '重新布局',
+    }))
+  ) {
     return;
   }
   canvas.relayout();
