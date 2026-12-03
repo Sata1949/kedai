@@ -567,6 +567,11 @@ onMounted(() => {
   gap: var(--space-1-5) var(--space-2);
   border: var(--bw-thin) solid var(--sv-line);
   padding: var(--space-2) var(--space-2-5);
+  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.asset-item:hover {
+  border-color: var(--sv-ink);
+  background: var(--sv-pink-light);
 }
 .asset-item-main {
   min-width: 0;
@@ -596,6 +601,26 @@ onMounted(() => {
   font-family: inherit;
 }
 .asset-mono {
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
+}
+@media (max-width: 767px) {
+  .asset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .asset-folders {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: var(--bw-thin) solid var(--sv-line);
+    padding-right: 0;
+    padding-bottom: var(--space-2);
+    max-height: none;
+  }
+  .asset-folder {
+    width: auto;
+  }
+  .asset-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

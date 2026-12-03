@@ -40,7 +40,7 @@ html[data-theme='stained-glass'] {
   /* 印刷墨：不用纯黑，比 #000 柔和但对比仍充足 */
   --kg-ink: #221b27;
   --kg-ink-soft: #4c4249;
-  --kg-ink-faint: #6f6159;
+  --kg-ink-faint: #655850;
   /* 玫瑰窗的整张密窗 SVG（空态视觉焦点；资源本身沿用 2026-10-17 版） */
   --kg-rose: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cdefs%3E%3CradialGradient id='bg' cx='.45' cy='.38' r='.72'%3E%3Cstop offset='0' stop-color='%232f65b4'/%3E%3Cstop offset='.55' stop-color='%23153c7e'/%3E%3Cstop offset='1' stop-color='%230a1f4d'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='110' cy='110' r='104' fill='url(%23bg)' stroke='%2307050a' stroke-width='5'/%3E%3Cg stroke='%2307050a' stroke-width='2' stroke-linejoin='round' fill-opacity='0.94'%3E%3Cpath d='M212 110 A102 102 0 0 1 209 136 L185 130 A78 78 0 0 0 188 110 Z' fill='%236d1429'/%3E%3Cpath d='M209 136 A102 102 0 0 1 198 161 L178 149 A78 78 0 0 0 185 130 Z' fill='%23143a7c'/%3E%3Cpath d='M198 161 A102 102 0 0 1 182 182 L165 165 A78 78 0 0 0 178 149 Z' fill='%231c4a9c'/%3E%3Cpath d='M182 182 A102 102 0 0 1 161 198 L149 178 A78 78 0 0 0 165 165 Z' fill='%23173a6b'/%3E%3Cpath d='M161 198 A102 102 0 0 1 136 209 L130 185 A78 78 0 0 0 149 178 Z' fill='%231f4f66'/%3E%3Cpath d='M136 209 A102 102 0 0 1 110 212 L110 188 A78 78 0 0 0 130 185 Z' fill='%23123a7c'/%3E%3Cpath d='M110 212 A102 102 0 0 1 84 209 L90 185 A78 78 0 0 0 110 188 Z' fill='%236d1429'/%3E%3Cpath d='M84 209 A102 102 0 0 1 59 198 L71 178 A78 78 0 0 0 90 185 Z' fill='%231b4a8a'/%3E%3Cpath d='M59 198 A102 102 0 0 1 38 182 L55 165 A78 78 0 0 0 71 178 Z' fill='%230d2a63'/%3E%3Cpath d='M38 182 A102 102 0 0 1 22 161 L42 149 A78 78 0 0 0 55 165 Z' fill='%23143a7c'/%3E%3Cpath d='M22 161 A102 102 0 0 1 11 136 L35 130 A78 78 0 0 0 42 149 Z' fill='%231c4a9c'/%3E%3Cpath d='M11 136 A102 102 0 0 1 8 110 L32 110 A78 78 0 0 0 35 130 Z' fill='%23173a6b'/%3E%3Cpath d='M8 110 A102 102 0 0 1 11 84 L35 90 A78 78 0 0 0 32 110 Z' fill='%236d1429'/%3E%3Cpath d='M11 84 A102 102 0 0 1 22 59 L42 71 A78 78 0 0 0 35 90 Z' fill='%23123a7c'/%3E%3Cpath d='M22 59 A102 102 0 0 1 38 38 L55 55 A78 78 0 0 0 42 71 Z' fill='%23153c7e'/%3E%3Cpath d='M38 38 A102 102 0 0 1 59 22 L71 42 A78 78 0 0 0 55 55 Z' fill='%231b4a8a'/%3E%3Cpath d='M59 22 A102 102 0 0 1 84 11 L90 35 A78 78 0 0 0 71 42 Z' fill='%230d2a63'/%3E%3Cpath d='M84 11 A102 102 0 0 1 110 8 L110 32 A78 78 0 0 0 90 35 Z' fill='%23143a7c'/%3E%3Cpath d='M110 8 A102 102 0 0 1 136 11 L130 35 A78 78 0 0 0 110 32 Z' fill='%236d1429'/%3E%3Cpath d='M136 11 A102 102 0 0 1 161 22 L149 42 A78 78 0 0 0 130 35 Z' fill='%23173a6b'/%3E%3Cpath d='M161 22 A102 102 0 0 1 182 38 L165 55 A78 78 0 0 0 149 42 Z' fill='%231f4f66'/%3E%3Cpath d='M182 38 A102 102 0 0 1 198 59 L178 71 A78 78 0 0 0 165 55 Z' fill='%23123a7c'/%3E%3Cpath d='M198 59 A102 102 0 0 1 209 84 L185 90 A78 78 0 0 0 178 71 Z' fill='%23153c7e'/%3E%3Cpath d='M209 84 A102 102 0 0 1 212 110 L188 110 A78 78 0 0 0 185 90 Z' fill='%231b4a8a'/%3E%3Cpath d='M188 110 A78 78 0 0 1 182 140 L158 130 A52 52 0 0 0 162 110 Z' fill='%236d1429'/%3E%3Cpath d='M182 140 A78 78 0 0 1 165 165 L147 147 A52 52 0 0 0 158 130 Z' fill='%231f4f66'/%3E%3Cpath d='M165 165 A78 78 0 0 1 140 182 L130 158 A52 52 0 0 0 147 147 Z' fill='%23123a7c'/%3E%3Cpath d='M140 182 A78 78 0 0 1 110 188 L110 162 A52 52 0 0 0 130 158 Z' fill='%23153c7e'/%3E%3Cpath d='M110 188 A78 78 0 0 1 80 182 L90 158 A52 52 0 0 0 110 162 Z' fill='%236d1429'/%3E%3Cpath d='M80 182 A78 78 0 0 1 55 165 L73 147 A52 52 0 0 0 90 158 Z' fill='%230d2a63'/%3E%3Cpath d='M55 165 A78 78 0 0 1 38 140 L62 130 A52 52 0 0 0 73 147 Z' fill='%23143a7c'/%3E%3Cpath d='M38 140 A78 78 0 0 1 32 110 L58 110 A52 52 0 0 0 62 130 Z' fill='%231c4a9c'/%3E%3Cpath d='M32 110 A78 78 0 0 1 38 80 L62 90 A52 52 0 0 0 58 110 Z' fill='%236d1429'/%3E%3Cpath d='M38 80 A78 78 0 0 1 55 55 L73 73 A52 52 0 0 0 62 90 Z' fill='%231f4f66'/%3E%3Cpath d='M55 55 A78 78 0 0 1 80 38 L90 62 A52 52 0 0 0 73 73 Z' fill='%23123a7c'/%3E%3Cpath d='M80 38 A78 78 0 0 1 110 32 L110 58 A52 52 0 0 0 90 62 Z' fill='%23153c7e'/%3E%3Cpath d='M110 32 A78 78 0 0 1 140 38 L130 62 A52 52 0 0 0 110 58 Z' fill='%236d1429'/%3E%3Cpath d='M140 38 A78 78 0 0 1 165 55 L147 73 A52 52 0 0 0 130 62 Z' fill='%230d2a63'/%3E%3Cpath d='M165 55 A78 78 0 0 1 182 80 L158 90 A52 52 0 0 0 147 73 Z' fill='%23143a7c'/%3E%3Cpath d='M182 80 A78 78 0 0 1 188 110 L162 110 A52 52 0 0 0 158 90 Z' fill='%231c4a9c'/%3E%3Cpath d='M162 110 A52 52 0 0 1 155 136 L134 124 A28 28 0 0 0 138 110 Z' fill='%238a6420'/%3E%3Cpath d='M155 136 A52 52 0 0 1 136 155 L124 134 A28 28 0 0 0 134 124 Z' fill='%23153c7e'/%3E%3Cpath d='M136 155 A52 52 0 0 1 110 162 L110 138 A28 28 0 0 0 124 134 Z' fill='%231b4a8a'/%3E%3Cpath d='M110 162 A52 52 0 0 1 84 155 L96 134 A28 28 0 0 0 110 138 Z' fill='%230d2a63'/%3E%3Cpath d='M84 155 A52 52 0 0 1 65 136 L86 124 A28 28 0 0 0 96 134 Z' fill='%238a6420'/%3E%3Cpath d='M65 136 A52 52 0 0 1 58 110 L82 110 A28 28 0 0 0 86 124 Z' fill='%231c4a9c'/%3E%3Cpath d='M58 110 A52 52 0 0 1 65 84 L86 96 A28 28 0 0 0 82 110 Z' fill='%23173a6b'/%3E%3Cpath d='M65 84 A52 52 0 0 1 84 65 L96 86 A28 28 0 0 0 86 96 Z' fill='%231f4f66'/%3E%3Cpath d='M84 65 A52 52 0 0 1 110 58 L110 82 A28 28 0 0 0 96 86 Z' fill='%238a6420'/%3E%3Cpath d='M110 58 A52 52 0 0 1 136 65 L124 86 A28 28 0 0 0 110 82 Z' fill='%23153c7e'/%3E%3Cpath d='M136 65 A52 52 0 0 1 155 84 L134 96 A28 28 0 0 0 124 86 Z' fill='%231b4a8a'/%3E%3Cpath d='M155 84 A52 52 0 0 1 162 110 L138 110 A28 28 0 0 0 134 96 Z' fill='%230d2a63'/%3E%3C/g%3E%3Cg fill='none' stroke='%2307050a' stroke-width='5'%3E%3Ccircle cx='110' cy='110' r='102'/%3E%3Ccircle cx='110' cy='110' r='78'/%3E%3Ccircle cx='110' cy='110' r='52'/%3E%3Ccircle cx='110' cy='110' r='28'/%3E%3C/g%3E%3Ccircle cx='110' cy='110' r='99' fill='none' stroke='%23c99a3b' stroke-width='1.4'/%3E%3Cg stroke='%2307050a' stroke-width='3.4'%3E%3Cline x1='188' y1='110' x2='212' y2='110'/%3E%3Cline x1='185' y1='130' x2='209' y2='136'/%3E%3Cline x1='178' y1='149' x2='198' y2='161'/%3E%3Cline x1='165' y1='165' x2='182' y2='182'/%3E%3Cline x1='149' y1='178' x2='161' y2='198'/%3E%3Cline x1='130' y1='185' x2='136' y2='209'/%3E%3Cline x1='110' y1='188' x2='110' y2='212'/%3E%3Cline x1='90' y1='185' x2='84' y2='209'/%3E%3Cline x1='71' y1='178' x2='59' y2='198'/%3E%3Cline x1='55' y1='165' x2='38' y2='182'/%3E%3Cline x1='42' y1='149' x2='22' y2='161'/%3E%3Cline x1='35' y1='130' x2='11' y2='136'/%3E%3Cline x1='32' y1='110' x2='8' y2='110'/%3E%3Cline x1='35' y1='90' x2='11' y2='84'/%3E%3Cline x1='42' y1='71' x2='22' y2='59'/%3E%3Cline x1='55' y1='55' x2='38' y2='38'/%3E%3Cline x1='71' y1='42' x2='59' y2='22'/%3E%3Cline x1='90' y1='35' x2='84' y2='11'/%3E%3Cline x1='110' y1='32' x2='110' y2='8'/%3E%3Cline x1='130' y1='35' x2='136' y2='11'/%3E%3Cline x1='149' y1='42' x2='161' y2='22'/%3E%3Cline x1='165' y1='55' x2='182' y2='38'/%3E%3Cline x1='178' y1='71' x2='198' y2='59'/%3E%3Cline x1='185' y1='90' x2='209' y2='84'/%3E%3Cline x1='161' y1='120' x2='187' y2='125'/%3E%3Cline x1='153' y1='139' x2='175' y2='153'/%3E%3Cline x1='139' y1='153' x2='153' y2='175'/%3E%3Cline x1='120' y1='161' x2='125' y2='187'/%3E%3Cline x1='100' y1='161' x2='95' y2='187'/%3E%3Cline x1='81' y1='153' x2='67' y2='175'/%3E%3Cline x1='67' y1='139' x2='45' y2='153'/%3E%3Cline x1='59' y1='120' x2='33' y2='125'/%3E%3Cline x1='59' y1='100' x2='33' y2='95'/%3E%3Cline x1='67' y1='81' x2='45' y2='67'/%3E%3Cline x1='81' y1='67' x2='67' y2='45'/%3E%3Cline x1='100' y1='59' x2='95' y2='33'/%3E%3Cline x1='120' y1='59' x2='125' y2='33'/%3E%3Cline x1='139' y1='67' x2='153' y2='45'/%3E%3Cline x1='153' y1='81' x2='175' y2='67'/%3E%3Cline x1='161' y1='100' x2='187' y2='95'/%3E%3Cline x1='137' y1='117' x2='160' y2='123'/%3E%3Cline x1='130' y1='130' x2='147' y2='147'/%3E%3Cline x1='117' y1='137' x2='123' y2='160'/%3E%3Cline x1='103' y1='137' x2='97' y2='160'/%3E%3Cline x1='90' y1='130' x2='73' y2='147'/%3E%3Cline x1='83' y1='117' x2='60' y2='123'/%3E%3Cline x1='83' y1='103' x2='60' y2='97'/%3E%3Cline x1='90' y1='90' x2='73' y2='73'/%3E%3Cline x1='103' y1='83' x2='97' y2='60'/%3E%3Cline x1='117' y1='83' x2='123' y2='60'/%3E%3Cline x1='130' y1='90' x2='147' y2='73'/%3E%3Cline x1='137' y1='103' x2='160' y2='97'/%3E%3C/g%3E%3Cg stroke='%2307050a' stroke-width='2'%3E%3Ccircle cx='200' cy='110' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='200' cy='110' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='200' cy='110' r='4' fill='%23143a7c'/%3E%3Ccircle cx='188' cy='155' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='188' cy='155' r='9' fill='%23a51f39'/%3E%3Ccircle cx='188' cy='155' r='4' fill='%236d1429'/%3E%3Ccircle cx='155' cy='188' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='188' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='188' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='110' cy='200' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='200' r='9' fill='%232a5cab'/%3E%3Ccircle cx='110' cy='200' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='188' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='65' cy='188' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='188' r='4' fill='%23143a7c'/%3E%3Ccircle cx='32' cy='155' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='32' cy='155' r='9' fill='%23a51f39'/%3E%3Ccircle cx='32' cy='155' r='4' fill='%236d1429'/%3E%3Ccircle cx='20' cy='110' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='20' cy='110' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='20' cy='110' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='32' cy='65' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='32' cy='65' r='9' fill='%232a5cab'/%3E%3Ccircle cx='32' cy='65' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='32' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='65' cy='32' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='32' r='4' fill='%23143a7c'/%3E%3Ccircle cx='110' cy='20' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='20' r='9' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='20' r='4' fill='%236d1429'/%3E%3Ccircle cx='155' cy='32' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='32' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='32' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='188' cy='65' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='188' cy='65' r='9' fill='%232a5cab'/%3E%3Ccircle cx='188' cy='65' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='170' cy='135' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='170' cy='135' r='9' fill='%23a51f39'/%3E%3Ccircle cx='170' cy='135' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='135' cy='170' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='135' cy='170' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='135' cy='170' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='85' cy='170' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='85' cy='170' r='9' fill='%23a51f39'/%3E%3Ccircle cx='85' cy='170' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='50' cy='135' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='50' cy='135' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='50' cy='135' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='50' cy='85' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='50' cy='85' r='9' fill='%23a51f39'/%3E%3Ccircle cx='50' cy='85' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='85' cy='50' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='85' cy='50' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='85' cy='50' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='135' cy='50' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='135' cy='50' r='9' fill='%23a51f39'/%3E%3Ccircle cx='135' cy='50' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='170' cy='85' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='170' cy='85' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='170' cy='85' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='145' cy='130' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='145' cy='130' r='7' fill='%23145037'/%3E%3Ccircle cx='145' cy='130' r='3' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='150' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='150' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='110' cy='150' r='3' fill='%23a51f39'/%3E%3Ccircle cx='75' cy='130' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='75' cy='130' r='7' fill='%23145037'/%3E%3Ccircle cx='75' cy='130' r='3' fill='%23a51f39'/%3E%3Ccircle cx='75' cy='90' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='75' cy='90' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='75' cy='90' r='3' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='70' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='70' r='7' fill='%23145037'/%3E%3Ccircle cx='110' cy='70' r='3' fill='%23a51f39'/%3E%3Ccircle cx='145' cy='90' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='145' cy='90' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='145' cy='90' r='3' fill='%23a51f39'/%3E%3C/g%3E%3Ccircle cx='110' cy='110' r='20' fill='%23efe3c4' stroke='%2307050a' stroke-width='3'/%3E%3Ccircle cx='110' cy='110' r='16' fill='%23a51f39' stroke='%2307050a' stroke-width='2.4'/%3E%3Ccircle cx='110' cy='110' r='12' fill='none' stroke='%23c99a3b' stroke-width='1.6'/%3E%3Ccircle cx='117' cy='110' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='115' cy='115' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='117' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='105' cy='115' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='103' cy='110' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='105' cy='105' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='103' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='115' cy='105' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='110' r='4' fill='%23e6c072' stroke='%2307050a' stroke-width='1.2'/%3E%3C/svg%3E");
   /* 顶栏专用横向窗楣条带（560×80，按「一档高 + 两个光窗宽」为周期）。
@@ -260,14 +260,13 @@ html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dd {
 html[data-theme='stained-glass'] .sv-topbar-title,
 html[data-theme='stained-glass'] .sv-brand h1 {
   color: #f2e9d4;
-  letter-spacing: 0.10em;
+  letter-spacing: 0.12em;
 }
 /* 顶栏标题直接压在拼片上，加一层暗光晕保证可读；身份区不加底板，免得抢窗楣 */
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-identity {
   text-shadow: 0 1px 3px rgba(4, 6, 14, 0.95), 0 0 10px rgba(4, 6, 14, 0.75);
 }
-html[data-theme='stained-glass'] .sv-topbar-sub,
-html[data-theme='stained-glass'] .sv-conn { color: rgba(226, 214, 190, 0.50); }
+html[data-theme='stained-glass'] .sv-topbar-sub { color: rgba(226, 214, 190, 0.68); }
 
 /* 输入区 = 窗下的石台 */
 html[data-theme='stained-glass'] .sv-inputbar,
@@ -344,7 +343,15 @@ html[data-theme='stained-glass'] .sv-side-head * {
   color: #f0e8d6;
 }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub,
-html[data-theme='stained-glass'] .sv-side-head .sv-conn { color: rgba(240, 232, 214, 0.62); }
+html[data-theme='stained-glass'] .sv-side-head .sv-conn { color: rgba(240, 232, 214, 0.78); }
+html[data-theme='stained-glass'] .sv-side-head .sv-conn-action { color: #f2a8b4; }
+html[data-theme='stained-glass'] .sv-side-head .sv-conn-action:hover { color: var(--kg-gold-lit); }
+/* 顶栏断连徽标：避免 .sv-topbar * 把文字刷暖白落到浅粉底（1.02:1 不可见） */
+html[data-theme='stained-glass'] .sv-topbar .sv-task-sse-badge {
+  background-color: rgba(122, 26, 48, 0.90);
+  border-color: var(--kg-gold);
+  color: #fbf4e2;
+}
 /* token 卡片：改成「暗玻璃内嵌格」，数字用暖白、标签用半透明暖白。
    只在侧栏头出现——顶栏用的是 .sv-topbar-stat，历史那条 .sv-topbar .sv-token-cell
    是死选择器（该类只在 SidebarTop 里），已于 GLASS-PANE-1 删除。 */
@@ -362,9 +369,9 @@ html[data-theme='stained-glass'] .sv-topbar .toggle-thumb { background: #f6efdd;
 /* 顶栏按钮统一翻成暖白描边 */
 html[data-theme='stained-glass'] .sv-topbar .sv-btn.ghost,
 html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn {
-  color: #efe7d5;
-  border-color: rgba(240, 232, 214, 0.36);
-  background: transparent;
+  color: #f6efdd;
+  border-color: rgba(240, 232, 214, 0.46);
+  background: rgba(9, 14, 32, 0.56);
 }
 html[data-theme='stained-glass'] .sv-topbar .sv-btn.ghost:hover:not(:disabled),
 html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn:hover {
@@ -420,19 +427,27 @@ html[data-theme='stained-glass'] .sv-render-hint {
   background-color: rgba(9, 14, 32, 0.72);
   border-bottom-color: var(--kg-gold);
 }
-html[data-theme='stained-glass'] .sv-render-hint .sv-render-hint-text { color: #f0e8d6; }
-html[data-theme='stained-glass'] .sv-render-hint .sv-btn.ghost {
-  color: #efe7d5;
-  border-color: rgba(240, 232, 214, 0.36);
+html[data-theme='stained-glass'] .sv-global-error {
+  color: #f6ede0;
+  background-color: rgba(46, 12, 20, 0.92);
+  border-bottom-color: var(--kg-ruby-lit);
 }
-html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn {
+html[data-theme='stained-glass'] .sv-render-hint .sv-render-hint-text { color: #f0e8d6; }
+html[data-theme='stained-glass'] .sv-render-hint .sv-btn.ghost,
+html[data-theme='stained-glass'] .sv-global-error .sv-btn.ghost {
+  color: #efe7d5;
+  border-color: rgba(240, 232, 214, 0.40);
+}
+html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn,
+html[data-theme='stained-glass'] .sv-global-error .sv-icon-btn {
   /* 基础样式给的是白底(--sv-white)，配上面翻成的暖白字只有 1.16:1。
      提示条现在是暗玻璃，关闭键也必须是透明的暗底。 */
   color: #f0e8d6;
   background: transparent;
   border-color: rgba(240, 232, 214, 0.36);
 }
-html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn:hover {
+html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn:hover,
+html[data-theme='stained-glass'] .sv-global-error .sv-icon-btn:hover {
   background: rgba(240, 232, 214, 0.14);
   border-color: var(--kg-gold);
 }
@@ -564,17 +579,13 @@ html[data-theme='stained-glass'] .sv-start-copy { padding-top: 8px; min-width: 0
    推到两端会出现 440px 空缝（实测，见 TaskBoardEmpty.vue 注释）。 */
 html[data-theme='stained-glass'] .sv-task-start,
 html[data-theme='stained-glass'] .sv-task-start-grid {
-  height: 100%;
+  min-height: 100%;
 }
 html[data-theme='stained-glass'] .sv-task-start-grid { align-items: stretch; }
 html[data-theme='stained-glass'] .sv-task-start-copy {
   display: flex;
   flex-direction: column;
   padding-bottom: 8px;
-}
-/* 说明簇（kicker/title/desc）作为一组固定在顶部；步骤表之后留白再展开 */
-html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-steps {
-  margin-top: clamp(24px, 4.5vh, 56px);
 }
 html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-modes {
   margin-top: auto;
@@ -822,8 +833,9 @@ html[data-theme='stained-glass'] .sv-start::after { display: none; }
   html[data-theme='stained-glass'] .sv-start::before { display: none; }
 }
 
-/* ============ 模态与设置：同族材质 ============ */
-html[data-theme='stained-glass'] .sv-modal {
+/* ============ 模态、确认框与设置：同族材质 ============ */
+html[data-theme='stained-glass'] .sv-modal,
+html[data-theme='stained-glass'] .kd-dialog-card {
   background-color: rgba(236, 229, 214, 0.985);
   border: 0;
   box-shadow:
@@ -833,7 +845,9 @@ html[data-theme='stained-glass'] .sv-modal {
     0 40px 90px rgba(0, 0, 0, 0.88);
 }
 html[data-theme='stained-glass'] .sv-modal-head,
-html[data-theme='stained-glass'] .sv-agent-panel-head {
+html[data-theme='stained-glass'] .sv-agent-panel-head,
+html[data-theme='stained-glass'] .kd-dialog-head,
+html[data-theme='stained-glass'] .sv-audio-head {
   background-color: #08060f;
   background-image: linear-gradient(180deg, rgba(255, 240, 214, 0.06), transparent 44%);
   background-size: 100% 100%;
@@ -841,7 +855,8 @@ html[data-theme='stained-glass'] .sv-agent-panel-head {
   box-shadow: none;
 }
 html[data-theme='stained-glass'] .sv-modal-head h2,
-html[data-theme='stained-glass'] .sv-modal-title {
+html[data-theme='stained-glass'] .sv-modal-title,
+html[data-theme='stained-glass'] .kd-dialog-title {
   font-family: "Noto Serif SC", serif;
   letter-spacing: 0.10em;
   color: #f2e9d4;
@@ -855,19 +870,64 @@ html[data-theme='stained-glass'] .sv-hub-content {
   background-color: rgba(240, 234, 220, 0.96);
   background-image: none;
 }
-html[data-theme='stained-glass'] .sv-modal-foot {
+html[data-theme='stained-glass'] .sv-hub-context-bar {
+  background-color: rgba(224, 216, 198, 0.96);
+  border-bottom-color: rgba(120, 100, 72, 0.34);
+}
+html[data-theme='stained-glass'] .sv-hub-mode-switch .sv-btn-on {
+  background-color: var(--kg-sapphire);
+  border-color: var(--kg-lead);
+  color: #f6f1e3;
+}
+html[data-theme='stained-glass'] .sv-hub-action-card {
+  background-color: #f7f1e2;
+  border-color: rgba(120, 100, 72, 0.38);
+}
+html[data-theme='stained-glass'] .sv-hub-action-card:hover {
+  background-color: #fdf8ec;
+  border-color: var(--kg-gold);
+}
+html[data-theme='stained-glass'] .sv-modal-foot,
+html[data-theme='stained-glass'] .kd-dialog-actions {
   background-color: rgba(220, 212, 195, 0.95);
   border-top: 1px solid rgba(120, 100, 72, 0.30);
 }
-html[data-theme='stained-glass'] .sv-hub-nav-item.active,
-html[data-theme='stained-glass'] .hub-sub-item.active {
+html[data-theme='stained-glass'] .sv-hub-nav-item.active {
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 44%);
   background-size: 100% 100%;
 }
-/* 表单控件：玻璃内凹。
-   2026-11-03 起**合并了侧栏**：此前只覆盖 .sv-modal，侧栏的模式下拉 / 连接下拉 /
-   工作区输入框在彩窗主题下仍是近白底 rgb(253,248,236)，与周围素玻璃不同源。
-   合并成一份声明而不是复制一份——同样的材质写两遍是 gzip 余量（版权 533）里的白付。 */
+html[data-theme='stained-glass'] .hub-sub-item:not(.active):hover {
+  background-color: rgba(255, 252, 244, 0.55);
+  border-color: rgba(176, 138, 52, 0.45);
+}
+html[data-theme='stained-glass'] .hub-sub-item.active {
+  background-color: #f7f1e2;
+  border-color: rgba(120, 100, 72, 0.42);
+  box-shadow: inset 3px 0 0 var(--kg-ruby);
+}
+html[data-theme='stained-glass'] .kd-toast-item,
+html[data-theme='stained-glass'] .sv-audio-panel {
+  background-color: rgba(248, 243, 231, 0.98);
+  border-color: var(--kg-lead);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+html[data-theme='stained-glass'] .sv-audio-toggle {
+  right: 36px;
+  bottom: 36px;
+  background-color: #08060f;
+  border: 1px solid rgba(200, 168, 106, 0.48);
+  color: #f0e8d6;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 246, 226, 0.16);
+}
+html[data-theme='stained-glass'] .sv-audio-toggle:hover {
+  background-color: var(--kg-ruby);
+  border-color: var(--kg-gold-lit);
+}
+html[data-theme='stained-glass'] .sv-audio-float {
+  right: 36px;
+  bottom: 36px;
+}
+/* 表单控件：玻璃内凹（单一规则块，不复制材质以节省 gzip 余量）。 */
 html[data-theme='stained-glass'] .sv-modal input[type='text'],
 html[data-theme='stained-glass'] .sv-modal input[type='password'],
 html[data-theme='stained-glass'] .sv-modal input[type='number'],
@@ -875,13 +935,17 @@ html[data-theme='stained-glass'] .sv-modal select,
 html[data-theme='stained-glass'] .sv-modal textarea,
 html[data-theme='stained-glass'] .sv-sidebar select.sv-select,
 html[data-theme='stained-glass'] .sv-sidebar input.sv-input,
-html[data-theme='stained-glass'] .sv-sidebar textarea.sv-input {
+html[data-theme='stained-glass'] .sv-sidebar textarea.sv-input,
+html[data-theme='stained-glass'] .sv-sidebar .sv-char-search,
+html[data-theme='stained-glass'] .sv-task-empty input.sv-input,
+html[data-theme='stained-glass'] .sv-task-empty select.sv-select,
+html[data-theme='stained-glass'] .sv-task-empty textarea.sv-input,
+html[data-theme='stained-glass'] .sv-model-select,
+html[data-theme='stained-glass'] .kd-dialog-input {
   background-color: #faf5e8;
-  border-color: rgba(120, 100, 72, 0.34);
+  border-color: rgba(120, 100, 72, 0.38);
   box-shadow: inset 0 1px 2px rgba(100, 80, 52, 0.06);
-  /* 显式给定深墨：侧栏头那条 `.sv-side-head * { color: #f0e8d6 }` 会把头内控件
-     文字刷成暖白，压在浅玻璃上只有约 1.2:1。侧栏正文区虽不在 side-head 内，
-     但把 color 写死可以让这条规则在两种挂载位置都安全。 */
+  /* 显式给定深墨：防止祖先暗底暖白规则污染表单文字 */
   color: var(--kg-ink);
 }
 /* 分离面（Agent 抽屉） */
@@ -904,10 +968,6 @@ html[data-theme='stained-glass'] .sv-ctx-menu {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
 }
 
-/* ============ 字标 ============ */
-html[data-theme='stained-glass'] .sv-brand h1,
-html[data-theme='stained-glass'] .sv-topbar-title { letter-spacing: 0.12em; }
-
 /* ============ 滚动条与选区 ============ */
 html[data-theme='stained-glass'] ::-webkit-scrollbar-thumb { background: #4a3f34; }
 html[data-theme='stained-glass'] ::-webkit-scrollbar-thumb:hover { background: var(--kg-gold); }
@@ -923,10 +983,8 @@ html[data-theme='stained-glass'] body::after { display: none; }
 @media (max-width: 767px) {
   html[data-theme='stained-glass'] .sv-sidebar,
   html[data-theme='stained-glass'] .sv-agent-panel.open,
-  html[data-theme='stained-glass'] .sv-modal {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    /* 关键：不再抬到 .88（那会让拼片完全透不上来），改用 .93 的实玻璃 */
+  html[data-theme='stained-glass'] .sv-modal,
+  html[data-theme='stained-glass'] .kd-dialog-card {
     background-color: rgba(232, 225, 209, 0.96);
   }
   html[data-theme='stained-glass'] .sv-main {
@@ -956,22 +1014,4 @@ html[data-theme='stained-glass'] body::after { display: none; }
     padding-top: 22px;
     margin-top: 0;
   }
-  /* 单栏时装饰带变成列表上方的整宽横带，高度收一档免得把内容推太低 */
-  html[data-theme='stained-glass'] .sv-start-cast::before {
-    height: 44px;
-    margin-bottom: 14px;
-  }
-}
-
-/* ============ 低档：保留材质，去掉最贵的合成 ============ */
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-modal,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-hub-nav,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-main,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-sidebar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-agent-panel.open,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-inputbar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-input-toolbar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-hub-content {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }

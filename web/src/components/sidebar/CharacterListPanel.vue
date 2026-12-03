@@ -266,23 +266,30 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
 <style scoped>
 .sv-char-toolbar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: var(--space-1-5);
   margin-bottom: var(--space-2);
 }
 .sv-char-search {
   flex: 1;
   min-width: 0;
-  margin-bottom: 0;
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2-5);
+  margin: 0;
 }
 .sv-char-sort-btn {
   flex-shrink: 0;
-  padding: var(--space-1) var(--space-2);
+  height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-2);
   border: var(--bw) solid var(--sv-line-strong);
   background: var(--sv-white);
   color: var(--sv-ink-soft);
   font-size: var(--text-xs);
-  line-height: 1.4;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 .sv-char-sort-btn:hover {

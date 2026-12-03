@@ -89,10 +89,10 @@ const LINE_BASELINE = {
   'style.css': 49,
   'styles/tokens.css': 153,
   'styles/base.css': 121,
-  'styles/shell.css': 862,
+  'styles/shell.css': 859, // AES-P1-3：移除 3 处裸 outline: none 恢复键盘焦点环（862→859）
   'styles/panels.css': 1000,
   'styles/content.css': 1000,
-  'styles/task.css': 958,
+  'styles/task.css': 957, // AES-P0-4：清除全仓唯一破直角 border-radius: 6px（958→957）
   'styles/mobile.css': 466, // UITYPE-1：任务表头窄屏样式收回组件
 };
 
@@ -120,8 +120,8 @@ const SPACING_BASELINE = {
   'styles/task.css': 14,
   'styles/mobile.css': 4,
 };
-/** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-10-02 收编后实测)。 */
-const VUE_SPACING_BASELINE = 39;
+/** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-12-03 AES 批清零 ChatInput/GenParams 裸间距 39→36)。 */
+const VUE_SPACING_BASELINE = 36;
 
 /** 间距声明(属性含单后缀,如 margin-bottom / row-gap)。 */
 const SPACING_DECL =

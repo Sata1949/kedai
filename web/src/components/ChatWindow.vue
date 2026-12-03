@@ -458,7 +458,7 @@ function bindRowRef(id: number, target: unknown): void {
                 <span class="sq" />角色扮演<span class="sv-start-kicker-en">ROLEPLAY</span>
               </div>
               <h2 class="sv-start-title">
-                {{ currentCharacter ? `和 ${currentCharacterName} 开始对话` : '先选一个角色' }}
+                <template v-if="currentCharacter">和 <span class="sv-start-name">{{ currentCharacterName }}</span> 开始对话</template><template v-else>先选一个角色</template>
               </h2>
               <p class="sv-start-desc">
                 {{ currentCharacter
@@ -736,7 +736,7 @@ function bindRowRef(id: number, target: unknown): void {
   gap: clamp(var(--space-8), 5vw, calc(var(--space-8) * 2));
   align-items: start;
 }
-.sv-start-copy { min-width: 0; }
+.sv-start-copy { min-width: 0; } .sv-start-name { display: inline-block; }
 .sv-start-kicker {
   display: flex;
   align-items: center;
@@ -835,7 +835,7 @@ function bindRowRef(id: number, target: unknown): void {
   gap: var(--space-3);
   width: 100%;
   min-height: 68px;
-  padding: var(--space-2-5) 0;
+  padding: var(--space-2-5) var(--space-2-5);
   border: none;
   border-bottom: 1px solid var(--sv-line);
   background: transparent;
@@ -1016,7 +1016,7 @@ function bindRowRef(id: number, target: unknown): void {
     border-top: 1px solid var(--sv-line-strong);
   }
   .sv-start-cast-head { padding-bottom: var(--space-2); }
-  .sv-start-char { min-height: 64px; padding: var(--space-3) 0; }
+  .sv-start-char { min-height: 64px; padding: var(--space-3) var(--space-2); }
   /* 序号回到「列表编号」:手机不再用海报级 display 数字,改 12px 正文数字,
      在 30px 列内右对齐、与头像中线对齐;模板也已去掉 01 前缀。 */
   .sv-start-char-idx {

@@ -866,8 +866,7 @@
   margin-left: var(--space-2);
   font-size: 12px;
   padding: 1px var(--space-1);
-  border: 1px solid var(--sv-line-soft, #d8d3c8);
-  border-radius: 6px;
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-surface, transparent);
   color: var(--sv-ink-soft);
   cursor: pointer;
@@ -897,8 +896,8 @@
 /* 文件变更卡片(批次 4c,PRODCAP-4):行 = 路径 + 类型 + 来源 + 字节 + diff/回滚入口;
    缺项横幅与基线不可用行都必须「说得出来」,故各自有独立样式而不是留白 */
 .sv-fc-undected {
-  border-left: 3px solid var(--sv-amber, #d97706);
-  background: rgba(217, 119, 6, 0.06);
+  border-left: 3px solid var(--sv-yellow-deep);
+  background: color-mix(in srgb, var(--sv-yellow) 10%, transparent);
   color: var(--sv-ink-soft);
   font-size: 12px;
   line-height: 1.6;
@@ -924,7 +923,7 @@
 }
 .sv-fc-tag.op-create { color: var(--sv-green-deep, #15803d); border-color: currentColor; }
 .sv-fc-tag.op-delete { color: var(--sv-red, #e3342f); border-color: currentColor; }
-.sv-fc-tag.op-rollback { color: var(--sv-amber, #d97706); border-color: currentColor; }
+.sv-fc-tag.op-rollback { color: var(--sv-yellow-deep); border-color: currentColor; }
 .sv-fc-src { font-size: var(--text-xs); color: var(--sv-ink-soft); }
 .sv-fc-bytes { font-size: var(--text-xs); color: var(--sv-ink-soft); }
 /* 整任务操作行(CODE-2):全部回滚 / 导出 patch */

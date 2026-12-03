@@ -12,7 +12,6 @@ import { useTaskAttachments } from '../../composables/useTaskAttachments';
 import { formatAttachmentSize, useTaskWorkspace } from '../../composables/useTaskWorkspace';
 import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
 import { showToast } from '../../composables/useFeedback';
-import TaskModeSelect from '../TaskModeSelect.vue';
 import TaskFlowSelect from '../TaskFlowSelect.vue';
 import TaskConnectionSelect from '../TaskConnectionSelect.vue';
 import TaskAuthorizationSelect from '../TaskAuthorizationSelect.vue';
@@ -242,7 +241,6 @@ watch(
             <span>执行设置</span><span>就地配置</span>
           </div>
           <div class="sv-task-spec-body">
-            <TaskModeSelect />
             <TaskFlowSelect />
             <TaskConnectionSelect />
             <TaskAuthorizationSelect />
@@ -327,10 +325,10 @@ watch(
 
 <style scoped>
 .sv-task-empty.fill {
-  height: 100%;
+  min-height: 100%;
   align-items: stretch;
-  justify-content: center;
-  padding: 0;
+  justify-content: flex-start;
+  padding: var(--space-4) 0;
   text-align: left;
   color: var(--sv-ink);
 }
@@ -338,7 +336,7 @@ watch(
   position: relative;
   width: 100%;
   max-width: 1060px;
-  margin: 0 auto;
+  margin: auto;
   padding: 0 0 var(--space-5);
   border-top: var(--bw) solid var(--sv-ink);
   background: transparent;
@@ -447,9 +445,10 @@ watch(
   line-height: var(--lh-body);
   outline: none;
 }
-.sv-task-hero-input:focus {
+.sv-task-hero-input:focus,
+.sv-task-hero-input:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
 }
 .sv-task-hero-input.is-dragover {
   border-style: dashed;

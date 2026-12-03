@@ -227,7 +227,7 @@ input.sv-input,
   width: 100%;
   box-sizing: border-box;
   padding: var(--space-3) var(--space-3-5);
-  font-family: ui-monospace, Consolas, 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.7;
   min-height: 320px;
@@ -258,6 +258,7 @@ input.sv-input,
    只在有 primary 的行生效(无主按钮的按钮行仍等分,如确认/取消)。 */
 .sv-btn-row:has(> .sv-btn.primary) > .sv-btn.primary { flex: 2 1 0; }
 .sv-btn-row:has(> .sv-btn.primary) > .sv-btn:not(.primary) { flex: 1 1 0; }
+.sv-btn-row > .sv-btn.primary:only-child { max-width: 280px; }
 .sv-btn-fill { flex: 1; }
 
 .sv-note {
@@ -268,7 +269,7 @@ input.sv-input,
 }
 .sv-note code { color: var(--sv-ink-soft); }
 /* F8(2026-09-10):流程步骤「工具」三态误配警示,用暖色区分于普通说明 */
-.sv-note.flow-tool-warn { color: #b45309; }
+.sv-note.flow-tool-warn { color: var(--sv-yellow-deep); }
 
 /* 滑块 */
 .sv-range-label {
@@ -325,7 +326,6 @@ input[type="range"].sv-range {
   appearance: none;
   height: 6px;
   background: var(--sv-ink);
-  outline: none;
 }
 input[type="range"].sv-range::-webkit-slider-thumb {
   appearance: none;
@@ -827,7 +827,7 @@ input[type="range"].sv-range::-moz-range-thumb {
 /* 摘要展开区:等宽 + 限高滚动(同 sv-tool-panel-card pre 纪律) */
 .sv-calltrace-pre {
   margin: var(--space-1-5) 0 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -913,7 +913,7 @@ input[type="range"].sv-range::-moz-range-thumb {
 }
 .sv-tool-panel-card pre {
   margin: var(--space-2) 0 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -936,7 +936,7 @@ input[type="range"].sv-range::-moz-range-thumb {
   color: var(--sv-ink);
   border: var(--bw-thin) solid var(--sv-ink);
 }
-.sv-tool-panel-card .tool-status.done { background: var(--sv-green); color: #fff; }
+.sv-tool-panel-card .tool-status.done { background: var(--sv-green-deep); color: var(--sv-white); }
 .sv-tool-panel-card .tool-status.running { background: var(--sv-yellow); color: #000; }
 .sv-tool-panel-card .tool-status.error { background: var(--sv-red); color: #fff; }
 .sv-tool-panel-card .tool-status.authorization_required { background: var(--sv-red); color: #fff; }

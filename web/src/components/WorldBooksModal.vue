@@ -448,49 +448,45 @@ async function loadWorldBooksChecked(): Promise<void> {
 
 <template>
   <div ref="modalMask" class="sv-modal-mask" @click.self="close">
-    <div class="sv-modal wb-modal">
+    <div class="sv-modal wb-modal" role="dialog" aria-modal="true" aria-labelledby="sv-wb-title">
       <!-- 头部 -->
       <div class="sv-modal-head">
-        <h2 class="flex items-center gap-2">
+        <h2 id="sv-wb-title" class="flex items-center gap-2">
           <span class="sv-supreme pink" /> 世界书
         </h2>
-        <button class="sv-btn ghost sv-btn-square" @click="close">✕</button>
+        <button class="sv-btn ghost sv-btn-square" aria-label="关闭世界书" @click="close">✕</button>
       </div>
 
       <div class="sv-modal-body">
-        <!-- 说明 -->
+        <!-- 说明：默认折叠详细规则，保持首屏紧凑直达条目管理 -->
         <div class="sv-field">
           <div class="sv-field-label"><span class="sv-supreme blue" /> 说明</div>
-          <p class="sv-note" style="margin: 0; line-height: 1.8">
-            世界书(World Info)在对话时按关键词命中注入设定。<br />
-            <b>内嵌世界书</b>:角色卡内
-            <code>character_book</code>
-            条目随角色卡自动生效(常驻条目始终注入，其余按关键词匹配),可在此直接编辑。<br />
-            <b>独立世界书</b>:上传 SillyTavern 世界书 JSON 后，默认全局启用，也可绑定到指定角色；<br />
-            条目编辑完整支持酒馆惯例：<code>位置</code>/<code>注入顺序</code>(排序)、
-            <code>关键词</code>/<code>副关键词</code>(子串匹配)、<code>正则</code>、
-            <code>插入深度</code>/<code>扫描窗口</code>(酒馆 depth 与 scanDepth,语义分离)、<code>常驻</code>(始终注入)、
-            <code>命中概率</code>、<code>大小写敏感</code>与<code>激活状态</code>(总开关)。<br />
-            <b>状态定义</b>:<code>激活</code> = 该条目参与注入的总开关(停用 = 完全不注入);
-            <code>触发</code> = 激活且非常驻的条目，按关键词/正则命中最近对话才注入；
-            <code>常驻</code> = 始终注入，无需关键词命中。
+          <p class="sv-note sv-wb-lead">
+            世界书在对话时按关键词、正则或常驻规则自动注入设定，支持角色内嵌与独立 JSON 两种来源。
           </p>
+          <details class="sv-wb-guide">
+            <summary>查看注入规则与状态定义</summary>
+            <p class="sv-note sv-wb-guide-body">
+              <b>内嵌世界书</b>：角色卡内 <code>character_book</code> 条目随角色卡自动生效（常驻条目始终注入，其余按关键词匹配），可在此直接编辑。<br />
+              <b>独立世界书</b>：上传 SillyTavern 世界书 JSON 后默认全局启用，也可绑定到指定角色；支持 <code>位置</code>/<code>注入顺序</code>、<code>关键词</code>/<code>副关键词</code>、<code>正则</code>、<code>插入深度</code>/<code>扫描窗口</code>（depth / scanDepth 语义分离）、<code>常驻</code>、<code>命中概率</code>、<code>大小写敏感</code> 与 <code>激活状态</code>。<br />
+              <b>状态定义</b>：<code>激活</code> 为参与注入总开关（停用则不注入）；<code>触发</code> 按关键词/正则命中最近对话后注入；<code>常驻</code> 始终注入系统提示词，无需关键词命中。
+            </p>
+          </details>
         </div>
 
         <!-- 自动分配机制自检 -->
         <div class="sv-field">
           <div class="sv-field-label"><span class="sv-supreme green" /> 自动分配机制</div>
-          <p class="sv-note" style="margin: 0 0 var(--space-2); line-height: 1.8">
-            条目「注入角色」选<code>自动</code>时按 常驻→系统提示词、激发→用户 自动分配；
-            上传时自动转换关键词拆分、常态/激发判定与属性默认自动。可一键自检链路是否可用。
+          <p class="sv-note sv-wb-lead">
+            条目「注入角色」选 <code>自动</code> 时按 常驻→系统提示词、激发→用户 自动分配；可一键自检链路是否可用。
           </p>
-          <div class="sv-stack">
+          <div class="sv-wb-check-actions">
             <button class="sv-btn ghost sv-btn-sm" :disabled="autoCheck.running" @click="runAutoAssignCheck">
               {{ autoCheck.running ? '检查中…' : '检查自动分配机制' }}
             </button>
-            <div v-if="autoCheck.error" class="sv-feedback err" style="margin-top: var(--space-1-5)">{{ autoCheck.error }}</div>
+            <div v-if="autoCheck.error" class="sv-feedback err">{{ autoCheck.error }}</div>
             <div v-else-if="autoCheck.result" class="sv-wb-check">
-              <div class="sv-feedback" :class="autoCheck.result.ok ? 'ok' : 'err'" style="margin: var(--space-1-5) 0">{{ autoCheck.result.summary }}</div>
+              <div class="sv-feedback" :class="autoCheck.result.ok ? 'ok' : 'err'">{{ autoCheck.result.summary }}</div>
               <div v-for="c in autoCheck.result.checks" :key="c.name" class="sv-wb-check-item">
                 <span class="sv-tag" :class="c.status === 'ok' ? 'sv-tag-on' : ''">{{ c.status === 'ok' ? '正常' : '异常' }}</span>
                 <span class="sv-wb-check-name">{{ c.label }}</span>
@@ -725,3 +721,33 @@ async function loadWorldBooksChecked(): Promise<void> {
     </div>
   </div>
 </template>
+
+<style scoped>
+.sv-wb-lead {
+  margin: 0;
+  line-height: var(--lh-body);
+}
+.sv-wb-guide {
+  margin-top: var(--space-2);
+  border: var(--bw-thin) solid var(--sv-line);
+  background: var(--sv-paper);
+  padding: var(--space-1-5) var(--space-2-5);
+}
+.sv-wb-guide summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--sv-ink-soft);
+}
+.sv-wb-guide-body {
+  margin: var(--space-2) 0 0;
+  line-height: var(--lh-prose);
+}
+.sv-wb-check-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+</style>

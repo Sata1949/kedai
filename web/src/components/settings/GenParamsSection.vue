@@ -390,29 +390,30 @@ function onTeamBudgetUnlimitedChange(event: Event): void {
         </div>
         <div class="sv-inp-row">
           <label class="sv-inp-tag">团队总预算</label>
-          <input
-            v-model.number="taskTeamBudgetSecs"
-            type="number"
-            :min="TASK_TEAM_BUDGET_MIN_SECS"
-            :max="TASK_TEAM_BUDGET_MAX_SECS"
-            step="60"
-            class="sv-input inject-num"
-            :disabled="teamBudgetInputDisabled"
-            title="团队模式:规划完成后的执行阶段总墙钟上限(秒);可调 600-1200,超过 1200 = 不限(不设团队闸门);从规划完成后起算"
-            @change="onTeamBudgetChange"
-          />
-          <label
-            style="display: flex; gap: var(--space-1-5); align-items: center; cursor: pointer"
-            title="不限团队执行阶段时长(等价于输入 0 或任意 >1200 的值)"
-          >
+          <div class="sv-budget-ctrl">
             <input
-              type="checkbox"
-              :checked="teamBudgetUnlimited"
-              style="flex-shrink: 0"
-              @change="onTeamBudgetUnlimitedChange"
+              v-model.number="taskTeamBudgetSecs"
+              type="number"
+              :min="TASK_TEAM_BUDGET_MIN_SECS"
+              :max="TASK_TEAM_BUDGET_MAX_SECS"
+              step="60"
+              class="sv-input inject-num"
+              :disabled="teamBudgetInputDisabled"
+              title="团队模式:规划完成后的执行阶段总墙钟上限(秒);可调 600-1200,超过 1200 = 不限(不设团队闸门);从规划完成后起算"
+              @change="onTeamBudgetChange"
             />
-            <span class="sv-note">不限</span>
-          </label>
+            <label
+              class="sv-budget-check"
+              title="不限团队执行阶段时长(等价于输入 0 或任意 >1200 的值)"
+            >
+              <input
+                type="checkbox"
+                :checked="teamBudgetUnlimited"
+                @change="onTeamBudgetUnlimitedChange"
+              />
+              <span class="sv-note">不限</span>
+            </label>
+          </div>
           <span class="sv-note"
             >团队侧：执行阶段上限（600-1200 秒；超过 1200 或勾选「不限」= 不设限；默认 0 = 不限）</span
           >
@@ -724,5 +725,26 @@ function onTeamBudgetUnlimitedChange(event: Event): void {
 .sv-tier-current b {
   color: var(--sv-ink);
   font-weight: 800;
+}
+.sv-budget-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.sv-budget-ctrl .inject-num {
+  width: 96px;
+  flex: none;
+}
+.sv-budget-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+}
+.sv-budget-check input {
+  flex-shrink: 0;
 }
 </style>

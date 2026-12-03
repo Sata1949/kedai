@@ -606,9 +606,9 @@ watch(currentSessionId, () => {
             <p class="sv-note-mini sv-mt6">{{ t.reason }}</p>
             <div v-if="!isGranted(t)" class="tool-auth-btns">
               <button class="sv-btn primary sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'once')">仅允许本次</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'session')">允许当前会话</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'role')">允许当前角色</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'deny')">拒绝</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'session')">允许当前会话</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'role')">允许当前角色</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'deny')">拒绝</button>
             </div>
             <div v-else class="tool-auth-btns">
               <span class="sv-tag sv-tag-on">已授权</span>

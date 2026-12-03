@@ -424,9 +424,10 @@ watch(
   line-height: var(--lh-body);
   outline: none;
 }
-.sv-task-new-input:focus {
+.sv-task-new-input:focus,
+.sv-task-new-input:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
 }
 .sv-task-new-input.is-dragover {
   border-style: dashed;

@@ -563,6 +563,16 @@ const activeLabel = computed(() => {
   align-items: center;
   gap: var(--space-1);
 }
+.sv-hub-mode-switch .sv-btn {
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  box-shadow: none;
+}
+.sv-hub-mode-switch .sv-btn-on {
+  background: var(--sv-ink);
+  color: var(--sv-white);
+  border-color: var(--sv-ink);
+  font-weight: 700;
+}
 .sv-hub-context-hint {
   font-size: var(--text-xs);
   color: var(--sv-ink-faint);
@@ -589,11 +599,14 @@ const activeLabel = computed(() => {
   background: var(--sv-white);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  transition: transform var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .sv-hub-action-card:hover {
+  transform: translate(-1px, -1px);
   border-color: var(--sv-ink);
   background: var(--sv-pink-light);
+  box-shadow: var(--shadow-card);
 }
 .sv-hub-action-card-head {
   display: flex;
