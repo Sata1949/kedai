@@ -29,7 +29,7 @@
     "server-rs/src/tools/permissions.rs": 1054,
     "server-rs/src/tools/registry.rs": 1021,
     "server-rs/src/tools/screenshot.rs": 1153,
-    "web/src/components/ChatWindow.vue": 1060,
+    "web/src/components/ChatWindow.vue": 1042,
     "web/src/stores/task.ts": 1179
   },
   "updated": "2026-11-10"

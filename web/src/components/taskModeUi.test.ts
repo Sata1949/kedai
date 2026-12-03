@@ -313,8 +313,8 @@ describe('TaskBoard 批次 R1:plan 模式最终计划输出', () => {
     expect(html).toContain('计划已产出,共 2 步');
     expect(html).toContain('收集季度数据');
     // result 计划卡与下方步骤区不重复渲染(planned 态步骤全 pending,徽标无信息量)。
-    // 精确匹配标题 div 收尾:SSR 输出保留模板注释,纯文本断言会被注释文本污染
-    expect(html).not.toContain('计划步骤</div>');
+    // SSR 会保留模板注释，只看步骤清单的实际 DOM 标记。
+    expect(html).not.toContain('class="sv-task-plan-list"');
   });
 
   it('旧任务:done 态 result 含「## 最终计划」段时仍拆卡(向后兼容,新任务不再产出该段)', async () => {
@@ -355,7 +355,7 @@ describe('TaskBoard 批次 R1:plan 模式最终计划输出', () => {
     expect(html).not.toContain('最终成果</div>');
     expect(html).not.toContain('最终计划</div>');
     // 步骤区照常显示执行进度
-    expect(html).toContain('计划步骤</div>');
+    expect(html).toContain('class="sv-task-plan-list"');
   });
 });
 
@@ -392,7 +392,7 @@ describe('TaskBoard 提交 2:部分成果兜底展示(失败/取消不再藏起�
     expect(html).not.toContain('sv-task-summary-toggle');
     expect(html).not.toContain('任务未完成,以下为已完成部分的成果');
     // 计划步骤区照常显示各步状态(失败原因在步骤 result 里)
-    expect(html).toContain('计划步骤</div>');
+    expect(html).toContain('class="sv-task-plan-list"');
   });
 
   it('planned 态 result 持计划清单时不渲染成果卡(批次 R1 门控未被放宽抹掉)', async () => {

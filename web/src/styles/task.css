@@ -143,41 +143,6 @@
   background-position: 0 4px;
 }
 
-.sv-task-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-3);
-}
-.sv-task-head-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  font-family: var(--font-display);
-  font-size: 18px;
-  letter-spacing: 0.05em; /* 批次 5:加宽字距,海报标题节奏 */
-  line-height: 1.4;
-}
-.sv-task-head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-}
-
-.sv-task-status-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-5);
-}
-
-.sv-task-usage {
-  font-size: 12px;
-  color: var(--sv-ink-soft, #666);
-}
-
 .sv-task-section {
   margin-bottom: var(--space-6);
 }

@@ -89,10 +89,10 @@ describe('ANDUI 批移动端源码级布局契约', () => {
     expect(markdownBlockSource).toMatch(/\.sv-task-result \{[^}]*?overflow-wrap: anywhere;/);
   });
 
-  it('2026-11-06 移动端角色扮演观感:薄边框气泡 + 输入卡内嵌发送键', () => {
-    // 规则放在组件 scoped 块(@media max-width:767px),不占全局域行数。
+  it('移动端普通台词不套框，HTML 内容仍有独立容器，发送键保持内嵌', () => {
+    expect(chatMessageSource).toMatch(/\.sv-msg\.assistant \.sv-chat-prose \{[^}]*?border: 0;/);
     expect(chatMessageSource).toMatch(
-      /@media \(max-width: 767px\) \{[\s\S]*?\.sv-msg\.assistant \.sv-msg-bubble \{\s*border-width: var\(--bw-thin\);\s*border-top-width: 2px;\s*\}/,
+      /@media \(max-width: 767px\) \{[\s\S]*?\.sv-msg\.assistant \.sv-msg-html \{[^}]*?border-width: var\(--bw-thin\);/,
     );
     expect(chatInputSource).toMatch(
       /@media \(max-width: 767px\) \{[\s\S]*?\.sv-inputbox \{ display: block; position: relative; \}/,
@@ -105,23 +105,19 @@ describe('ANDUI 批移动端源码级布局契约', () => {
   });
 
   it('2026-11-06 触屏操作行不挤气泡:用户消息换行 + 按钮 44px 横向命中区', () => {
-    // 实机(hover:none)下操作行常显;修复前它与气泡并列,411px 下把气泡压到 275px
-    // 并让四个两字按钮各以 17.6×94px 竖排。窄屏必须允许换行并整行落到气泡下方。
-    expect(chatMessageSource).toMatch(/\.sv-msg\.user \{ flex-wrap: wrap; \}/);
-    expect(chatMessageSource).toMatch(
-      /\.sv-msg\.user \.sv-msg-actions \{ flex: 1 1 100%; justify-content: flex-end; \}/,
-    );
+    // hover:none 时整行可见。正文、署名和操作各占一行，不能回到并列抢宽。
+    expect(chatMessageSource).toMatch(/\.sv-msg\.user \{[^}]*?flex-direction: column;/);
+    expect(chatMessageSource).toMatch(/\.sv-msg-actions \{[^}]*?flex-wrap: wrap;/);
+    expect(chatMessageSource).toMatch(/\.sv-msg\.user \.sv-msg-actions \{ justify-content: flex-end; \}/);
     expect(chatMessageSource).toMatch(
       /\.sv-msg \.sv-msg-action \{[^}]*?min-width: 44px;[^}]*?white-space: nowrap;/,
     );
   });
 
-  it('2026-11-06 移动端页头与输入区压缩:页头两行,输入区控件统一 30px', () => {
-    // 有消息时的页头在 411×914 实测 92px + 24px 外边距;窄屏收掉 kicker 并压到 15px 标题。
-    expect(chatWindowSource).toMatch(/\.sv-chat-masthead-kicker \{ display: none; \}/);
-    expect(chatWindowSource).toMatch(
-      /\.sv-chat-masthead-title \{ margin: 0; font-size: var\(--text-md\); \}/,
-    );
+  it('移动端会话题名让出头像槽位，可折行而不挤消息计数；输入区保持紧凑', () => {
+    expect(chatWindowSource).toMatch(/\.sv-chat-masthead \{[^}]*?grid-template-columns: minmax\(0, 1fr\) auto;/);
+    expect(chatWindowSource).toMatch(/padding-inline-start: calc\(var\(--chat-avatar-size\) \+ var\(--chat-avatar-gap\)\);/);
+    expect(chatWindowSource).toMatch(/\.sv-chat-masthead-title \{[^}]*?overflow-wrap: anywhere;/);
     // 初始两行空高改为窄屏一行;模型下拉的全局 height:40px 必须显式覆盖。
     expect(chatInputSource).toContain(':rows="narrowViewport ? 1 : 2"');
     expect(chatInputSource).toMatch(/\.sv-model-select \{[^}]*?height: 30px;[^}]*?min-height: 30px;/);
