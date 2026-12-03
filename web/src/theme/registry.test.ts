@@ -14,7 +14,7 @@ import {
   installThemeApi,
   announceUiReady,
 } from './registry';
-import { BUILTIN_THEMES, DEFAULT_THEME, STAINED_GLASS_THEME } from './builtin';
+import { BUILTIN_THEMES, DEFAULT_THEME, NOCTURNE_THEME, STAINED_GLASS_THEME } from './builtin';
 
 interface MemoryStorage {
   getItem(key: string): string | null;
@@ -61,11 +61,19 @@ afterEach(() => {
 });
 
 describe('主题注册表', () => {
-  it('内置主题包含默认纸面与教堂拼接玻璃', () => {
-    expect(BUILTIN_THEMES.map((t) => t.id)).toEqual([DEFAULT_THEME_ID, 'stained-glass']);
+  it('内置主题包含默认柔樱纸面、暗房构成夜境与教堂拼接玻璃', () => {
+    expect(BUILTIN_THEMES.map((t) => t.id)).toEqual([DEFAULT_THEME_ID, 'nocturne', 'stained-glass']);
     expect(DEFAULT_THEME.name).toContain('纸面');
+    expect(NOCTURNE_THEME.name).toContain('暗房');
+    expect(typeof NOCTURNE_THEME.load).toBe('function');
     expect(STAINED_GLASS_THEME.name).toBe('教堂拼接玻璃');
     expect(typeof STAINED_GLASS_THEME.load).toBe('function');
+    // 暗房构成夜境令牌对比度同样满足 WCAG AA ≥ 4.5:1
+    const nt = NOCTURNE_THEME.tokens!;
+    expect(contrast(nt['--sv-ink'], nt['--sv-paper'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(nt['--sv-ink-faint'], nt['--sv-surface'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(nt['--sv-ink-faint'], nt['--sv-surface-elevated'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#ffffff', nt['--sv-red'])).toBeGreaterThanOrEqual(4.5);
   });
 
   it('应用主题:写 data-theme / 令牌 / class 并持久化,切换时清理旧值', async () => {

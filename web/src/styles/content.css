@@ -1,9 +1,6 @@
 /* ============================================================================
-   content.css —— 内容与动效:插件/技能/世界书/提示词注入、远程资源卡片、黑底白字兜底、音频播放器、消息渲染面板、动效体系(reduced-motion)
-   ----------------------------------------------------------------------------
-   由 web/src/style.css 按域拆分而来（QUALITY-FIX Q1-4,2026-09-27）：
-   原 L1929-L2843 整段搬来，规则一字未改（只新增本段头注释）。**顺序即级联**：
-   本文件在 style.css 清单里的 @import 位置决定它相对其它域的先後，移动前先读清单里的顺序说明。
+   content.css —— 内容与动效:插件/技能/世界书/提示词注入、远程资源卡片、音频播放器、消息渲染与动效体系
+   顺序即级联：本文件在 style.css 的 @import 位置决定级联先后，移动前先读清单说明。
    ============================================================================ */
 
 /* ===== 插件/技能/世界书/提示词注入等 ===== */
@@ -387,11 +384,12 @@
 .sv-msg-bubble.sv-msg-md ol { list-style: decimal; }
 .sv-msg-bubble.sv-msg-md li { margin: 0.28em 0; }
 .sv-msg-bubble.sv-msg-md blockquote {
-  margin: 0.6em 0;
-  padding: 0.3em 0.9em;
+  margin: 0.7em 0;
+  padding: 0.55em 1.05em;
   border-left: 3px solid var(--sv-red);
-  background: var(--sv-paper);
-  color: var(--sv-ink-dim);
+  background: var(--sv-surface-elevated);
+  font-family: var(--font-reading-title);
+  color: var(--sv-ink);
 }
 .sv-msg-bubble.sv-msg-md code {
   font-family: var(--font-mono);
@@ -664,34 +662,34 @@
 }
 
 /* ===== 音频播放器(阶段五 5a) ===== */
-/* 右下角悬浮「♪」按钮(面板折叠/关闭时):方形黑底,直角教义 */
+/* 右下角紧凑「♪」仪器键(与底栏等高呼应,不再是突兀黑块) */
 .sv-audio-toggle {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 12px;
+  bottom: 10px;
   z-index: var(--z-toggle);
-  width: 40px;
-  height: 40px;
-  border: var(--bw-thin) solid var(--sv-ink);
-  background: var(--sv-ink);
-  color: var(--sv-white);
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--sv-line-strong);
+  background: var(--sv-surface-elevated);
+  color: var(--sv-ink-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: var(--shadow-card);
-  transition: transform var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  box-shadow: none;
+  transition: border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
-.sv-audio-toggle svg { width: 18px; height: 18px; }
+.sv-audio-toggle svg { width: 16px; height: 16px; }
 .sv-audio-toggle:hover {
-  background: var(--sv-pink-deep);
+  background: var(--sv-ink);
   border-color: var(--sv-ink);
-  transform: translate(-1px, -1px);
-  box-shadow: var(--shadow-hover);
+  color: var(--sv-white);
 }
 .sv-audio-toggle:active {
-  transform: translate(1px, 1px);
-  box-shadow: var(--shadow-press);
+  background: var(--sv-red);
+  border-color: var(--sv-red);
+  color: var(--sv-white);
 }
 
 /* 面板容器(独立于 Sidebar/AgentPanel 布局,右下角悬浮) */

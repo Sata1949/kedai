@@ -526,43 +526,43 @@ async function onModelChange(e: Event): Promise<void> {
    输入区整体仍是粉色平面(surface),但真正的输入面是一张白卡;
    这样文字、光标、发送键都在同一张「纸」上,不再与粉色底混层。 */
 .sv-inputbox {
-  align-items: flex-end;
+  align-items: stretch;
   gap: var(--space-3);
   position: relative;
 }
 .sv-inputbox textarea {
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
   line-height: var(--lh-ui);
-  padding: var(--space-3-5) var(--space-4);
+  padding: var(--space-3) var(--space-4);
   transition: border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 .sv-inputbox textarea:focus,
 .sv-inputbox textarea:focus-visible {
   border-color: var(--sv-ink);
-  box-shadow: inset 0 3px 0 0 var(--sv-red), var(--shadow-pink);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
   outline: none;
 }
 .sv-inputbox textarea::placeholder {
   color: var(--sv-ink-faint);
 }
-/* 发送键:黑方块;hover 抬 2px + 硬影,active 压回纸面 */
+/* 发送键:通高精密机械行动块(零位移动画抖动,悬停切构成绯红) */
 .sv-btn-send {
-  box-shadow: var(--shadow-card);
-  transition: transform var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    background var(--dur-fast) var(--ease-standard);
+  box-shadow: none;
+  transition: background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
 }
 .sv-btn-send:hover:not(:disabled) {
-  background: var(--sv-ink);
-  border-color: var(--sv-ink);
-  box-shadow: var(--shadow-hover);
-  transform: translate(-2px, -2px);
+  background: var(--sv-red);
+  border-color: var(--sv-red);
+  box-shadow: none;
+  transform: none;
 }
 .sv-btn-send:active:not(:disabled) {
-  box-shadow: var(--shadow-press);
-  transform: translate(2px, 2px);
+  background: var(--sv-red-deep);
+  box-shadow: none;
+  transform: none;
 }
 
 /* 模型选择:沿用全站 .sv-select 原生下拉箭头,不再叠画第二枚自绘 SVG 三角

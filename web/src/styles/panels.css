@@ -38,21 +38,14 @@
   color: var(--sv-white);
   position: relative;
 }
-/* 红斜线角标:黑条头部右缘的构成主义签名(纯装饰,不遮关闭按钮);深粉回声成对出现。
-   定位修复(用户实测装饰压 ✕):right 52px 时斜线旋转(-45°)后包围盒右缘 ≈ right 49.6px
-   (半宽 8.1px + 回声阴影随旋转向右下扩 4.2px),而 ✕ 按钮(sv-btn-square ≈34px 宽 +
-   右内边距 20px)左缘 ≈ right 54px,二者相交。改为 calc(space-5 + 62px) = 82px:
-   20px 内边距 + 34px 按钮热区 + 12px 净距 + 16px 旋转/回声余量,✕ 周围留白干净。 */
 .sv-modal-head::after {
   content: '';
   position: absolute;
-  right: calc(var(--space-5) + 62px);
-  top: 50%;
-  width: 20px;
+  left: 0;
+  top: 0;
+  width: 120px;
   height: 3px;
   background: var(--sv-red);
-  box-shadow: 0 6px 0 0 var(--sv-pink-deep);
-  transform: translateY(-50%) rotate(-45deg);
   pointer-events: none;
 }
 /* 头部右侧带额外控件组的模态(聊天记录「＋ 新建」/脚本管理「导出·导入」):
@@ -324,18 +317,18 @@ input.sv-input,
 input[type="range"].sv-range {
   flex: 1;
   appearance: none;
-  height: 6px;
-  background: var(--sv-ink);
+  height: 2px;
+  background: var(--sv-line-strong);
 }
 input[type="range"].sv-range::-webkit-slider-thumb {
   appearance: none;
-  width: 18px;
+  width: 10px;
   height: 18px;
-  background: var(--sv-pink);
-  border: var(--bw-thin) solid var(--sv-ink);
+  background: var(--sv-ink);
+  border: 1px solid var(--sv-red);
   cursor: pointer;
 }
-input[type="range"].sv-range::-webkit-slider-thumb:hover { background: var(--sv-pink-deep); }
+input[type="range"].sv-range::-webkit-slider-thumb:hover { background: var(--sv-red); }
 input[type="range"].sv-range::-moz-range-thumb {
   width: 16px;
   height: 16px;

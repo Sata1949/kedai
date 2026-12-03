@@ -752,7 +752,8 @@ defineExpose({ rootEl });
 .sv-msg .sv-avatar.char {
   width: var(--chat-avatar-size);
   height: var(--chat-avatar-size);
-  font: 620 var(--text-base)/1 var(--font-reading-title);
+  font: 700 var(--text-base)/1 var(--font-reading-title);
+  border-top: 3px solid var(--sv-red);
 }
 .sv-msg-name {
   color: var(--sv-ink);
@@ -779,14 +780,15 @@ defineExpose({ rootEl });
 .sv-msg.user .sv-msg-name { color: var(--sv-ink-faint); }
 .sv-msg.user .sv-chat-reply {
   max-width: min(84%, 35em);
-  padding: var(--space-2-5) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--sv-line);
   border-inline-end: 3px solid var(--chat-reply-accent);
-  background: color-mix(in srgb, var(--chat-reply-accent) 6%, var(--sv-surface-elevated));
+  background: var(--sv-surface-elevated);
   color: var(--sv-ink);
   font: 400 1rem/var(--lh-body) var(--font-reading-body);
   line-break: strict;
 }
-.sv-chat-reply { --chat-reply-accent: var(--sv-pink-dark); }
+.sv-chat-reply { --chat-reply-accent: var(--sv-ink); }
 .sv-chat-prose :deep(> p), .sv-chat-reply :deep(> div > p) { margin: 0; text-wrap: pretty; }
 .sv-chat-prose :deep(> p + p), .sv-chat-reply :deep(> div > p + p) { margin-block-start: .55em; }
 .sv-msg-actions { margin-block-start: var(--space-1); }

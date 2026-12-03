@@ -24,35 +24,36 @@
   display: flex;
   flex: 1;
   min-height: 0;
-  padding: var(--space-3);
+  padding: 0;
 }
 .sv-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border: var(--bw) solid var(--sv-ink);
-  box-shadow: var(--shadow-card);
-  background: var(--sv-surface);
+  border: 0;
+  box-shadow: none;
+  background: var(--sv-paper);
   overflow: hidden;
 }
 
-/* 左栏 */
+/* 左栏:通边建筑主脊梁 */
 .sv-sidebar {
-  width: 296px;
+  width: 280px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--sv-surface);
-  border: var(--bw) solid var(--sv-ink);
-  box-shadow: var(--shadow-card);
+  border: 0;
+  border-right: 1px solid var(--sv-ink);
+  box-shadow: none;
   overflow: hidden;
-  margin-right: var(--space-3);
+  margin-right: 0;
   transition: width var(--dur-normal) var(--ease-standard);
 }
 /* 任务模式加宽:给「下达目标」输入区留出更多空间 */
 .sv-sidebar.wide {
-  width: 320px;
+  width: 316px;
 }
 
 /* 右侧 Agent 面板 */
@@ -64,61 +65,42 @@
   background: var(--sv-surface);
   overflow: hidden;
   transition: width var(--dur-normal) var(--ease-standard);
-  contain: layout; /* 折叠态的排布不外溢影响 .sv-body 的横向尺寸计算 */
+  contain: layout;
 }
-/* UIVIS-2/B2:折叠态(width:0)的裁剪窗口不该反过来压缩内部排布。改前子元素按 0 宽容器
-   重新折行:页签被挤到 34px、「调用情况」竖折 4 行(实测 w=34.3 h=86.4),展开动画途中
-   还会二次回流。折叠时让子元素仍按展开宽(340px)排布,面板只负责裁剪;
-   展开态 width 恢复 auto,与改前逐像素一致(336px = 340 − 2×2px 边框)。 */
 .sv-agent-panel:not(.open) > * { width: 340px; }
 .sv-agent-panel.open {
   width: 340px;
-  margin-left: var(--space-3);
-  border: var(--bw) solid var(--sv-ink);
-  box-shadow: var(--shadow-card);
+  margin-left: 0;
+  border: 0;
+  border-left: 1px solid var(--sv-ink);
+  box-shadow: none;
 }
 
-/* ===== 顶栏 ===== */
-/* 下边线:构成主义双线 rule(3px ink + 淡粉回声);装饰集中为标题左侧一组构成,右端控件区零叠印 */
+/* ===== 顶栏:52px 通栏建筑坐标标尺 ===== */
 .sv-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-3) var(--space-5) var(--space-3) 46px; /* 左内边距 46px 加大:给标题前的构成装饰组留位 */
-  border-bottom: var(--bw) solid var(--sv-ink);
-  box-shadow: 0 4px 0 0 var(--sv-pink); /* 回声段:粉灰线升级为淡粉,暖档套版 */
-  background: var(--sv-surface);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--sv-ink);
+  box-shadow: none;
+  background: var(--sv-paper);
   position: relative;
 }
-/* 标题前构成组·方块对:海报红(上)+ 纯黑(右下错位),马列维奇式非对称;纯装饰 */
 .sv-topbar::before {
   content: '';
   position: absolute;
-  left: 12px;
-  top: 50%;
-  width: 8px;
-  height: 8px;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
   background: var(--sv-red);
-  box-shadow: 11px 11px 0 0 var(--sv-ink-supreme);
-  transform: translateY(calc(-50% - 6px));
   pointer-events: none;
 }
-/* 标题前构成组·红斜线:底部向右上挑起(构成主义第一签名),与方块对同组;
-   评审第二轮:自右端控件区挪来此处,拨杆/会话控件不再被装饰压印 */
-.sv-topbar::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  bottom: 5px;
-  width: 18px;
-  height: 3px;
-  background: var(--sv-red);
-  transform: rotate(-45deg);
-  transform-origin: left center;
-  pointer-events: none;
-}
-.sv-topbar-right { display: flex; align-items: center; gap: var(--space-3); }
-.sv-topbar-title { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: 0.05em; line-height: var(--lh-tight); }
+.sv-topbar::after { content: none; }
+.sv-topbar-right { display: flex; align-items: center; gap: var(--space-2-5); }
+.sv-topbar-title { font-family: var(--font-reading-title); font-size: var(--text-md); font-weight: 800; letter-spacing: 0.03em; line-height: var(--lh-tight); }
 .sv-topbar-sub { font-size: var(--text-xs); color: var(--sv-ink-faint); letter-spacing: 0.05em; }
 
 /* Token 统计(顶栏紧凑版;数字用至上蓝——次强调位) */
@@ -162,14 +144,11 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-6) clamp(20px, 4vw, 48px);
-  /* 至上主义白色场:聊天画布不铺品牌粉,几何与文字浮在近白纸上 */
-  background: var(--sv-surface-elevated);
-  /* 批次 5:画布顶端红黑双色段带(构成主义海报 rule;背景层,固定于面板顶部不随内容滚动,
-     让开顶栏回声阴影,不压内容;克制档仅此一条带) */
+  background: var(--sv-paper);
   background-image: var(--sv-top-stripe);
   background-repeat: no-repeat;
-  background-size: 100% 5px;
-  background-position: 0 4px;
+  background-size: 100% 3px;
+  background-position: 0 0;
 }
 
 /* 空态:至上主义几何构成(方块序列 + 红色对角线) */
@@ -433,17 +412,17 @@
 /* ===== 输入区 ===== */
 
 .sv-inputbar {
-  border-top: var(--bw) solid var(--sv-ink);
-  background: var(--sv-surface);
-  padding: var(--space-3) calc(var(--space-4) + 48px) var(--space-3) var(--space-4); /* UIPOL-1/B3:右侧 16→64px,给 .sv-audio-toggle 浮钮让位 */
+  border-top: 1px solid var(--sv-ink);
+  background: var(--sv-surface-elevated);
+  padding: var(--space-3) calc(var(--space-4) + 48px) var(--space-2-5) var(--space-5); /* UIPOL-1/B3:右侧让位音频浮钮 */
 }
-.sv-inputbox { display: flex; gap: var(--space-3); align-items: flex-end; }
+.sv-inputbox { display: flex; gap: var(--space-3); align-items: stretch; }
 .sv-inputbox textarea {
   flex: 1;
-  min-height: 56px;
+  min-height: 54px;
   max-height: 160px;
   resize: none;
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
   padding: var(--space-3) var(--space-3-5);
   font-family: var(--font-body);
@@ -453,19 +432,19 @@
 }
 .sv-inputbox textarea::placeholder { color: var(--sv-ink-faint); }
 .sv-inputbox textarea:focus {
-  border-color: var(--sv-pink-deep);
-  box-shadow: var(--shadow-pink-strong);
+  border-color: var(--sv-ink);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
 }
 
-/* 发送按钮 */
+/* 发送按钮:精密机械行动块 */
 .sv-btn-send {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  min-height: 54px;
   flex-shrink: 0;
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-ink);
   background: var(--sv-ink);
   color: var(--sv-white);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
   font-size: 18px;
   cursor: pointer;
   display: flex;
@@ -473,8 +452,8 @@
   justify-content: center;
 }
 .sv-btn-send:hover:not(:disabled) {
-  background: var(--sv-pink-deep);
-  border-color: var(--sv-pink-deep);
+  background: var(--sv-red);
+  border-color: var(--sv-red);
 }
 /* UIPOL-3/B2:禁用态形体不能消失。改前底色 --sv-pink-light 与容纳它的输入框
    (--sv-paper/#fdfafb)亮度几乎相同,对比度实测 1.03:1——WCAG 对非文本 UI 组件要求 3:1,
@@ -726,99 +705,108 @@
 /* ===== 侧栏内部 ===== */
 
 .sv-side-head {
-  padding: var(--space-4);
-  border-bottom: var(--bw) solid var(--sv-ink);
+  padding: var(--space-3) var(--space-3-5);
+  border-bottom: 1px solid var(--sv-ink);
   background: var(--sv-surface);
+  position: relative;
 }
-.sv-brand { display: flex; align-items: center; gap: var(--space-2-5); }
+.sv-side-head::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--sv-red);
+}
+.sv-brand { display: flex; align-items: center; gap: var(--space-2); }
 .sv-brand .logo {
-  width: 32px; height: 32px;
+  width: 24px; height: 24px;
   object-fit: cover;
   display: block;
   flex-shrink: 0;
 }
 .sv-brand h1 {
-  font-family: var(--font-display);
-  font-size: 18px;
-  letter-spacing: 0.25em;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  letter-spacing: 0.22em;
   margin: 0;
-  font-weight: 900;
+  font-weight: 800;
   color: var(--sv-ink);
 }
 
-/* Token 统计(2×2 技术矩阵:发丝网格,不做盒中盒;每格宽 ≥130px,标签不换行) */
+/* Token 统计(2 列发丝遥测格) */
 .sv-tokens {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: var(--space-2-5);
   border-top: 1px solid var(--sv-line-strong);
   border-left: 1px solid var(--sv-line-strong);
+  background: var(--sv-surface-elevated);
 }
 .sv-tokens.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sv-token-cell {
   position: relative;
-  padding: var(--space-2) var(--space-2-5);
+  padding: var(--space-1-5) var(--space-2-5);
   border-right: 1px solid var(--sv-line-strong);
   border-bottom: 1px solid var(--sv-line-strong);
   background: transparent;
 }
-.sv-token-cell .sv-supreme { position: absolute; top: var(--space-2); right: var(--space-2); width: 8px; height: 8px; }
+.sv-token-cell .sv-supreme { position: absolute; top: var(--space-2); right: var(--space-2); width: 6px; height: 6px; }
 .sv-token-cell > div { min-width: 0; display: block; }
 .sv-token-cell b {
   display: block;
-  font-size: var(--text-lg);
-  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-family: var(--font-mono);
+  font-weight: 800;
   line-height: var(--lh-tight);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .sv-token-cell span { display: block; margin-top: 2px; font-size: var(--text-2xs); color: var(--sv-ink-faint); letter-spacing: 0.03em; white-space: nowrap; }
-/* 奇数项(3 项时)末格跨两列,避免右下留出无边框空槽 */
 .sv-token-cell:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
-/* 搜索 */
+/* 搜索:贴合 1px 建筑格线 */
 .sv-search {
   width: 100%;
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
-  padding: var(--space-2-5) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   font-size: 13px;
-  margin: var(--space-3) 0;
+  margin: var(--space-2-5) 0;
 }
-.sv-search:focus { border-color: var(--sv-pink-deep); }
+.sv-search:focus { border-color: var(--sv-ink); }
 
-/* 角色列表项 */
+/* 利西茨基拇指索引角色列表:1px 通栏横线,选中反色炭黑 + 4px 绯红左切口 */
 .sv-char-item {
   display: flex;
   align-items: center;
   gap: var(--space-2-5);
   width: 100%;
   padding: var(--space-2-5) var(--space-3);
-  border: var(--bw-thin) solid transparent;
+  border: 0;
+  border-bottom: 1px solid var(--sv-line);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  margin-bottom: 3px;
-  /* 2026-09 动效补齐:角色列表原先 hover/active 为突变,补过渡与现有列表语言一致 */
+  margin-bottom: 0;
   transition: background var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 .sv-char-item:hover {
   background: var(--sv-pink-light);
-  border-color: var(--sv-pink);
-  box-shadow: var(--shadow-card); /* 阴影规则:可点列表行 hover 挂 card 影 */
+  box-shadow: inset 3px 0 0 var(--sv-pink-deep);
 }
 .sv-char-item.active {
-  background: var(--sv-pink-light);
-  border-color: var(--sv-ink);
-  box-shadow: inset 2px 0 0 var(--sv-ink);
+  background: var(--sv-ink);
+  border-bottom-color: var(--sv-ink);
+  box-shadow: inset 4px 0 0 var(--sv-red);
 }
-.sv-char-item.active .sv-char-name { color: var(--sv-ink); }
-.sv-char-item.active .sv-char-desc { color: var(--sv-ink-dim); }
-.sv-char-item .sv-avatar.small { width: 32px; height: 32px; font-size: 14px; }
-/* 角色名(UIP-10):补截断——说明行早已省略号,名字行原为「长名整行硬顶」 */
+.sv-char-item.active .sv-char-name { color: var(--sv-white); }
+.sv-char-item.active .sv-char-desc { color: var(--sv-on-ink-soft); }
+.sv-char-item .sv-avatar.small { width: 30px; height: 30px; font-size: 13px; }
 .sv-char-name { display: block; font-size: 13px; font-weight: 700; color: var(--sv-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-char-desc {
   display: block;
@@ -829,13 +817,14 @@
   text-overflow: ellipsis;
 }
 
-/* 底部工具条 */
+/* 底部紧凑机械动作栏 */
 .sv-side-foot {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-  border-top: var(--bw) solid var(--sv-ink);
-  padding: var(--space-3);
+  gap: var(--space-1-5);
+  border-top: 1px solid var(--sv-ink);
+  padding: var(--space-2-5) var(--space-3);
+  background: var(--sv-surface);
 }
 .sv-side-foot .sv-side-btn:first-of-type,
 .sv-side-foot .sv-feedback { grid-column: 1 / -1; }
