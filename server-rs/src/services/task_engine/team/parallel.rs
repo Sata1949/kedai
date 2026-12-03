@@ -161,9 +161,6 @@ pub(super) fn upstream_seed_for(
             let Some(step) = plan.get(si) else {
                 continue;
             };
-            if step.result.trim().is_empty() {
-                continue;
-            }
             let ifaces: Vec<String> = workspace
                 .map(|ws| {
                     step.files
@@ -188,7 +185,8 @@ pub(super) fn upstream_seed_for(
             };
             out.push((
                 format!("{}{}{}", step.name, files, iface_note),
-                step.result.clone(),
+                serde_json::json!({"status":step.status,"files":step.files,"interfaces":ifaces,
+                    "result":step.result,"unresolved":if step.status==TaskStepStatus::Done {"仍需独立验证，作者自述不作通过证据"} else {"该步骤未完成；结果全文保留错误/阻塞，禁止忽略"}}).to_string(),
             ));
         }
     }
@@ -222,90 +220,6 @@ fn upstream_files_for(
         }
     }
     out
-}
-
-/// 集成主启动前预置单文件最终入口（SKY-8 全题复跑兜底；见 `assemble_pre_seed`）。
-///
-/// 只在「单文件目标 + 有上游分片 + 本主声明了 HTML 入口」时触发；已有入口不覆盖。
-/// 返回给目标文本的说明（也作为 AgentStatus 事件透出）；预置失败返回 None，模型
-/// 仍可用 `fs_inline_html` 自行装配。
-pub(super) fn pre_seed_single_file(
-    ctx: &TaskRunContext,
-    scope: Option<&Arc<crate::models::types::ExecScope>>,
-    declared_files: &[String],
-    upstream_files: &[String],
-) -> Option<String> {
-    if !single_file_requested(&ctx.goal) || upstream_files.is_empty() {
-        return None;
-    }
-    // 取**最后一个** HTML：单文件目标里 `src/shell.html` 之类模板可能先声明，
-    // 最终入口按 plan 顺序在后（与 `required_from_plan_for_goal` 同口径）。
-    let html = declared_files
-        .iter()
-        .rfind(|file| {
-            let lower = file.to_ascii_lowercase();
-            lower.ends_with(".html") || lower.ends_with(".htm")
-        })
-        .cloned()?;
-    // 必须用本主**派生后的 scope**（带 owner/声明文件），不能用 ctx 的 base scope：
-    // 否则 reserve_write 会因「声明归属 ≠ 空 owner」拒绝预置（全题复跑前的实测）。
-    let scope = scope?;
-    let workspace = scope.workspace();
-    let out_path = workspace.join(&html);
-    if out_path.is_file() {
-        return Some(format!(
-            "引擎检测到最终入口 {html} 已存在:请先 fs_read 核对,再用 fs_edit 或 fs_inline_html 补全入口调用;不要重写整份内联。"
-        ));
-    }
-    let include_three = ctx.goal.to_ascii_lowercase().contains("three");
-    let outcome = crate::tools::agent_tools_fs_inline::assemble_pre_seed(
-        workspace,
-        &html,
-        upstream_files,
-        "Kedai 单文件交付（引擎预置骨架）",
-        include_three,
-    );
-    // 跳过的 ESM 分片必须点名:全题复跑里预置静默跳过 ESM,模型既没有入口也不知道
-    // 为什么没有,只能重新规划或空转。这里把「引擎不打包 ESM」变成可执行指令。
-    let skipped = if outcome.skipped_esm.is_empty() {
-        String::new()
-    } else {
-        format!(
-            ";跳过 ESM 分片(引擎不打包 ESM):{}。请改写为经典脚本(window.*)后重新装配,或改用只引用远程 URL 的模板",
-            outcome.skipped_esm.join("、")
-        )
-    };
-    let Some(text) = outcome.html else {
-        return Some(format!(
-            "引擎未能预置最终入口 {html}:{}{skipped}。请把上游分片改写为经典脚本后调用 fs_inline_html,或提供只引用远程 URL 的模板。",
-            outcome.reason.unwrap_or_default()
-        ));
-    };
-    if let Err(reason) = scope.reserve_write(&out_path) {
-        tracing::warn!(
-            path = html.as_str(),
-            reason = reason.as_str(),
-            "预置骨架被所有权拒绝"
-        );
-        return None;
-    }
-    if let Err(error) = crate::utils::fs_atomic::write_atomic(&out_path, text.as_bytes()) {
-        tracing::warn!(path = html.as_str(), error = %error, "预置骨架写入失败");
-        return None;
-    }
-    if let Ok(stamp) = crate::models::types::ExecScope::stamp_of(&out_path) {
-        scope.note_read(&out_path, stamp);
-    }
-    Some(format!(
-        "引擎已在工作区预置最终入口 {html}({} 字节,内联 {} 个上游分片{}{skipped}):请先 fs_read 核对,再用 fs_edit 或 fs_inline_html 补全入口调用;不要重写整份内联。",
-        text.len(),
-        outcome.inlined,
-        if include_three {
-            ",已带 Three.js CDN"
-        } else {
-            ""
-        }
-    ))
 }
 
 /// 补做轮的 prior 种子:从 plan 取该主既有子目标产出,供补做子目标衔接并保持版本一致。
@@ -471,7 +385,14 @@ impl TeamExecutor {
         // `index.html` 从未落盘；预置让「入口存在」不再依赖模型的长尾行为。
         // 已有入口时不覆盖（补做轮保留模型自己的版本），只把「核对/补全」写进目标。
         let pre_seed_note = if integration_main {
-            pre_seed_single_file(ctx, scope.as_ref(), &declared_files, &upstream_files)
+            self.pre_seed_single_file(
+                ctx,
+                &session_id,
+                scope.as_ref(),
+                &declared_files,
+                &upstream_files,
+            )
+            .await
         } else {
             None
         };
@@ -533,30 +454,28 @@ impl TeamExecutor {
                 }
                 goal.push_str("若必须改动未列出的文件,请在结果正文说明原因与建议,不要直接覆盖。\n");
             }
-            // 同主前序产出:仅供衔接与保持一致,明确禁止整篇复述或另造版本
-            if !prior.is_empty() {
-                goal.push_str(
-                    "\n本主此前已完成子目标的产出(仅供衔接与保持一致;不要在本次产出中整篇复述或另起一版):\n",
-                );
-                for (name, text) in &prior {
-                    let brief: String = text.trim().chars().take(1200).collect();
-                    goal.push_str(&format!("- 「{name}」:{brief}\n"));
-                }
+            let mut handoff = Vec::new();
+            for (name, text) in &prior {
+                handoff.push(crate::models::types::LlmMessage::plain(
+                    "user",
+                    &crate::services::prompt_kit::untrusted_boundary_task(
+                        &format!("本主已完成子目标：{name}"),
+                        text,
+                    ),
+                ));
             }
-            // TMR3-3:依赖主已完成——把其产出摘要带给本主,并提示文件已落盘。
-            // 这是「总装主等 parts 主」的可见依据;正文摘要只作衔接,交付以文件为准。
+            for (name, text) in &upstream_seed {
+                handoff.push(crate::models::types::LlmMessage::plain(
+                    "user",
+                    &crate::services::prompt_kit::untrusted_boundary_task(
+                        &format!("上游结构化交接：{name}"),
+                        text,
+                    ),
+                ));
+            }
             if !upstream_seed.is_empty() {
-                goal.push_str(
-                    "\n依赖的上游主 agent 产出(相关文件已落盘;请用 fs_read 核对后再总装/衔接,不要整篇复述):\n",
-                );
-                for (name, text) in upstream_seed.iter().take(8) {
-                    let brief: String = text.trim().chars().take(1200).collect();
-                    goal.push_str(&format!("- 「{name}」:{brief}\n"));
-                }
-                // SKY-1:总装/衔接形态——签名以文件为准,写后必须实际运行自检
-                goal.push('\n');
+                goal.push_str("\n上游交接另列为动态事实；状态/作者结果不是验收结论，用 fs_read 核对文件、exec_log_read 核对实际命令和退出码；已知失败必须继续处理或明确报告。\n");
                 goal.push_str(TEAM_ASSEMBLY_CONTRACT_NOTE);
-                goal.push('\n');
             }
             // SKY-4/SKY-1 单文件装配纪律:目标要求唯一单文件、且本主声明了 HTML 入口时,
             // 把「必须自包含、不得外链本地文件、不得残留槽位」写成装配边界;引擎在交付
@@ -576,6 +495,7 @@ impl TeamExecutor {
             }
             goal.push_str("请完成该子目标并直接产出最终结果。");
             let call = AgentLoopCall {
+                handoff,
                 task_id: ctx.task_id.clone(),
                 session_id: session_id.clone(),
                 goal,
@@ -920,7 +840,7 @@ impl TeamExecutor {
                 let integration_main = is_integration_main(mains, i);
                 let step_idxs = step_ranges[i].clone();
                 let ownership = ownership.clone();
-                join.spawn(async move {
+                join.spawn(crate::models::data_activity::scope_current(async move {
                     this.run_main(
                         &ctx2,
                         i,
@@ -936,7 +856,7 @@ impl TeamExecutor {
                         ownership,
                     )
                     .await
-                });
+                }));
             }
 
             // 本波的主序号留底:JoinError 兜底置 error 时用(spawn 循环已消耗 wave 的引用)
