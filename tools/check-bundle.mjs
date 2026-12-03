@@ -127,7 +127,11 @@ const CHUNK_BUDGETS_GZ = {
   //   ChatWindow 实测 57,304 → 63,000;TaskBoard 实测 14,415 → 16,000。
   // 下次再动这两块先跑本脚本;若 TaskBoard 涨到 16,000 以上,优先查是否有新的
   // 静态 import 把设置区/画布类重依赖吸进来。
-  'ChatWindow.js': 63000,
+  //   RP-CORE(2026-12-02)上调,2026-12-03 合入 PR #127 UITYPE-1(TitleText)后实测 69,539(raw 204,450)→ 76,500(实测 + ~10%)。
+  //   增长源为桌面社区卡兼容核心引擎(C1-C3:沙箱 lodash 16 方法子集 + Zod v4 链式桩 +
+  //   ESM import/export 剥离 + 安全 SVG/display:none/@media 清洗)、RP 防串台/智能吸底/贴图修复及双主体排版 TitleText;
+  //   已顺手将 GreetingPickerModal 改为懒加载对冲约 1KB gz,ChatWindow 不进首屏(首屏 199KB / 317KB)。
+  'ChatWindow.js': 76500,
   //   TMSHOW-2(2026-11-01)首调:实测 16,805 → 18,500。增长来自任务执行三档
   //   显示(TaskTranscript + TaskTraceItem 两个组件 + utils/taskTranscript 纯函数);
   //   TaskBoard 是任务台的懒加载 chunk,不进首屏。
@@ -140,7 +144,12 @@ const CHUNK_BUDGETS_GZ = {
   //   不是「重依赖落进小 chunk」——同批 TaskBoard 的其余 import 与合并前逐行一致,
   //   也没有把设置区或画布类重依赖吸进来。TaskBoard 是懒加载 chunk,不进首屏
   //   (首屏同批复核 191,678 / 317,030,余量 125KB)。
-  'TaskBoard.js': 21100,
+  //   TASKUX-P1(2026-12-02)上调:实测 22,197(raw 62,370)→ 24,500(实测 + ~10%)。
+  //   增长源为任务模式第一阶段体验重构(均为既有任务台子组件的功能增强,无新增外部重依赖):
+  //   TaskBoardEmpty 居中发起台 / TaskTraceItem 语义摘要 / FileChangesPanel 红绿 diff 着色 /
+  //   TaskAuthorizationPanel 倒计时与「本任务允许/全部允许」/ TaskResultPanel sticky 追问与一键修复。
+  //   TaskBoard 仍为懒加载 chunk,不进首屏(首屏实测 194KB / 317KB)。
+  'TaskBoard.js': 24500,
 };
 
 /**

@@ -64,6 +64,7 @@ mod tests {
             use_probability: false,
             role: None,
             decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 

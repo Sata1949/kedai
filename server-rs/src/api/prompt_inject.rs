@@ -3,7 +3,9 @@
 use crate::api::app_state::AppState;
 use crate::api::characters::{parse_boundary, parse_multipart};
 use crate::api::{err_with_code, validation, ErrorCode};
-use crate::parsing::preset::parse_st_preset;
+use crate::parsing::preset::{
+    extract_st_preset_regex_scripts, parse_st_preset_with_options, PresetParseOptions,
+};
 use crate::services::prompt_inject_service::PromptInjectConfig;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -85,7 +87,20 @@ pub async fn import(
         return validation("预设文件超过 30MB 上限");
     }
     let text = String::from_utf8_lossy(&file_part.content);
-    let floors = match parse_st_preset(&text) {
+    let strict_order = parts
+        .iter()
+        .find(|p| p.field == "strict_order")
+        .map(|p| {
+            let v = String::from_utf8_lossy(&p.content).trim().to_lowercase();
+            matches!(v.as_str(), "1" | "true" | "yes" | "on")
+        })
+        .unwrap_or(false);
+    let import_regex = parts
+        .iter()
+        .find(|p| p.field == "import_regex")
+        .map(|p| String::from_utf8_lossy(&p.content).trim().to_lowercase())
+        .unwrap_or_default();
+    let floors = match parse_st_preset_with_options(&text, PresetParseOptions { strict_order }) {
         Ok(f) => f,
         Err(e) => {
             return validation(e);
@@ -94,14 +109,20 @@ pub async fn import(
     if floors.is_empty() {
         return validation("预设中没有可导入的提示词条目");
     }
+    let preset_regex = if matches!(import_regex.as_str(), "replace" | "append" | "1" | "true") {
+        extract_st_preset_regex_scripts(&text).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let mode = parts
         .iter()
         .find(|p| p.field == "mode")
         .map(|p| String::from_utf8_lossy(&p.content).trim().to_lowercase())
         .unwrap_or_else(|| "replace".to_string());
 
-    // B-1:set 内含同步 JSON 落盘;楼层合并、持锁、写文件整体挪阻塞线程池
+    // B-1:set 内含同步 JSON 落盘;楼层合并、正则写入、持锁、写文件整体挪阻塞线程池
     let svc = state.prompt_inject.clone();
+    let regex_svc = state.regex.clone();
     let result = state
         .db_call(move || {
             let mut svc = svc.lock().unwrap_or_else(|e| e.into_inner());
@@ -125,13 +146,30 @@ pub async fn import(
             }
             cfg.mode = crate::services::prompt_inject_service::InjectMode::Complex;
             let imported = cfg.floors.len();
-            svc.set(cfg).map(|()| (imported, svc.get().clone()))
+            svc.set(cfg)?;
+            let config = svc.get().clone();
+            drop(svc);
+            let imported_regex = if preset_regex.is_empty() {
+                0
+            } else {
+                let mut rsvc = regex_svc.lock().unwrap_or_else(|e| e.into_inner());
+                if import_regex == "replace" {
+                    rsvc.set_scripts(preset_regex)?
+                } else {
+                    rsvc.append_scripts(preset_regex)?
+                }
+            };
+            Ok::<_, String>((imported, imported_regex, config))
         })
         .await;
     match result {
-        Ok(Ok((imported, config))) => {
-            Json(json!({ "ok": true, "imported": imported, "config": config })).into_response()
-        }
+        Ok(Ok((imported, imported_regex, config))) => Json(json!({
+            "ok": true,
+            "imported": imported,
+            "imported_regex": imported_regex,
+            "config": config,
+        }))
+        .into_response(),
         Ok(Err(e)) | Err(e) => {
             tracing::error!(error = %e, "导入提示词预设失败");
             err_with_code(

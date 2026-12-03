@@ -664,12 +664,12 @@ export const useTaskStore = defineStore('app.task', () => {
         return;
       }
     }
-    // 打开任务详情即拉一次变更清单(本端点无事件驱动,另一个时机是「任务进终态」)
-    if (ok) void loadTaskChanges(id);
-    // 执行轨迹同理:它是独立端点(轨迹可达数 MB,刻意不并入任务详情),
-    // 打开任务时拉一次;之后由 kind=trace 事件增量并入,不重复拉。
-    if (ok) void loadTaskTrace(id);
-    if (ok) void loadTaskToolAuthSnapshot(id); // 瞬态事件不落库:切任务/刷新后靠快照恢复队列
+    // 迟到守卫(F-P0-9):快速切换任务 A→B 时，若 A 响应迟到，loadTaskDetail 会提前 return true；
+    // 此处必须复核归属，避免把 B 的轨迹与待确认队列覆盖成旧任务 A。
+    if (!ok || currentTaskId.value !== id) return;
+    void loadTaskChanges(id);
+    void loadTaskTrace(id);
+    void loadTaskToolAuthSnapshot(id);
   }
 
   /** 清空当前任务选择(任务被删除/列表已无该 id 时;同步清持久化) */

@@ -3,7 +3,7 @@
 // 本文件此前不存在(cssSanitize.ts 属零测试文件)——先补测试再收紧,收紧不得误伤
 // 既有卡(仓库有「只有文字没有界面」历史事故)。
 import { describe, expect, it } from 'vitest';
-import { cssUrlsSafe, sanitizeCssDeclarations, scopeCss } from './cssSanitize';
+import { cssUrlsSafe, sanitizeCssDeclarations, sanitizeScopedCss, scopeCss } from './cssSanitize';
 
 describe('FE-7 作用域越界守卫(scopeCss)', () => {
   it('最小复现:兄弟组合器确会跳出容器,子组合器不会(浏览器语义核实)', () => {
@@ -75,5 +75,47 @@ describe('FE-8 image-set URL 白名单(cssUrlsSafe / sanitizeCssDeclarations)', 
     expect(sanitizeCssDeclarations('background: image-set("https://ok.test/x.png" 1x)')).toBe(
       'background: image-set("https://ok.test/x.png" 1x)',
     );
+  });
+});
+
+describe('C2 社区卡/可待预设 CSS 保真(@media / @supports / backdrop-filter / var / :root)', () => {
+  it('安全保留 @media 与 @supports 块(含 backdrop-filter / filter / var),并拒绝内部危险声明', () => {
+    const css = [
+      ':root { --cardBg: rgba(20, 20, 30, 0.8); --blurSize: 12px; }',
+      '@supports (backdrop-filter: blur(1px)) {',
+      '  .glass { backdrop-filter: blur(var(--blurSize)); -webkit-backdrop-filter: blur(12px); filter: drop-shadow(0 2px 4px #000); }',
+      '}',
+      '@media (max-width: 768px) {',
+      '  .glass { background: var(--cardBg); behavior: url(x.htc); background-image: url(javascript:alert(1)); }',
+      '}',
+      '@import url("https://evil.test/a.css");',
+    ].join('\n');
+    const cleaned = sanitizeScopedCss(css);
+    expect(cleaned).toContain('--cardBg: rgba(20, 20, 30, 0.8)');
+    expect(cleaned).toContain('--blurSize: 12px');
+    expect(cleaned).toContain('@supports (backdrop-filter: blur(1px))');
+    expect(cleaned).toContain('backdrop-filter: blur(var(--blurSize))');
+    expect(cleaned).toContain('filter: drop-shadow(0 2px 4px #000)');
+    expect(cleaned).toContain('@media (max-width: 768px)');
+    expect(cleaned).toContain('background: var(--cardBg)');
+    expect(cleaned).not.toMatch(/@import|behavior|javascript:/i);
+
+    const scoped = scopeCss(cleaned, 'p1');
+    expect(scoped.css).toContain('[data-kd-scope="p1"] { --cardBg:');
+    expect(scoped.css).not.toContain('[data-kd-scope="p1"] :root');
+    expect(scoped.css).toContain('[data-kd-scope="p1"] .glass');
+  });
+
+  it('带单引号的 data:image/svg+xml url 与同文档 SVG filter url(#id) 放行,:is() 列表不误拆', () => {
+    const decl =
+      `background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>"); filter: url(#goo);`;
+    const safe = sanitizeCssDeclarations(decl);
+    expect(safe).toContain('data:image/svg+xml');
+    expect(safe).toContain('filter: url(#goo)');
+    expect(cssUrlsSafe('url("javascript:alert(1)")')).toBe(false);
+    expect(cssUrlsSafe('url(#valid-id)')).toBe(true);
+
+    const scoped = scopeCss('.card :is(.a, .b), .c { color: red }', 'p2');
+    expect(scoped.css).toContain('[data-kd-scope="p2"] .card :is(.a, .b), [data-kd-scope="p2"] .c');
   });
 });

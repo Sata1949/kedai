@@ -116,7 +116,14 @@ function callKey(t: { callId?: string; name: string; id?: number }): string {
 
 // ===== 回退快照(undo,批次 6.1b;批 D-1 起按调用身份精确绑定)=====
 /** 会产生回退快照的写工具(与后端快照生成口径一致) */
-const UNDO_WRITE_TOOLS = new Set(['write', 'replace', 'create', 'update_variables', 'memory_write']);
+const UNDO_WRITE_TOOLS = new Set([
+  'write',
+  'replace',
+  'create',
+  'update_variables',
+  'memory_write',
+  'worldbook_update',
+]);
 /** 回退进行中(全局单飞:restore 会串行应用整批逆操作,不允许并发点击) */
 const undoBusy = ref(false);
 /** 已成功回退的快照 id(按 snapshotId 键:历史重载后仍与工具卡稳定匹配) */
@@ -364,6 +371,12 @@ watch(currentSessionId, () => {
   invalidSnapshots.value = new Set();
   undoMsg.value = '';
   undoMsgKind.value = 'ok';
+  authMsg.value = '';
+  authorizing.value = null;
+  grantedCalls.value = new Set();
+  openIos.value = new Set();
+  draftOpen.value = false;
+  copiedKey.value = null;
 });
 
 </script>
@@ -601,8 +614,8 @@ watch(currentSessionId, () => {
               <span class="sv-tag sv-tag-on">已授权</span>
             </div>
           </div>
-          <div v-if="authMsg" class="sv-feedback sv-mt6" :class="authMsg.startsWith('授权失败') ? 'err' : 'ok'">{{ authMsg }}</div>
         </template>
+        <div v-if="authMsg" class="sv-feedback sv-mt6" :class="authMsg.startsWith('授权失败') ? 'err' : 'ok'">{{ authMsg }}</div>
 
         <template v-if="groupedTools.done.length">
           <div v-for="(t, i) in groupedTools.done" :key="'d'+i" class="sv-tool-panel-card">

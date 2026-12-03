@@ -280,6 +280,7 @@ impl AppState {
             settings.clone(),
             config.data_dir.clone(),
         ));
+        undo.set_world_books(world_books.clone());
         tool_registry.set_undo(undo.clone());
 
         // 契约注册表:引擎与多步工具共享同一实例(缓存一致;改卡后写路径 invalidate)。
@@ -403,40 +404,43 @@ impl AppState {
 
         // 聊天引擎:先于 TaskService 构造(engine 不依赖 tasks,无循环;
         // 批次 4.2 起 TaskService 注入 Arc<AgentEngine> 供六模式执行器复用工具循环)
-        let engine = Arc::new(AgentEngine::new(
-            EngineCore {
-                connector: connector.clone(),
-                // 连接器池(二维批次 5b):进程内唯一一份,引擎与任务服务共用
-                // (计划改动点 1 明令不在 TaskService 里另建缓存,否则数据源分裂)。
-                connector_pool: std::sync::Arc::new(ConnectorPool::new()),
-                settings: settings.clone(),
-                db: db.clone(),
-                initial_model: initial_model.clone(),
-            },
-            EngineStorage {
-                characters: characters.clone(),
-                sessions: sessions.clone(),
-                agent_sessions: agent_sessions.clone(),
-                world_books: world_books.clone(),
-                contract_registry: contract_registry.clone(),
-                kaleido_state: kaleido_state.clone(),
-                images: images.clone(),
-            },
-            EnginePrompt {
-                prompt_inject: prompt_inject.clone(),
-                user_persona: user_persona.clone(),
-                quick_replies: quick_replies.clone(),
-                runtime_prompt: runtime_prompt.clone(),
-                memory: memory.clone(),
-                skills: skills.clone(),
-            },
-            EngineExt {
-                tool_registry: tool_registry.clone(),
-                user_scripts: user_scripts.clone(),
-                script_authorizations: script_authorizations.clone(),
-                slash: slash.clone(),
-            },
-        ));
+        let engine = Arc::new(
+            AgentEngine::new(
+                EngineCore {
+                    connector: connector.clone(),
+                    // 连接器池(二维批次 5b):进程内唯一一份,引擎与任务服务共用
+                    // (计划改动点 1 明令不在 TaskService 里另建缓存,否则数据源分裂)。
+                    connector_pool: std::sync::Arc::new(ConnectorPool::new()),
+                    settings: settings.clone(),
+                    db: db.clone(),
+                    initial_model: initial_model.clone(),
+                },
+                EngineStorage {
+                    characters: characters.clone(),
+                    sessions: sessions.clone(),
+                    agent_sessions: agent_sessions.clone(),
+                    world_books: world_books.clone(),
+                    contract_registry: contract_registry.clone(),
+                    kaleido_state: kaleido_state.clone(),
+                    images: images.clone(),
+                },
+                EnginePrompt {
+                    prompt_inject: prompt_inject.clone(),
+                    user_persona: user_persona.clone(),
+                    quick_replies: quick_replies.clone(),
+                    runtime_prompt: runtime_prompt.clone(),
+                    memory: memory.clone(),
+                    skills: skills.clone(),
+                },
+                EngineExt {
+                    tool_registry: tool_registry.clone(),
+                    user_scripts: user_scripts.clone(),
+                    script_authorizations: script_authorizations.clone(),
+                    slash: slash.clone(),
+                },
+            )
+            .with_regex_service(regex.clone()),
+        );
         let engine_model = engine.model();
         // 批次 4.3b:引擎弱引用注入 ToolDeps(子 agent 工具化经 run_tool_loop 跑
         // 白名单工具循环);OnceLock 仅此处 set 一次,set 失败说明重复装配(不应发生)

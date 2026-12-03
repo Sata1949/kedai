@@ -1583,7 +1583,8 @@ fn literary_tail_survives_extreme_trim_while_note_can_be_cut() {
         "deepseek-v4-flash",
         protected_tail,
     );
-    assert_eq!(messages.len(), 1, "极端预算下仅剩 system");
+    assert_eq!(messages.len(), 2, "极端预算下保留 system 与最新 user");
+    assert_eq!(messages[1].role, "user");
     assert!(
         messages[0].content.contains(TAIL),
         "位置 4 段因计入 protected_tail 必须保留"
@@ -1931,6 +1932,7 @@ fn card_fields_reach_system_and_mes_example_is_bounded() {
             user_description: "",
             block: None,
         },
+        "你好",
         &[],
         &[],
         &[("user".to_string(), "你好".to_string())],
@@ -1978,6 +1980,7 @@ fn fallback_template_contains_card_fields_and_skips_empty_example() {
             user_description: "",
             block: None,
         },
+        "你好",
         &[],
         &[],
         &[("user".to_string(), "你好".to_string())],
@@ -2020,6 +2023,7 @@ fn fallback_template_contains_card_fields_and_skips_empty_example() {
             user_description: "",
             block: None,
         },
+        "你好",
         &[],
         &[],
         &[("user".to_string(), "你好".to_string())],
@@ -2067,6 +2071,7 @@ fn persona_block_and_macros_are_injected_between_template_and_inject() {
             user_description: "退役侦探",
             block: Some(block),
         },
+        "你好",
         &[],
         &[],
         &[("user".to_string(), "你好".to_string())],
@@ -2116,6 +2121,7 @@ fn persona_absent_keeps_user_macro_fallback() {
             user_description: "",
             block: None,
         },
+        "你好",
         &[],
         &[],
         &[("user".to_string(), "你好".to_string())],
@@ -2134,4 +2140,90 @@ fn persona_absent_keeps_user_macro_fallback() {
     let system = &messages[0].content;
     assert!(!system.contains("【用户角色】"), "{system}");
     assert!(system.contains("CUSTOM 用户/用户/"), "{system}");
+}
+
+/// P0-5:历史消息(含开场白)安全只读宏展开 + 内置默认模板宏展开 + 真实 user_input 注入 {{input}}
+#[test]
+fn llm_messages_expand_history_default_template_and_real_user_input() {
+    let mut vars = HashMap::new();
+    vars.insert("mood".to_string(), "平静".to_string());
+    let mut av = AssistantVars::new();
+    let history = vec![
+        (
+            "assistant".to_string(),
+            "欢迎，{{user}}！我是{{char}}，心情={{getvar::mood}}{{setvar::mood::被篡改}}"
+                .to_string(),
+        ),
+        ("user".to_string(), "{{char}}你好，我是{{user}}".to_string()),
+    ];
+    let (msgs, _) = build_llm_messages_with_card(
+        "林晚",
+        CardTexts {
+            description: "{{char}}是{{user}}的向导，当前输入={{input}}",
+            personality: "温柔",
+            scenario: "雪山",
+            mes_example: "",
+        },
+        PersonaTexts {
+            user_name: "旅人",
+            user_description: "",
+            block: None,
+        },
+        "出发去山顶",
+        &[],
+        &[],
+        &history,
+        &[],
+        None, // 内置默认系统模板分支
+        None,
+        None,
+        "user",
+        None,
+        "user",
+        &mut vars,
+        &mut av,
+        None,
+        LiteraryTexts::default(),
+    );
+    // 默认系统模板分支应展开宏并传入真实 user_input
+    assert!(
+        msgs[0]
+            .content
+            .contains("林晚是旅人的向导，当前输入=出发去山顶"),
+        "{}",
+        msgs[0].content
+    );
+    assert!(!msgs[0].content.contains("{{user}}"), "{}", msgs[0].content);
+    // 历史开场白与用户消息应展开 {{user}}/{{char}} 且绝不执行 {{setvar}} 变更
+    assert_eq!(msgs[1].role, "assistant");
+    assert!(
+        msgs[1].content.contains("欢迎，旅人！我是林晚，心情=平静"),
+        "{}",
+        msgs[1].content
+    );
+    assert!(!msgs[1].content.contains("{{user}}") && !msgs[1].content.contains("{{char}}"));
+    assert_eq!(
+        vars.get("mood").map(String::as_str),
+        Some("平静"),
+        "历史消息不得变更 vars"
+    );
+    assert_eq!(msgs[2].role, "user");
+    assert_eq!(msgs[2].content, "林晚你好，我是旅人");
+}
+
+/// P0-6:极小预算下 trim_to_context 丢弃旧历史但始终保留最新一条 user 消息
+#[test]
+fn trim_to_context_always_preserves_newest_user_message() {
+    let mut ts = crate::services::token_service::TokenService::new();
+    let mut messages = vec![
+        LlmMessage::plain("system", &"系统设定".repeat(400)),
+        LlmMessage::plain("user", "很早的用户消息"),
+        LlmMessage::plain("assistant", "很早的角色回复"),
+        LlmMessage::plain("user", "最新的用户输入"),
+    ];
+    trim_to_context(&mut messages, Some(40), &mut ts, "deepseek-v4-flash", 0);
+    assert_eq!(messages.len(), 2, "应保留 system + 最新 user: {messages:?}");
+    assert_eq!(messages[0].role, "system");
+    assert_eq!(messages[1].role, "user");
+    assert_eq!(messages[1].content, "最新的用户输入");
 }

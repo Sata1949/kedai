@@ -123,6 +123,12 @@ pub(in crate::agents::engine) enum InjectInsertion {
         at: InjectAt,
         role: String,
     },
+    /// ST `@D`（position=4）深度插入:depth=0 插在最后一条非 system 消息之后,
+    /// depth=k 插在倒数第 k 条非 system 消息之前(超界钳制到首条非 system 之前)
+    Depth {
+        depth: usize,
+        role: String,
+    },
 }
 
 impl InjectInsertion {}
@@ -275,6 +281,16 @@ pub(in crate::agents::engine) fn apply_inject_insertions(
                     InjectAt::After => *found + 1,
                 };
                 placements.push((full, role, content, "regex"));
+            }
+            InjectInsertion::Depth { depth, role } => {
+                let full = if *depth == 0 {
+                    non_system_idx[n - 1] + 1
+                } else if *depth >= n {
+                    non_system_idx[0]
+                } else {
+                    non_system_idx[n - *depth]
+                };
+                placements.push((full, role, content, "depth"));
             }
         }
     }
@@ -745,5 +761,52 @@ mod tests {
             ],
         );
         assert_eq!(msgs.len(), before, "无效插入应被跳过: {msgs:?}");
+    }
+
+    #[test]
+    fn depth_insertion_places_at_exact_reverse_offset_and_preserves_order() {
+        let mut msgs = vec![
+            LlmMessage::plain("system", "SYS"),
+            LlmMessage::plain("assistant", "M0"),
+            LlmMessage::plain("user", "M1"),
+            LlmMessage::plain("assistant", "M2"),
+            LlmMessage::plain("user", "M3"),
+        ];
+        let inserts = vec![
+            (
+                InjectInsertion::Depth {
+                    depth: 0,
+                    role: "system".into(),
+                },
+                "D0".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 1,
+                    role: "system".into(),
+                },
+                "D1-A".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 1,
+                    role: "user".into(),
+                },
+                "D1-B".into(),
+            ),
+            (
+                InjectInsertion::Depth {
+                    depth: 99,
+                    role: "system".into(),
+                },
+                "TOP".into(),
+            ),
+        ];
+        apply_inject_insertions(&mut msgs, &inserts);
+        let seq: Vec<&str> = msgs.iter().map(|m| m.content.as_str()).collect();
+        assert_eq!(
+            seq,
+            vec!["SYS", "TOP", "M0", "M1", "M2", "D1-A", "D1-B", "M3", "D0"]
+        );
     }
 }

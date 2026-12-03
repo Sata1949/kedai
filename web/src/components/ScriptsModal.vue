@@ -10,6 +10,7 @@ import { useAppStore } from '../store';
 import * as api from '../api';
 import { parseScriptTreeImport, stripByExportWith } from '../scriptTreeIO';
 import { saveExportFile } from '../exportFile';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import SkeletonBlock from './SkeletonBlock.vue';
 
 const store = useAppStore();
@@ -33,9 +34,11 @@ const importing = ref(false);
 const imported = ref(false);
 const importFile = ref<HTMLInputElement | null>(null);
 
+const modalMask = ref<HTMLElement | null>(null);
 function close(): void {
   store.scriptsOpen = false;
 }
+useDialogFocus(modalMask, close);
 
 async function load(): Promise<void> {
   loaded.value = false;
@@ -230,7 +233,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal sv-scripts-modal">
       <div class="sv-modal-head">
         <h2 class="flex items-center gap-2">
@@ -385,11 +388,11 @@ onMounted(() => {
                   </div>
                   <div class="sv-field">
                     <div class="sv-field-label">按钮组</div>
-                    <label class="sv-note sv-script-enabled">
-                      <input v-model="editingNode.button!.enabled" type="checkbox" />
+                    <label v-if="editingNode.button" class="sv-note sv-script-enabled">
+                      <input v-model="editingNode.button.enabled" type="checkbox" />
                       启用按钮
                     </label>
-                    <div v-for="(b, bi) in editingNode.button!.buttons" :key="bi" class="sv-script-btnrow">
+                    <div v-for="(b, bi) in (editingNode.button?.buttons ?? [])" :key="bi" class="sv-script-btnrow">
                       <input v-model="b.name" type="text" class="sv-input" placeholder="按钮名" spellcheck="false" />
                       <label class="sv-note" style="white-space: nowrap">
                         <input v-model="b.visible" type="checkbox" /> 可见

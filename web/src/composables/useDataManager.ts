@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useAppStore } from '../store';
 import { storeToRefs } from 'pinia';
 import * as api from '../api';
+import { askConfirm, showToast } from './useFeedback';
 import {
   buildTaskParamTierPatch,
   identifyTaskParamTier,
@@ -44,8 +45,14 @@ export function useDataManager() {
     return character?.chara_name ?? character?.name ?? `角色 ${id.slice(0, 8)}`;
   }
 
-  function confirmRevokeScriptAuthorization(characterId: string): void {
-    if (confirm(`撤销“${characterLabel(characterId)}”的角色卡 JavaScript 授权？\n\n安全 HTML 渲染不受影响。`)) {
+  async function confirmRevokeScriptAuthorization(characterId: string): Promise<void> {
+    const ok = await askConfirm({
+      title: '撤销脚本授权',
+      message: `撤销“${characterLabel(characterId)}”的角色卡 JavaScript 授权？\n\n安全 HTML 渲染不受影响。`,
+      confirmText: '撤销授权',
+      danger: true,
+    });
+    if (ok) {
       store.revokeCharacterScripts(characterId);
     }
   }
@@ -66,7 +73,7 @@ export function useDataManager() {
       }
       await api.importChat(sid, messages);
       await store.loadHistory(sid);
-      alert(`导入成功,共 ${messages.length} 条消息`);
+      showToast(`导入成功，共 ${messages.length} 条消息`, 'success');
     } catch (err) {
       importError.value = (err as Error).message;
     }
@@ -74,7 +81,13 @@ export function useDataManager() {
 
   async function clearAllData(): Promise<void> {
     if (!currentSessionId.value) return;
-    if (!confirm('确定清空当前会话全部消息?(角色定义保留)')) return;
+    const ok = await askConfirm({
+      title: '清空当前会话',
+      message: '确定清空当前会话全部消息？（角色定义保留）',
+      confirmText: '清空',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await store.clearCurrentChat();
       clearMsg.value = '已清空当前会话';

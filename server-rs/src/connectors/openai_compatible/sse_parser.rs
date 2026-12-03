@@ -8,9 +8,107 @@ use serde_json::Value;
 pub(super) struct SseParser {
     buffer: Vec<u8>,
     pending_tools: PendingToolCalls,
+    think_tag: ThinkTagSplitter,
     done: bool,
     /// 连续非 JSON data 行计数(兼容 keepalive 等;超阈值视为协议损坏)
     bad_json_count: usize,
+}
+
+/// 正文流式 `<think>...</think>` 剥离状态机(兼容把思考链内联在 `delta.content` 的推理模型):
+/// 精确处理跨 chunk 截断的标签前缀(`<th` + `ink>`),正常流零延迟直出。
+#[derive(Default)]
+struct ThinkTagSplitter {
+    in_think: bool,
+    pending: String,
+    trim_leading_nl: bool,
+}
+
+impl ThinkTagSplitter {
+    fn emit(in_think: bool, text: &str, out: &mut Vec<LlmStreamChunk>) {
+        if text.is_empty() {
+            return;
+        }
+        if in_think {
+            out.push(LlmStreamChunk::Reasoning(text.to_string()));
+        } else {
+            out.push(LlmStreamChunk::Token(text.to_string()));
+        }
+    }
+
+    fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
+        let hb = haystack.as_bytes();
+        let nb = needle.as_bytes();
+        if hb.len() < nb.len() {
+            return None;
+        }
+        for i in 0..=hb.len() - nb.len() {
+            if hb[i] == b'<' && hb[i..i + nb.len()].eq_ignore_ascii_case(nb) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    fn trailing_prefix_len(haystack: &str, needle: &str) -> usize {
+        let hb = haystack.as_bytes();
+        let nb = needle.as_bytes();
+        let max_len = hb.len().min(nb.len().saturating_sub(1));
+        for len in (1..=max_len).rev() {
+            let start = hb.len() - len;
+            if hb[start] == b'<' && hb[start..].eq_ignore_ascii_case(&nb[..len]) {
+                return len;
+            }
+        }
+        0
+    }
+
+    fn push(&mut self, chunk: &str, out: &mut Vec<LlmStreamChunk>) {
+        self.pending.push_str(chunk);
+        loop {
+            if self.trim_leading_nl {
+                let trimmed_len = self
+                    .pending
+                    .bytes()
+                    .take_while(|&b| b == b'\n' || b == b'\r')
+                    .count();
+                if trimmed_len > 0 {
+                    self.pending.drain(..trimmed_len);
+                }
+                if !self.pending.is_empty() {
+                    self.trim_leading_nl = false;
+                } else {
+                    break;
+                }
+            }
+            if self.pending.is_empty() {
+                break;
+            }
+            let tag = if self.in_think { "</think>" } else { "<think>" };
+            if let Some(pos) = Self::find_ascii_ci(&self.pending, tag) {
+                Self::emit(self.in_think, &self.pending[..pos], out);
+                self.pending.drain(..pos + tag.len());
+                self.in_think = !self.in_think;
+                if !self.in_think {
+                    self.trim_leading_nl = true;
+                }
+                continue;
+            }
+            let keep = Self::trailing_prefix_len(&self.pending, tag);
+            let split = self.pending.len() - keep;
+            if split > 0 {
+                Self::emit(self.in_think, &self.pending[..split], out);
+                self.pending.drain(..split);
+            }
+            break;
+        }
+    }
+
+    fn flush(&mut self, out: &mut Vec<LlmStreamChunk>) {
+        if !self.pending.is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            Self::emit(self.in_think, &rest, out);
+        }
+    }
 }
 
 /// 非 JSON data 行容忍阈值:低于此值静默忽略(兼容 keepalive/注释行),
@@ -46,6 +144,7 @@ impl SseParser {
             let event = std::mem::take(&mut self.buffer);
             self.parse_event(&event, out)?;
         }
+        self.think_tag.flush(out);
         self.pending_tools.flush(out)
     }
 
@@ -76,6 +175,7 @@ impl SseParser {
         }
         if payload.trim() == "[DONE]" {
             self.done = true;
+            self.think_tag.flush(out);
             self.pending_tools.flush(out)?;
             return Ok(true);
         }
@@ -120,16 +220,21 @@ impl SseParser {
             .and_then(Value::as_str)
         {
             if !content.is_empty() {
-                out.push(LlmStreamChunk::Token(content.to_string()));
+                self.think_tag.push(content, out);
             }
         }
-        if let Some(reasoning) = v
+        // 兼容 OpenAI/DeepSeek `reasoning_content` 与 OpenRouter/vLLM/Ollama `reasoning`
+        let reasoning = v
             .pointer("/choices/0/delta/reasoning_content")
             .and_then(Value::as_str)
-        {
-            if !reasoning.is_empty() {
-                out.push(LlmStreamChunk::Reasoning(reasoning.to_string()));
-            }
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                v.pointer("/choices/0/delta/reasoning")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            });
+        if let Some(reasoning) = reasoning {
+            out.push(LlmStreamChunk::Reasoning(reasoning.to_string()));
         }
         if let Some(calls) = v
             .pointer("/choices/0/delta/tool_calls")
@@ -296,4 +401,49 @@ pub(super) fn parse_usage(u: &Value) -> (i64, i64, i64, i64, i64, i64) {
         miss,
         reasoning_tokens,
     )
+}
+
+#[cfg(test)]
+mod think_tests {
+    use super::*;
+
+    #[test]
+    fn parses_delta_reasoning_and_splits_inline_think_tags_across_chunks() {
+        let mut p = SseParser::default();
+        let mut out = Vec::new();
+        // OpenRouter/vLLM 风格 delta.reasoning
+        p.push(
+            b"data: {\"choices\":[{\"delta\":{\"reasoning\":\"\xE6\x8E\xA8\xE7\x90\x86A\"}}]}\n\n",
+            &mut out,
+        )
+        .unwrap();
+        // 跨 chunk 切分的 <think>...</think> 与普通 <the> 非误伤
+        let chunks = [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"<th\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ink>内联思考</th\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ink>\\n\\n正文<the>正常\"}}]}\n\n",
+            "data: [DONE]\n\n",
+        ];
+        for c in chunks {
+            p.push(c.as_bytes(), &mut out).unwrap();
+        }
+        p.finish(&mut out).unwrap();
+
+        let reasoning: String = out
+            .iter()
+            .filter_map(|c| match c {
+                LlmStreamChunk::Reasoning(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        let tokens: String = out
+            .iter()
+            .filter_map(|c| match c {
+                LlmStreamChunk::Token(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reasoning, "推理A内联思考");
+        assert_eq!(tokens, "正文<the>正常");
+    }
 }

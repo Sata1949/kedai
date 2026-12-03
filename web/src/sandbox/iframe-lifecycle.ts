@@ -17,6 +17,10 @@ import {
 // 存活沙箱广播已下沉 L1（C-2F-3）：stores 不再反向依赖本 L3 门面。
 // 此处保留再导出，既有 `characterScriptSandbox` 导入面不变。
 import { registerSandboxSink, unregisterSandboxSink } from '../utils/sandboxBroadcast';
+import {
+  appendDynamicCardScriptButtons,
+  replaceDynamicCardScriptButtons,
+} from '../utils/cardScriptButtons';
 export { broadcastCardEvent, broadcastMvuUpdate } from '../utils/sandboxBroadcast';
 import { sandboxScript } from './boot-script';
 import {
@@ -359,6 +363,10 @@ export async function executeSandboxedCharacterScript(
           // 跨 realm 共享全局:沙箱 diff 上报的 window 纯数据全局,按角色持久化并
           // 广播给同角色其余订阅沙箱(消息级 realm 的降级读源)
           if (context.characterId) publishCardSharedGlobals(context.characterId, message.globals);
+        } else if (message.type === 'script-buttons') {
+          // C9:沙箱运行期动态登记/替换 TavernHelper 脚本按钮
+          if (message.op === 'replace') replaceDynamicCardScriptButtons(message.buttons);
+          else appendDynamicCardScriptButtons(message.buttons);
         } else if (message.type === 'rpc') {
           // audio-snapshot 是沙箱启动时的音频状态预拉取(非 DOM 操作),
           // 与 applyRpc 的 DOM 白名单并列分发。

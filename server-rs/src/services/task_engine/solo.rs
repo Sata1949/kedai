@@ -638,7 +638,7 @@ impl SoloExecutor {
             scope: ctx.scope.clone(),
             // 任务级总预算(PRODCAP-2):0 = 关时恒 None,行为逐字节不变
             deadline: ctx.deadline,
-            readonly_guard: true,
+            readonly_guard: !super::is_readonly_analysis_goal(&ctx.goal),
             no_progress_guard: true,
             // solo 不是集成主:无分片读取软提醒。
             shard_read_nudge_after: None,

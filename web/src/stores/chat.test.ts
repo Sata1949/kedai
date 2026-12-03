@@ -353,3 +353,54 @@ describe('批 D-1 工具调用快照绑定(历史重载映射)', () => {
     expect(store.agent.toolCalls[1].callId).toBe('t2');
   });
 });
+
+describe('RP 核心修复回归(防串台 + 重生成清缓存 + 取消不锁死)', () => {
+  it('abortActiveStream 后旧流的迟到 token 事件被丢弃,不污染新会话', async () => {
+    const captured: { handler: ((e: api.SseEvent) => void) | null } = { handler: null };
+    mocked.streamChat.mockImplementation((_p: unknown, handler: (e: api.SseEvent) => void) => {
+      captured.handler = handler;
+      return { controller: { abort: vi.fn() }, accepted: Promise.resolve({ accepted: true, status: 200 }) };
+    });
+    const store = useChatStore();
+    await store.switchSession('s-old');
+    await store.sendMessage('旧会话消息');
+    expect(store.generating).toBe(true);
+
+    store.abortActiveStream(false);
+    expect(store.generating).toBe(false);
+    mocked.fetchHistory.mockResolvedValue([{ id: 10, role: 'assistant', content: '新会话开场', extra: {} }]);
+    await store.switchSession('s-new');
+
+    // 旧流残留 token 迟到到达:必须被 activeStreamSeq + sessionId 双重拦截
+    captured.handler?.({ type: 'token', text: '串台内容' });
+    expect(store.messages.map((m) => m.content)).toEqual(['新会话开场']);
+  });
+
+  it('regenerateMessage 清掉旧 content_display 与截断/中断/状态栏标记再进入流式', async () => {
+    mocked.fetchHistory.mockResolvedValue([
+      { id: 1, role: 'user', content: '问句', extra: {} },
+      {
+        id: 2,
+        role: 'assistant',
+        content: '旧回复',
+        content_display: '旧宏展开显示',
+        extra: { truncated: true, interrupted: true, status_bar: 'HP 10' },
+      },
+    ]);
+    mocked.streamChat.mockReturnValue({
+      controller: { abort: vi.fn() },
+      accepted: Promise.resolve({ accepted: true, status: 200 }),
+    });
+    const store = useChatStore();
+    await store.switchSession('s-regen');
+    await store.regenerateMessage(2);
+
+    const slot = store.messages[1];
+    expect(slot.content).toBe('');
+    expect(slot.content_display).toBeUndefined();
+    expect(slot.extra.truncated).toBeUndefined();
+    expect(slot.extra.interrupted).toBeUndefined();
+    expect(slot.extra.status_bar).toBeUndefined();
+    expect(slot.streaming).toBe(true);
+  });
+});

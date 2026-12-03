@@ -14,21 +14,23 @@ use crate::models::types::ToolContext;
 use crate::services::memory_service::MemoryService;
 use crate::services::session_service::SessionService;
 use crate::services::settings_service::RuntimeSettings;
-use crate::tools::agent_tools::safe_rel_path;
+use crate::services::world_book_service::WorldBookService;
+use crate::tools::agent_tools::{resolve_character_file_rel, safe_rel_path};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// 纳入回退快照的写工具名单(其余工具不产生快照)
-const WRITE_TOOLS: [&str; 5] = [
+const WRITE_TOOLS: [&str; 6] = [
     "write",
     "replace",
     "create",
     "update_variables",
     "memory_write",
+    "worldbook_update",
 ];
 
 /// 单文件快照内容上限(256KB):超出记 truncated=true,restore 拒绝并中文提示
@@ -95,18 +97,13 @@ pub struct UndoService {
     memory: Arc<MemoryService>,
     /// 运行期设置(读 undo_enabled;全局开关,非双模式覆盖字段,故直接读基础值)
     settings: Arc<Mutex<RuntimeSettings>>,
-    /// 数据目录(角色文件区 = data_dir/character_files/{character_id},
-    /// 与 tools/agent_tools_shared.rs character_file_root 同规则)
+    /// 数据目录(角色文件区 = data_dir/character_files/{character_id})
     data_dir: PathBuf,
-    /// 恢复期互斥(批 D-2):串行化并发/重复的 restore 请求——两个回退同时应用
-    /// 逆操作会互相踩(各自读到同一批快照,交错写文件/删快照)。粗粒度单锁,
-    /// 回退是低频用户动作,不按会话细分。
+    /// 世界书服务(懒注入;worldbook_update 回退恢复正文时同步触发 write_hook)
+    world_books: OnceLock<Arc<WorldBookService>>,
+    /// 恢复期互斥(批 D-2):串行化并发/重复的 restore 请求
     restore_gate: Mutex<()>,
-    /// 每会话「生成/恢复」协调锁(codex 复审 P1-1):同会话的生成任务与 restore
-    /// 双侧都对本锁 try-lock,原子互斥——单靠 API 的 is_active 预检存在检查与
-    /// 注册之间的 TOCTOU 窗口(生成可在两者之间开始)、且 commit_staged 不参与
-    /// 任何协调。锁条目随会话惰性创建;条目超阈值时**机会性回收**空闲项
-    /// (见 [`Self::session_lock`],codex 复审二轮 P2),被持有的锁不被回收。
+    /// 每会话「生成/恢复」协调锁(同会话生成与 restore 双侧 try-lock 互斥)
     session_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
@@ -153,9 +150,14 @@ impl UndoService {
             memory,
             settings,
             data_dir,
+            world_books: OnceLock::new(),
             restore_gate: Mutex::new(()),
             session_locks: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn set_world_books(&self, wb: Arc<WorldBookService>) {
+        let _ = self.world_books.set(wb);
     }
 
     /// 取(或惰性创建)某会话的「生成/恢复」协调锁(codex 复审 P1-1)。
@@ -259,19 +261,15 @@ impl UndoService {
             "memory_write" => {
                 let fact = args.get("fact").and_then(|v| v.as_str())?.trim();
                 if fact.is_empty() {
-                    return None; // 工具必然失败,无需快照
+                    return None;
                 }
-                // inserted_id 在执行后由工具输出回传(见 commit_staged):
-                // 不再用 max(id) 猜,避免窗口期他人插入或去重分支绑错行。
                 let label = format!("写入记忆:{}", truncate_chars(fact, 20));
                 Some((
-                    json!({
-                        "kind": "memory_insert",
-                        "inserted_id": Value::Null,
-                    }),
+                    json!({ "kind": "memory_insert", "inserted_id": Value::Null }),
                     label,
                 ))
             }
+            "worldbook_update" => undo_worldbook::build_payload(args),
             _ => None,
         }
     }
@@ -343,7 +341,7 @@ impl UndoService {
         match target {
             "file" => {
                 let path = args.get("path").and_then(|v| v.as_str())?;
-                let rel = safe_rel_path(path).ok()?;
+                let rel = resolve_character_file_rel(&ctx.session_id, path).ok()?;
                 let entry = self.file_entry(&ctx.character_id, &rel, "file");
                 Some((
                     json!({ "kind": "files", "entries": [entry] }),
@@ -374,7 +372,7 @@ impl UndoService {
                     let Some(path) = op.get("path").and_then(|v| v.as_str()) else {
                         continue;
                     };
-                    let Ok(rel) = safe_rel_path(path) else {
+                    let Ok(rel) = resolve_character_file_rel(&ctx.session_id, path) else {
                         continue; // 单项会失败,无状态变化,无需快照
                     };
                     // 同一路径多次操作:以执行前整文件快照为准,只记一次
@@ -453,7 +451,7 @@ impl UndoService {
             let Some(path) = it.get("path").and_then(|v| v.as_str()) else {
                 continue;
             };
-            let Ok(rel) = safe_rel_path(path) else {
+            let Ok(rel) = resolve_character_file_rel(&ctx.session_id, path) else {
                 continue;
             };
             if !matches!(ty, "dir" | "file") {
@@ -491,37 +489,32 @@ impl UndoService {
             id,
             session_id,
             tool_name,
-            label,
+            mut label,
             anchor_message_id,
             call,
             mut payload,
             ..
         } = stager;
-        match payload.get("kind").and_then(|v| v.as_str()) {
+        let kind = payload
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        match kind.as_deref() {
             Some("bubble_insert") => {
-                // write 气泡成功的输出为 JSON 且必含 message_id;取不到说明输出契约漂移,丢弃快照
                 let mid = serde_json::from_str::<Value>(tool_output)
                     .ok()
                     .and_then(|out| out.get("message_id").and_then(|v| v.as_i64()));
                 let Some(mid) = mid else {
-                    tracing::warn!(
-                        session_id = session_id,
-                        "回退快照丢弃:write 气泡输出缺 message_id"
-                    );
+                    tracing::warn!(session_id, "回退快照丢弃:write 气泡输出缺 message_id");
                     return None;
                 };
                 payload["message_id"] = json!(mid);
             }
             Some("memory_insert") => {
-                // 只认工具回传的真实行 id。去重命中(created=false)没有新行,不产快照。
                 let out: Value = match serde_json::from_str(tool_output) {
                     Ok(v) => v,
                     Err(e) => {
-                        tracing::warn!(
-                            session_id = session_id,
-                            error = %e,
-                            "回退快照丢弃:memory_write 输出不是合法 JSON"
-                        );
+                        tracing::warn!(session_id, error = %e, "回退快照丢弃:memory_write 输出非法");
                         return None;
                     }
                 };
@@ -529,13 +522,15 @@ impl UndoService {
                     return None;
                 }
                 let Some(inserted) = out.get("id").and_then(|v| v.as_i64()) else {
-                    tracing::warn!(
-                        session_id = session_id,
-                        "回退快照丢弃:memory_write 输出缺记忆 id"
-                    );
+                    tracing::warn!(session_id, "回退快照丢弃:memory_write 输出缺记忆 id");
                     return None;
                 };
                 payload["inserted_id"] = json!(inserted);
+            }
+            Some("worldbook_update")
+                if !undo_worldbook::finalize_payload(&mut payload, &mut label, tool_output) =>
+            {
+                return None;
             }
             _ => {}
         }
@@ -822,12 +817,16 @@ impl UndoService {
                 let Some(mid) = payload.get("inserted_id").and_then(|v| v.as_i64()) else {
                     return Err("快照缺少记忆 id,无法回退".into());
                 };
-                // 幂等删除:Ok(false)= 行本来就不存在(已被手动删除);SQL 失败必须上抛
                 self.memory
                     .try_delete(mid)
                     .map_err(|e| format!("删除记忆 #{mid} 失败: {e}"))?;
                 Ok(())
             }
+            Some("worldbook_update") => undo_worldbook::apply_inverse(
+                &self.db,
+                self.world_books.get().map(Arc::as_ref),
+                payload,
+            ),
             _ => Err("未知快照类型,无法回退".into()),
         }
     }
@@ -1053,30 +1052,28 @@ fn precheck_payload(snapshot_id: &str, payload_raw: &str) -> Result<Value, Strin
                 .and_then(|v| v.as_i64())
                 .ok_or_else(|| format!("快照 {snapshot_id} 缺记忆 id,无法回退"))?;
         }
-        Some(other) => {
-            return Err(format!("快照 {snapshot_id} 类型未知({other}),无法回退"));
-        }
+        Some("worldbook_update") => undo_worldbook::precheck(snapshot_id, &payload)?,
+        Some(other) => return Err(format!("快照 {snapshot_id} 类型未知({other}),无法回退")),
         None => return Err(format!("快照 {snapshot_id} 缺类型字段,无法回退")),
     }
     Ok(payload)
 }
 
 /// 中文 label 辅助:按字符数截断(避免超长路径/事实撑爆列表展示)
-fn truncate_chars(s: &str, max: usize) -> String {
+pub(super) fn truncate_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
-        return s.to_string();
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max).collect::<String>())
     }
-    let head: String = s.chars().take(max).collect();
-    format!("{head}…")
 }
 
-/// 文件快照项预检外移(UNDOFIX2-L3 收口):生产文件保持在体积基线以内。
 #[path = "undo_snapshot_precheck.rs"]
 mod undo_snapshot_precheck;
 use undo_snapshot_precheck::precheck_file_entry;
+#[path = "undo_worldbook.rs"]
+mod undo_worldbook;
 
-/// 单元测试迁至独立文件(UNDOFIX2 批收口):`undo_service_tests.rs` 不计
-/// check-file-size 的 ratchet,生产文件回落基线以内。
 #[cfg(test)]
 #[path = "undo_service_tests.rs"]
 mod tests;

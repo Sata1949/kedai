@@ -32,8 +32,8 @@ use super::agent_tools_write::{register_create, register_replace, register_write
 
 // 保持原公共导出路径:crate::tools::agent_tools::character_file_root(shared 定义)
 pub use super::agent_tools_shared::character_file_root;
-// 批次 6.1:undo_service 恢复快照时复用同一路径安全规则(模块本身私有,经本文件重导出)
-pub(crate) use super::agent_tools_shared::safe_rel_path;
+// 批次 6.1:undo_service 恢复快照时复用同一路径安全与会话隔离规则(模块本身私有,经本文件重导出)
+pub(crate) use super::agent_tools_shared::{resolve_character_file_rel, safe_rel_path};
 // 保持原公共导出路径:crate::tools::agent_tools::resolve_public_http_url(search 定义)
 // 被 api/resource.rs 以 `use crate::tools::agent_tools::resolve_public_http_url` 引用;
 // 原可见性即为 pub(crate),故用 pub(crate) use re-export(crate 内可达)。

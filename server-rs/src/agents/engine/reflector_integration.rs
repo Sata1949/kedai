@@ -81,8 +81,8 @@ pub(super) async fn reflect_with_llm(
         response_format: None,
         focused_action: false,
     };
-    let (out, _calls, usage) = generate_collect_healing(engine, &messages, &params, abort).await?;
-    parse_reflect_verdict(&out).map(|v| (v, usage))
+    let gen = generate_collect_healing(engine, &messages, &params, abort).await?;
+    parse_reflect_verdict(&gen.content).map(|v| (v, gen.usage))
 }
 
 /// 反思工具循环(第四点·阶段 C):反思模型带文本修正工具(censor_text / revise_passage),
@@ -170,8 +170,10 @@ pub(super) async fn reflect_with_tools(
             response_format: None,
             focused_action: false,
         };
-        let (out, tool_calls, u) =
-            generate_collect_healing(engine, &messages, &params, abort).await?;
+        let gen = generate_collect_healing(engine, &messages, &params, abort).await?;
+        let out = gen.content;
+        let tool_calls = gen.tool_calls;
+        let u = gen.usage;
         total_usage.prompt_tokens += u.prompt_tokens;
         total_usage.completion_tokens += u.completion_tokens;
         total_usage.total_tokens += u.total_tokens;
@@ -183,11 +185,11 @@ pub(super) async fn reflect_with_tools(
             return parse_reflect_verdict(&out).map(|v| (v, revised, total_usage));
         }
 
-        // 有工具调用:回填 assistant(tool_calls) 与 tool 结果,继续下一轮
+        // 有工具调用:回填 assistant(含 reasoning_content 供 DeepSeek 思考模型续轮)与 tool 结果
         messages.push(LlmMessage {
             role: "assistant".into(),
-            content: String::new(),
-            reasoning_content: None,
+            content: out,
+            reasoning_content: gen.reasoning_content,
             tool_calls: Some(tool_calls.clone()),
             tool_call_id: None,
             images: Vec::new(),
@@ -229,29 +231,24 @@ pub(super) struct CritiqueOutcome {
     pub usage: TokenUsage,
 }
 
-/// 单次反思调用并聚合流(不做提额)。
-/// 返回 None = 调用失败/中断(调用方回退既有路径)。
-async fn generate_collect(
-    engine: &AgentEngine,
-    messages: &[LlmMessage],
-    params: &GenerationParams,
-    abort: &watch::Receiver<bool>,
-) -> Option<(String, Vec<ToolCallArgs>, TokenUsage)> {
-    let connector = engine.connector.read().await.clone();
-    let chunks = connector
-        .generate(messages, params.clone(), abort.clone())
-        .await
-        .ok()?;
-    drop(connector);
-    let mut out = String::new();
+/// 单次反思流式聚合结果(含 DeepSeek 思考模型的 reasoning_content,工具续轮必须原样回传)。
+struct CollectedGen {
+    content: String,
+    reasoning_content: Option<String>,
+    tool_calls: Vec<ToolCallArgs>,
+    usage: TokenUsage,
+}
+
+/// 纯流块聚合(抽为纯函数便于单测锁定 reasoning_content 保留语义)。
+fn collect_stream_chunks(chunks: Vec<LlmStreamChunk>) -> CollectedGen {
+    let mut content = String::new();
+    let mut reasoning = String::new();
     let mut tool_calls: Vec<ToolCallArgs> = Vec::new();
     let mut usage = TokenUsage::default();
     for chunk in chunks {
-        if *abort.borrow() {
-            return None;
-        }
         match chunk {
-            LlmStreamChunk::Token(t) => out.push_str(&t),
+            LlmStreamChunk::Token(t) => content.push_str(&t),
+            LlmStreamChunk::Reasoning(r) => reasoning.push_str(&r),
             LlmStreamChunk::ToolCall(call) => {
                 if !call.id.is_empty() && !call.name.is_empty() {
                     tool_calls.push(call);
@@ -274,7 +271,32 @@ async fn generate_collect(
             _ => {}
         }
     }
-    Some((out, tool_calls, usage))
+    CollectedGen {
+        content,
+        reasoning_content: (!reasoning.is_empty()).then_some(reasoning),
+        tool_calls,
+        usage,
+    }
+}
+
+/// 单次反思调用并聚合流(不做提额)。
+/// 返回 None = 调用失败/中断(调用方回退既有路径)。
+async fn generate_collect(
+    engine: &AgentEngine,
+    messages: &[LlmMessage],
+    params: &GenerationParams,
+    abort: &watch::Receiver<bool>,
+) -> Option<CollectedGen> {
+    let connector = engine.connector.read().await.clone();
+    let chunks = connector
+        .generate(messages, params.clone(), abort.clone())
+        .await
+        .ok()?;
+    drop(connector);
+    if *abort.borrow() {
+        return None;
+    }
+    Some(collect_stream_chunks(chunks))
 }
 
 /// 反思单次调用 + 「推理耗尽预算」提额重试(RPFLOW-1,镜像 executor::heal_budget_for
@@ -285,10 +307,13 @@ async fn generate_collect_healing(
     messages: &[LlmMessage],
     params: &GenerationParams,
     abort: &watch::Receiver<bool>,
-) -> Option<(String, Vec<ToolCallArgs>, TokenUsage)> {
-    let (out, calls, usage) = generate_collect(engine, messages, params, abort).await?;
-    if !out.trim().is_empty() || !calls.is_empty() || usage.completion_tokens == 0 {
-        return Some((out, calls, usage));
+) -> Option<CollectedGen> {
+    let first = generate_collect(engine, messages, params, abort).await?;
+    if !first.content.trim().is_empty()
+        || !first.tool_calls.is_empty()
+        || first.usage.completion_tokens == 0
+    {
+        return Some(first);
     }
     // 提额目标走全仓共享的「翻倍 + 下限 + 封顶」算法(utils::retry,四路合一),
     // 不再自写 `×2`;None = 已达封顶,重发无意义 → 直接采纳首轮结果。
@@ -297,18 +322,17 @@ async fn generate_collect_healing(
         REFLECT_HEAL_MAX_TOKENS,
         REFLECT_MAX_TOKENS,
     ) else {
-        return Some((out, calls, usage));
+        return Some(first);
     };
     let mut retry_params = params.clone();
     retry_params.max_tokens = next_budget;
-    let (out2, calls2, u2) = generate_collect(engine, messages, &retry_params, abort).await?;
-    let mut total = usage;
-    total.prompt_tokens += u2.prompt_tokens;
-    total.completion_tokens += u2.completion_tokens;
-    total.total_tokens += u2.total_tokens;
-    total.prompt_cache_hit_tokens += u2.prompt_cache_hit_tokens;
-    total.prompt_cache_miss_tokens += u2.prompt_cache_miss_tokens;
-    Some((out2, calls2, total))
+    let mut second = generate_collect(engine, messages, &retry_params, abort).await?;
+    second.usage.prompt_tokens += first.usage.prompt_tokens;
+    second.usage.completion_tokens += first.usage.completion_tokens;
+    second.usage.total_tokens += first.usage.total_tokens;
+    second.usage.prompt_cache_hit_tokens += first.usage.prompt_cache_hit_tokens;
+    second.usage.prompt_cache_miss_tokens += first.usage.prompt_cache_miss_tokens;
+    Some(second)
 }
 
 /// 覆写工具调用参数中的 `text` 字段为**当前正文**(RPFLOW-1):模型在多轮修改中
@@ -424,8 +448,10 @@ pub(super) async fn critique_and_revise(
             response_format: None,
             focused_action: false,
         };
-        let (out, tool_calls, u) =
-            generate_collect_healing(engine, &messages, &params, abort).await?;
+        let gen = generate_collect_healing(engine, &messages, &params, abort).await?;
+        let out = gen.content;
+        let tool_calls = gen.tool_calls;
+        let u = gen.usage;
         total_usage.prompt_tokens += u.prompt_tokens;
         total_usage.completion_tokens += u.completion_tokens;
         total_usage.total_tokens += u.total_tokens;
@@ -439,11 +465,12 @@ pub(super) async fn critique_and_revise(
         // 拒绝后续修改。旧实现把本轮所有修改收集到轮末只取最后一条:同轮多次修改会
         // 静默丢弃前面的结果,而回灌的 tool 结果又声称它们都生效(审查发现的缺陷)。
         let mut modified_this_round = false;
-        if !tool_calls.is_empty() {
+        let had_tool_calls = !tool_calls.is_empty();
+        if had_tool_calls {
             messages.push(LlmMessage {
                 role: "assistant".into(),
                 content: out.clone(),
-                reasoning_content: None,
+                reasoning_content: gen.reasoning_content,
                 tool_calls: Some(tool_calls.clone()),
                 tool_call_id: None,
                 images: Vec::new(),
@@ -508,6 +535,8 @@ pub(super) async fn critique_and_revise(
         }
 
         // 判定:达标 / 额度用尽 / 轮数用尽 → 结束;FAIL 且仍有额度却没动手 → 逼一轮修改。
+        // 若本轮调用过工具(如只读 read 或修改工具未命中),上方已追加 assistant(tool_calls)+tool,
+        // 不得再插入空 assistant/催促消息,直接进下一轮让模型读取工具结果。
         match parse_reflect_verdict(&out) {
             Some(v) => {
                 if v.passed || revisions >= max_revisions || round + 1 >= max_rounds {
@@ -519,13 +548,13 @@ pub(super) async fn critique_and_revise(
                         usage: total_usage,
                     });
                 }
-                if !modified_this_round {
-                    messages.push(LlmMessage::plain("assistant", &out));
-                    messages.push(LlmMessage::plain(
-                        "user",
+                if !modified_this_round && !had_tool_calls {
+                    push_critique_nudge(
+                        &mut messages,
+                        &out,
                         "【必须修改】你判定为 FAIL。请立即调用 revise_passage 或 censor_text \
                          对正文做定点修改,不要只报告问题;若确实无问题可改,请直接输出 PASS。",
-                    ));
+                    );
                 }
             }
             None => {
@@ -538,13 +567,13 @@ pub(super) async fn critique_and_revise(
                         usage: total_usage,
                     });
                 }
-                if !modified_this_round {
-                    messages.push(LlmMessage::plain("assistant", &out));
-                    messages.push(LlmMessage::plain(
-                        "user",
+                if !modified_this_round && !had_tool_calls {
+                    push_critique_nudge(
+                        &mut messages,
+                        &out,
                         "请按反思纪律执行:发现不足先调用工具定点修改(revise_passage / \
                          censor_text),并在最后单独一行输出判定:PASS(已达标)或 FAIL(仍需修改)。",
-                    ));
+                    );
                 }
             }
         }
@@ -557,6 +586,14 @@ pub(super) async fn critique_and_revise(
         summary: truncate_str(&last_summary, 400),
         usage: total_usage,
     })
+}
+
+/// 仅在模型无工具调用且有正文输出时回填 assistant 再追加催促 user(避免插入空 assistant 消息)。
+fn push_critique_nudge(messages: &mut Vec<LlmMessage>, out: &str, nudge: &str) {
+    if !out.trim().is_empty() {
+        messages.push(LlmMessage::plain("assistant", out));
+    }
+    messages.push(LlmMessage::plain("user", nudge));
 }
 
 /// 生成反思失败改进建议(自动注入,内容不由用户决定):
@@ -757,5 +794,37 @@ mod tests {
         let mut unchanged = String::from("P");
         append_judgement_basis(&mut unchanged, "", "");
         assert_eq!(unchanged, "P");
+    }
+
+    /// P0-6:collect_stream_chunks 必须聚合保留 Reasoning(供 DeepSeek 思考模型工具续轮回传);
+    /// push_critique_nudge 不得在 out 为空时插入空 assistant 消息。
+    #[test]
+    fn collect_stream_chunks_preserves_reasoning_and_nudge_skips_empty_assistant() {
+        let gen = collect_stream_chunks(vec![
+            LlmStreamChunk::Reasoning("先查世界书".into()),
+            LlmStreamChunk::Reasoning("再判定".into()),
+            LlmStreamChunk::ToolCall(ToolCallArgs {
+                id: "tc_1".into(),
+                name: "read".into(),
+                arguments: r#"{"type":"world_book"}"#.into(),
+            }),
+            LlmStreamChunk::Usage {
+                prompt_tokens: 10,
+                completion_tokens: 5,
+                total_tokens: 15,
+                prompt_cache_hit_tokens: 0,
+                prompt_cache_miss_tokens: 10,
+                reasoning_tokens: 4,
+            },
+        ]);
+        assert_eq!(gen.reasoning_content.as_deref(), Some("先查世界书再判定"));
+        assert_eq!(gen.tool_calls.len(), 1);
+        assert_eq!(gen.content, "");
+        assert_eq!(gen.usage.total_tokens, 15);
+
+        let mut msgs = vec![LlmMessage::plain("user", "u")];
+        push_critique_nudge(&mut msgs, "   ", "请重试");
+        assert_eq!(msgs.len(), 2, "空正文不应插入空 assistant: {msgs:?}");
+        assert_eq!(msgs[1].role, "user");
     }
 }

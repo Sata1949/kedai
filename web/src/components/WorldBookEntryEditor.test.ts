@@ -122,4 +122,14 @@ describe('WorldBookEntryEditor', () => {
     expect(patches).toContainEqual(['position', 3]);
     expect(patches).toContainEqual(['role', null]);
   });
+
+  it('输入关键词尾随逗号与空格不被即时回写吞掉', async () => {
+    const entry = makeEntry({ keys: ['学院'] });
+    const wrapper = mountEditor(entry);
+    const keyInput = wrapper.findAll('input[type="text"]')[1];
+    await keyInput.setValue('学院, ');
+    // 即使父组件把解析后的 ['学院'] 写回 prop,输入框仍保留用户正在键入的尾随逗号
+    await wrapper.setProps({ entry: { ...entry, keys: ['学院'] } });
+    expect((keyInput.element as HTMLInputElement).value).toBe('学院, ');
+  });
 });

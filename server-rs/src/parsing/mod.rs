@@ -16,3 +16,4 @@ pub mod regex_script;
 pub mod scopes;
 pub mod world_book;
 pub mod world_book_convert;
+pub mod world_book_match;

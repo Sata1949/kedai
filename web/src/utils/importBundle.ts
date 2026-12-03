@@ -634,11 +634,16 @@ export function parseImportBundle(
         },
       });
     }
-    // ST 预设内嵌正则(extensions.regex_scripts;非空才成段)
+    // ST 预设内嵌正则(优先 extensions.regex_scripts,兜底顶层 regex_scripts;非空才成段)
     const ext = isObject((data as Record<string, unknown>).extensions)
       ? ((data as Record<string, unknown>).extensions as Record<string, unknown>)
       : {};
-    const stRegex = Array.isArray(ext.regex_scripts) ? (ext.regex_scripts as Record<string, unknown>[]) : [];
+    const rawRegex = Array.isArray(ext.regex_scripts)
+      ? ext.regex_scripts
+      : Array.isArray(obj.regex_scripts)
+        ? obj.regex_scripts
+        : [];
+    const stRegex = rawRegex.filter(isObject) as Record<string, unknown>[];
     if (stRegex.length > 0) {
       if (mode === 'task') {
         skipped.push({

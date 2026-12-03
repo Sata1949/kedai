@@ -1,5 +1,5 @@
 // SSE 流式聊天(streamChat)
-import { BASE, apiErrorMessage, authorizedFetch, request } from './client';
+import { BASE, apiErrorMessage, authorizedFetch, request, retryOnUnauthorized } from './client';
 import { createSseFrameParser } from './sseParser';
 import { pumpSseFrames, readErrorParts } from './stream';
 import type { AgentMode, SseEvent } from './types';
@@ -26,6 +26,8 @@ export interface ChatStreamPayload {
   resend_message_id?: number;
   /** 重生成锚点(阶段六 6f):必须是当前会话最后一条 assistant 消息,生成新版本原地更新该消息。 */
   regenerate_assistant_id?: number;
+  /** 续写锚点(Phase 3 Continue):必须是当前会话最后一条 assistant 消息,原地向末尾追加续写内容。 */
+  continue_assistant_id?: number;
   /** 手动压缩标记:true 时本轮生成前对较早历史做摘要压缩(仅 compaction_mode=manual 时生效)。 */
   compact?: boolean;
   /** 图像附件(仅常规发送携带;重发/重生成路径服务端拒绝——原图随历史自动携带) */
@@ -135,11 +137,13 @@ export function streamChat(
   });
   void (async () => {
     try {
-      const res = await authorizedFetch(`${BASE}/chat/send`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
+      const res = await retryOnUnauthorized(() =>
+        authorizedFetch(`${BASE}/chat/send`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        }),
+      );
       if (!res.ok || !res.body) {
         // 错误口径与 request() 一致:按结构化 code 分类(见 client.ts apiErrorMessage),
         // 错误体解析与 tasks 流共用 stream.ts 的单点实现。
@@ -170,7 +174,11 @@ export function streamChat(
     } catch (e) {
       // 网络异常:请求可能未送达(accepted 已按未受理处理,调用方保留草稿);
       // AbortError 是用户主动停止/上层切换流,由 interrupted 语义处理,不发事件。
-      if ((e as Error).name !== 'AbortError') {
+      // AbortError 是用户主动停止/上层切换流:仍须 settle accepted(防调用方 await 永久挂起锁死发送),
+      // 但不发 error 事件(由 interrupted/切流语义收尾)。
+      if ((e as Error).name === 'AbortError') {
+        settleAccepted({ accepted: false, code: 'aborted', message: '已取消发送' });
+      } else {
         const message = (e as Error).message;
         settleAccepted({ accepted: false, message });
         onEvent({

@@ -59,11 +59,11 @@ pub const TASK_TEAM_BUDGET_MAX_SECS: u32 = 1200;
 use params::{
     default_authorization_mode, default_bypass_blacklist, default_compaction_keep_recent,
     default_compaction_mode, default_compaction_snip_bytes, default_compaction_threshold,
-    default_loop_guard_semantic_max_distinct, default_loop_guard_semantic_min_calls,
-    default_loop_guard_semantic_window, default_max_flow_call_depth,
-    default_max_flow_calls_per_task, default_max_tool_rounds, default_memory_inject_char_budget,
-    default_memory_inject_limit, default_memory_max_entries, default_node_max_context,
-    default_session_budget_action, default_session_token_budget,
+    default_emit_reasoning, default_loop_guard_semantic_max_distinct,
+    default_loop_guard_semantic_min_calls, default_loop_guard_semantic_window,
+    default_max_flow_call_depth, default_max_flow_calls_per_task, default_max_tool_rounds,
+    default_memory_inject_char_budget, default_memory_inject_limit, default_memory_max_entries,
+    default_node_max_context, default_session_budget_action, default_session_token_budget,
     default_skill_progressive_disclosure, default_subagent_max_concurrency,
     default_subagent_max_depth, default_subagent_result_max_chars, default_task_idle_timeout_secs,
     default_task_step_budget_secs, default_task_team_budget_secs, default_task_tool_policy,
@@ -332,6 +332,9 @@ pub struct RuntimeSettings {
     /// Agent 面板「回退到此处」按快照逆序恢复;关闭后不再产生新快照(存量快照仍可恢复)
     #[serde(default = "default_undo_enabled")]
     pub undo_enabled: bool,
+    /// 思考模型流式透传开关(Phase 2 · P2-2;默认开启):聊天路径透出 reasoning 增量并落库 extra.thinking
+    #[serde(default = "default_emit_reasoning")]
+    pub emit_reasoning: bool,
     /// 子智能体最大嵌套深度(落地项 3;TPROF-2 起默认 4 = 上限,钳 1..=4;主 Agent 为第 0 层)
     #[serde(default = "default_subagent_max_depth")]
     pub subagent_max_depth: u32,

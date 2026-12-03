@@ -46,14 +46,7 @@ fn row_to_session_with_char(row: &rusqlite::Row) -> rusqlite::Result<SessionWith
     })
 }
 
-/// 删消息前清理其 message 作用域变量(2026-09-13 批次 3.1):
-/// `scope_variables` 的 message 行(scope='message',scope_id=消息 id 的**文本**)没有
-/// FK 级联,消息行删除后即成孤儿;单条删除/截断/清空三条路径都必须**先于删 messages**
-/// 调用(删后子查询已取不到消息 id)。只清 message 作用域,不涉及 undo_snapshots /
-/// kaleido_changelog(那属于会话删除,见 cleanup_dependent_rows_before_delete)。
-/// `filter` 是 messages 表的会话内筛选片段(仅本文件内字面量,无注入面);`ps` 与调用方
-/// 删消息的 SQL 参数一致。失败记日志且不阻断消息删除(残留仅占存储,读写均按 id 过滤)
-/// ——**宽松路径**;导入替换(`import_chat`)要求错误传播,见 [`message_scope_cleanup_sql`]。
+/// 删消息前清理其 message 作用域变量(宽松路径:失败仅告警不阻断删除)。
 fn cleanup_message_scope_variables<P: rusqlite::Params>(
     conn: &rusqlite::Connection,
     filter: &str,
@@ -67,8 +60,7 @@ fn cleanup_message_scope_variables<P: rusqlite::Params>(
     }
 }
 
-/// message 作用域变量清理语句(**单处维护**):宽松路径与导入原子替换共用同一 SQL,
-/// 差别只在错误处理——导入路径直接 `?` 传播(失败即回滚),不沿用「记日志继续」。
+/// message 作用域变量清理语句(宽松路径与导入原子替换共用)。
 fn message_scope_cleanup_sql(filter: &str) -> String {
     format!(
         "DELETE FROM scope_variables WHERE scope = 'message' AND scope_id IN (
@@ -80,6 +72,10 @@ fn message_scope_cleanup_sql(filter: &str) -> String {
 impl SessionService {
     pub fn new(db: Arc<Db>) -> Self {
         SessionService { db }
+    }
+
+    pub(crate) fn db(&self) -> &Arc<Db> {
+        &self.db
     }
 
     pub fn create(&self, character_id: &str, title: Option<&str>) -> Result<SessionRecord, String> {
@@ -283,13 +279,7 @@ impl SessionService {
         Ok(())
     }
 
-    /// 会话删除前清理无 FK 级联的从属表(2026-09-13 批次 2,防孤儿行无限累积):
-    /// - `scope_variables` 的 message 作用域行(随消息存亡;**必须在删会话之前**调用,
-    ///   删除会话会连带删 messages,届时子查询已取不到 message id);
-    /// - `undo_snapshots`(写工具快照,payload 可能很大,此前只在 restore 时清理);
-    /// - `kaleido_changelog`(契约逐 op 变更日志,会话删除时原本不清理)。
-    ///
-    /// 返回首个错误的描述;调用方记日志不阻断删除(残留仅占存储,读写均按 session_id 过滤)。
+    /// 会话删除前清理无 FK 级联的从属表(message 作用域变量 / undo_snapshots / kaleido_changelog)。
     pub fn cleanup_dependent_rows_before_delete(&self, session_id: &str) -> Result<(), String> {
         let conn = self.db.write();
         let mut first_err: Option<String> = None;
@@ -303,9 +293,7 @@ impl SessionService {
             }
         };
         run(
-            "DELETE FROM scope_variables WHERE scope = 'message' AND scope_id IN (
-               SELECT CAST(id AS TEXT) FROM messages WHERE session_id = ?1
-             )",
+            &message_scope_cleanup_sql("session_id = ?1"),
             "message 作用域变量",
         );
         run(
@@ -440,9 +428,8 @@ impl SessionService {
         Ok(())
     }
 
-    /// 更新消息内容,保留原有 extra 并标记 { edited: true }。
-    /// 原实现整体覆盖 extra 会抹掉 first_mes / status_slot.last / extra.mvu 快照等关键附加数据,
-    /// 编辑首楼后状态栏替换锚点丢失、变量快照无法回放。
+    /// 更新消息内容,保留原有 extra 并标记 { edited: true };
+    /// 若存在 extra.swipes,同步回写当前激活 swipe 的 content,避免切走再切回覆盖编辑。
     pub fn update_message(
         &self,
         session_id: &str,
@@ -450,13 +437,21 @@ impl SessionService {
         content: &str,
     ) -> Option<MessageRecord> {
         let before = self.get_message(session_id, id)?;
-        let mut extra = match before.extra.as_object() {
-            Some(obj) => obj.clone(),
-            None => serde_json::Map::new(),
-        };
+        let mut extra = before.extra.as_object().cloned().unwrap_or_default();
         extra.insert("edited".to_string(), serde_json::json!(true));
+        let active_swipe = extra
+            .get("swipe_id")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
+        if let Some(swipes) = extra.get_mut("swipes").and_then(|v| v.as_array_mut()) {
+            if !swipes.is_empty() {
+                let idx = active_swipe.unwrap_or(swipes.len() - 1);
+                if let Some(entry) = swipes.get_mut(idx).and_then(|v| v.as_object_mut()) {
+                    entry.insert("content".to_string(), serde_json::json!(content));
+                }
+            }
+        }
         let extra_str = serde_json::to_string(&Value::Object(extra)).ok()?;
-        // 注意:conn(MutexGuard)必须在再次调用 self.get_message 之前释放,避免重入死锁
         let affected = {
             let conn = self.db.write();
             conn.execute(
@@ -601,32 +596,54 @@ impl SessionService {
         Ok(n > 0)
     }
 
-    /// 截断:删除该会话中 id 大于 anchor_id 的全部消息(anchor 本身保留)。
-    /// 用于「编辑用户消息后重发」:保留被编辑消息、丢弃其后的所有上下文。
+    /// 截断:同事务删除 id > anchor_id 的消息与作用域变量,并清除 upto_message_id >= anchor_id 的陈旧压缩摘要。
     pub fn truncate_messages_after(&self, session_id: &str, anchor_id: i64) -> usize {
-        let conn = self.db.write();
-        // 被截断消息的 message 作用域变量一并清理(批次 3.1;anchor 本身保留)
-        cleanup_message_scope_variables(
-            &conn,
-            "session_id = ?1 AND id > ?2",
+        let mut conn = self.db.write();
+        let Ok(tx) = conn.transaction() else {
+            return 0;
+        };
+        let _ = tx.execute(
+            &message_scope_cleanup_sql("session_id = ?1 AND id > ?2"),
             params![session_id, anchor_id],
         );
-        conn.execute(
-            "DELETE FROM messages WHERE session_id = ?1 AND id > ?2",
+        let deleted = tx
+            .execute(
+                "DELETE FROM messages WHERE session_id = ?1 AND id > ?2",
+                params![session_id, anchor_id],
+            )
+            .unwrap_or(0);
+        let _ = tx.execute(
+            "DELETE FROM session_compactions WHERE session_id = ?1 AND upto_message_id >= ?2",
             params![session_id, anchor_id],
-        )
-        .unwrap_or(0)
+        );
+        if tx.commit().is_ok() {
+            deleted
+        } else {
+            0
+        }
     }
 
+    /// 清空会话消息及伴生状态(同事务清理 message 作用域变量、压缩摘要、会话变量、变量树与 kaleido 运行态)。
     pub fn clear_messages(&self, session_id: &str) {
-        let conn = self.db.write();
-        // 清空前先清该会话全部 message 作用域变量(批次 3.1;import_chat 复用本函数,
-        // 导入后消息 id 重分配,旧变量按旧 id 存续只会成为永久孤儿)
-        cleanup_message_scope_variables(&conn, "session_id = ?1", params![session_id]);
-        let _ = conn.execute(
-            "DELETE FROM messages WHERE session_id = ?1",
+        let mut conn = self.db.write();
+        let Ok(tx) = conn.transaction() else {
+            return;
+        };
+        let _ = tx.execute(
+            &message_scope_cleanup_sql("session_id = ?1"),
             params![session_id],
         );
+        for sql in [
+            "DELETE FROM messages WHERE session_id = ?1",
+            "DELETE FROM session_compactions WHERE session_id = ?1",
+            "DELETE FROM session_vars WHERE session_id = ?1",
+            "DELETE FROM session_assistant_vars WHERE session_id = ?1",
+            "DELETE FROM kaleido_state WHERE session_id = ?1",
+            "DELETE FROM kaleido_changelog WHERE session_id = ?1",
+        ] {
+            let _ = tx.execute(sql, params![session_id]);
+        }
+        let _ = tx.commit();
     }
 
     /// 导出(SillyTavern 兼容):StMessage 数组
@@ -642,18 +659,7 @@ impl SessionService {
             .collect()
     }
 
-    /// 导入:整体**原子替换**——全量预校验通过后,在单事务内完成
-    /// 「清理旧 message 作用域变量 → 删除旧消息 → 插入全部新消息 → 更新会话时间」,
-    /// 任一步失败整体回滚,旧数据原样(KEDAI-01,2026-10-15 审查修复批 A)。
-    ///
-    /// 修复前是先 `clear_messages` 再「校验一条、`add_message` 一条」:第 N 条校验失败时
-    /// 旧消息已删、前 N-1 条已落库,留下「半截替换」；且逐条走 `add_message`(各取一次
-    /// 写锁并 touch)不在同一事务内。改为预校验 + 单事务后:
-    /// - 返回 Err 的失败导入**不改变任何原数据**(消息与 message 作用域变量);
-    /// - 写入期间持唯一写连接,并发读者看到的是替换前或替换后的完整状态。
-    ///
-    /// 语义保持:成功导入 = 完整替换(id 重新分配);**空数组 = 清空**(现有契约,不改变);
-    /// HTTP(`/api/import/chat`)与脚本(`TavernHelper.importRawChat`)两条入口共用本方法。
+    /// 导入:全量预校验后在单事务内原子替换消息与作用域变量;空数组等价清空。
     pub fn import_chat(&self, session_id: &str, messages: Vec<StMessage>) -> Result<usize, String> {
         // 1) 全量预校验(不碰数据库):role 归一化、正文非空、extra 预序列化。
         //    任何一条非法都在「改库之前」直接拒绝,这是原子性的第一道闸。
@@ -856,279 +862,5 @@ impl SessionService {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::db::Db;
-    use crate::utils::test_support::TempDataDir;
-
-    /// 返回 (守卫, 服务):解构绑定按**逆序**析构,守卫在前才活到最后(见 test_support 模块头)
-    fn service() -> (TempDataDir, SessionService) {
-        let dir = TempDataDir::new("session");
-        let db = Arc::new(Db::open(&dir.join("kedai.db"), &dir).unwrap());
-        let svc = SessionService::new(db);
-        // llm_requests/session_compactions 均外键引用 sessions,测试需先建 character + session
-        {
-            let conn = svc.db.write();
-            conn.execute(
-                "INSERT INTO characters (id, name, chara_name, description, file_path, data_raw, created_at)
-                 VALUES ('c1', 'c', 'c', '', '', '{}', '')",
-                [],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO sessions (id, character_id, title, created_at, updated_at)
-                 VALUES ('s1', 'c1', 't', '', '')",
-                [],
-            )
-            .unwrap();
-        }
-        (dir, svc)
-    }
-
-    #[test]
-    fn save_llm_request_persists_payload() {
-        let (_dir, svc) = service();
-        svc.save_llm_request("s1", "run1", 0, r#"{"role":"system"}"#, "m")
-            .unwrap();
-
-        let db = svc.db.clone();
-        let conn = db.write();
-        let (payload, model): (String, String) = conn
-            .query_row(
-                "SELECT payload, model FROM llm_requests WHERE session_id='s1' AND seq=0",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(payload, r#"{"role":"system"}"#);
-        assert_eq!(model, "m");
-        drop(conn);
-    }
-
-    #[test]
-    fn prune_llm_requests_keeps_only_recent() {
-        let (_dir, svc) = service();
-        // 插入 seq 0..4 共 5 条
-        for seq in 0..5 {
-            svc.save_llm_request("s1", "run1", seq, "x", "m").unwrap();
-        }
-        svc.prune_llm_requests("s1", 2).unwrap();
-
-        let db = svc.db.clone();
-        let conn = db.write();
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM llm_requests WHERE session_id='s1'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 2, "应仅保留最近 2 条");
-        // 保留的应是 seq 最大的两条(3、4)
-        let max_seq: i64 = conn
-            .query_row(
-                "SELECT MAX(seq) FROM llm_requests WHERE session_id='s1'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        let min_seq: i64 = conn
-            .query_row(
-                "SELECT MIN(seq) FROM llm_requests WHERE session_id='s1'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(max_seq, 4);
-        assert_eq!(min_seq, 3);
-        drop(conn);
-    }
-
-    /// 缓存 usage 落库:已有请求快照行(seq 匹配)时 UPDATE 缓存列,payload 不被覆盖
-    #[test]
-    fn save_llm_cache_usage_updates_existing_row() {
-        let (_dir, svc) = service();
-        svc.save_llm_request("s1", "run1", 0, r#"{"role":"system"}"#, "m")
-            .unwrap();
-        svc.save_llm_cache_usage("s1", "run1", 0, "m", 1000, 200, 700, 300)
-            .unwrap();
-
-        let db = svc.db.clone();
-        let conn = db.write();
-        let (hit, miss, prompt, completion, payload): (i64, i64, i64, i64, String) = conn
-            .query_row(
-                "SELECT prompt_cache_hit_tokens, prompt_cache_miss_tokens, prompt_tokens, completion_tokens, payload
-                 FROM llm_requests WHERE session_id='s1' AND run_id='run1' AND seq=0",
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!((hit, miss, prompt, completion), (700, 300, 1000, 200));
-        assert_eq!(
-            payload, r#"{"role":"system"}"#,
-            "缓存列更新不应覆盖 payload"
-        );
-        drop(conn);
-    }
-
-    /// 缓存 usage 落库:快照开关关闭(无既有行)时插入轻量行(payload 为空串),
-    /// 保证缓存观测数据不依赖 llm_request_log 调试开关
-    #[test]
-    fn save_llm_cache_usage_inserts_light_row_when_missing() {
-        let (_dir, svc) = service();
-        svc.save_llm_cache_usage("s1", "run2", 3, "m", 500, 80, 0, 500)
-            .unwrap();
-
-        let db = svc.db.clone();
-        let conn = db.write();
-        let (hit, miss, payload): (i64, i64, String) = conn
-            .query_row(
-                "SELECT prompt_cache_hit_tokens, prompt_cache_miss_tokens, payload
-                 FROM llm_requests WHERE session_id='s1' AND run_id='run2' AND seq=3",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!((hit, miss), (0, 500));
-        assert_eq!(payload, "", "无快照开关时应插入轻量行(payload 空)");
-        drop(conn);
-    }
-
-    /// 再建一个会话(FK 指向同一 character),供「跨会话不受影响」断言
-    fn add_second_session(svc: &SessionService) {
-        let conn = svc.db.write();
-        conn.execute(
-            "INSERT INTO sessions (id, character_id, title, created_at, updated_at)
-             VALUES ('s2', 'c1', 't2', '', '')",
-            [],
-        )
-        .unwrap();
-    }
-
-    /// 3.1 单条删除:仅该消息的 message 作用域变量被清,同会话其它消息与其它作用域保留
-    #[test]
-    fn delete_message_cleans_its_message_scope_variables() {
-        let (_dir, svc) = service();
-        let m1 = svc
-            .add_message("s1", "assistant", "一", serde_json::json!({}))
-            .unwrap();
-        let m2 = svc
-            .add_message("s1", "user", "二", serde_json::json!({}))
-            .unwrap();
-        svc.save_scope_variables(
-            "message",
-            &m1.id.to_string(),
-            &serde_json::json!({ "好感度": 1 }),
-        );
-        svc.save_scope_variables(
-            "message",
-            &m2.id.to_string(),
-            &serde_json::json!({ "好感度": 2 }),
-        );
-        // 同名数据的 chat 作用域:不得被顺手清掉(只清 message)
-        svc.save_scope_variables("chat", "s1", &serde_json::json!({ "好感度": 3 }));
-
-        assert!(svc.delete_message("s1", m1.id), "删除应命中一行");
-        assert!(
-            svc.load_scope_variables("message", &m1.id.to_string())
-                .is_none(),
-            "被删消息的 message 变量应清理(否则成孤儿)"
-        );
-        assert_eq!(
-            svc.load_scope_variables("message", &m2.id.to_string()),
-            Some(serde_json::json!({ "好感度": 2 })),
-            "同会话其它消息的变量保留"
-        );
-        assert_eq!(
-            svc.load_scope_variables("chat", "s1"),
-            Some(serde_json::json!({ "好感度": 3 })),
-            "chat 作用域不受影响"
-        );
-    }
-
-    /// 3.1 截断:anchor 之后的消息变量被清,anchor 自身保留
-    #[test]
-    fn truncate_messages_after_cleans_later_message_scope_variables() {
-        let (_dir, svc) = service();
-        let m1 = svc
-            .add_message("s1", "assistant", "一", serde_json::json!({}))
-            .unwrap();
-        let m2 = svc
-            .add_message("s1", "user", "二", serde_json::json!({}))
-            .unwrap();
-        let m3 = svc
-            .add_message("s1", "assistant", "三", serde_json::json!({}))
-            .unwrap();
-        for id in [m1.id, m2.id, m3.id] {
-            svc.save_scope_variables(
-                "message",
-                &id.to_string(),
-                &serde_json::json!({ "轮次": id }),
-            );
-        }
-
-        assert_eq!(
-            svc.truncate_messages_after("s1", m1.id),
-            2,
-            "应删 anchor 之后两条"
-        );
-        assert!(
-            svc.load_scope_variables("message", &m1.id.to_string())
-                .is_some(),
-            "anchor 自身的变量保留"
-        );
-        assert!(
-            svc.load_scope_variables("message", &m2.id.to_string())
-                .is_none(),
-            "anchor 之后的消息变量应清理"
-        );
-        assert!(
-            svc.load_scope_variables("message", &m3.id.to_string())
-                .is_none(),
-            "anchor 之后的消息变量应清理(最末条)"
-        );
-    }
-
-    /// 3.1 清空:该会话 message 变量清空,其它会话的 message 变量保留
-    #[test]
-    fn clear_messages_cleans_only_that_session_scope_variables() {
-        let (_dir, svc) = service();
-        add_second_session(&svc);
-        let m1 = svc
-            .add_message("s1", "assistant", "甲", serde_json::json!({}))
-            .unwrap();
-        let m2 = svc
-            .add_message("s2", "assistant", "乙", serde_json::json!({}))
-            .unwrap();
-        svc.save_scope_variables(
-            "message",
-            &m1.id.to_string(),
-            &serde_json::json!({ "v": 1 }),
-        );
-        svc.save_scope_variables(
-            "message",
-            &m2.id.to_string(),
-            &serde_json::json!({ "v": 2 }),
-        );
-
-        svc.clear_messages("s1");
-        assert!(
-            svc.load_scope_variables("message", &m1.id.to_string())
-                .is_none(),
-            "被清空会话的 message 变量应清理"
-        );
-        assert_eq!(
-            svc.load_scope_variables("message", &m2.id.to_string()),
-            Some(serde_json::json!({ "v": 2 })),
-            "其它会话的 message 变量不受影响"
-        );
-    }
-}
+#[path = "session_service_tests.rs"]
+mod tests;

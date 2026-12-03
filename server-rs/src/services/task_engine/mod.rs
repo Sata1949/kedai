@@ -60,6 +60,83 @@ use team::TeamExecutor;
 use tokio::sync::watch;
 use tracing::Instrument;
 
+/// 判定任务目标是否明显属于「纯只读分析/审计/排查/问答」(无写盘或修改意图)。
+///
+/// 用于放宽两个只针对「应产出文件」的编码任务护栏:
+/// 1) solo 模式的 `readonly_guard`(避免纯代码审计在读满 8/16 个文件后被催落盘或熔断);
+/// 2) `apply_file_delivery_gate` 的「未声明必需文件时零改动降 Partial」弱门槛
+///    (仍保留显式 `required` 必需文件检查,不削弱有明确产物契约的交付验证)。
+pub(crate) fn is_readonly_analysis_goal(goal: &str) -> bool {
+    let lower = goal.to_ascii_lowercase();
+    let has_read_intent = [
+        "分析",
+        "审计",
+        "审查",
+        "检查",
+        "查看",
+        "排查",
+        "调研",
+        "梳理",
+        "总结",
+        "解释",
+        "评估",
+        "对比",
+        "诊断",
+        "找出问题",
+        "得出问题",
+        "列出问题",
+        "看看",
+        "review",
+        "audit",
+        "analyze",
+        "inspect",
+        "explain",
+        "diagnose",
+        "investigate",
+        "summarize",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+    if !has_read_intent {
+        return false;
+    }
+    let has_write_intent = [
+        "修复",
+        "修改",
+        "改写",
+        "重构",
+        "实现",
+        "新建",
+        "创建",
+        "编写",
+        "生成",
+        "写入",
+        "更新",
+        "替换",
+        "删除",
+        "移除",
+        "补齐",
+        "落地",
+        "改造",
+        "交付",
+        "产出文件",
+        "fix",
+        "implement",
+        "create",
+        "write",
+        "edit",
+        "modify",
+        "refactor",
+        "patch",
+        "delete",
+        "add ",
+        "build ",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+    !has_write_intent
+}
+
 /// 连续只读工具调用上限(TMR-5,2026-10-19;单一出处)。
 ///
 /// 口径 = **工具调用数**而非轮数:真实模型可能在一轮里并发几十个 `fs_read`
@@ -611,8 +688,14 @@ impl TaskEngine {
                         truncated: &truncated,
                         changed,
                     };
+                    // 仅调研/代码审计/问答类目标且未声明必需文件时,零文件改动属于正常交付,
+                    // 不强行把 Done 降成 Partial 报红(仍校验必需文件与截断)。
+                    let apply_gate = !(required.is_empty()
+                        && !changed
+                        && truncated.is_empty()
+                        && is_readonly_analysis_goal(&goal_text));
                     let (terminal, downgraded) =
-                        delivery::apply_file_delivery_gate(terminal, true, &gate_input);
+                        delivery::apply_file_delivery_gate(terminal, apply_gate, &gate_input);
                     if downgraded {
                         self.svc.emit_event(
                             TaskEventKind::Status,

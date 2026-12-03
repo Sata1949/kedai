@@ -61,11 +61,29 @@ pub(super) fn eval_expr(env: &mut Env, expr: &Expr) -> Result<JsValue, String> {
             }
         }
         Expr::Unary { op, expr } => {
+            if matches!(op, UnOp::Typeof) {
+                let v = match expr.as_ref() {
+                    Expr::Ident(name) => env.lookup(name).unwrap_or(JsValue::Undefined),
+                    _ => eval_expr(env, expr)?,
+                };
+                let t = match v {
+                    JsValue::Undefined => "undefined",
+                    JsValue::Bool(_) => "boolean",
+                    JsValue::Num(_) => "number",
+                    JsValue::Str(_) => "string",
+                    JsValue::Null | JsValue::Arr(_) | JsValue::Obj(_) | JsValue::Regex(..) => {
+                        "object"
+                    }
+                    JsValue::Fn(_) | JsValue::Builtin(_) | JsValue::Method(..) => "function",
+                };
+                return Ok(JsValue::Str(t.to_string()));
+            }
             let v = eval_expr(env, expr)?;
             match op {
                 UnOp::Not => Ok(JsValue::Bool(!truthy(&v))),
                 UnOp::Neg => Ok(JsValue::Num(-js_to_num(&v))),
                 UnOp::Pos => Ok(JsValue::Num(js_to_num(&v))),
+                UnOp::Typeof => unreachable!(),
             }
         }
         Expr::Binary { op, left, right } => {

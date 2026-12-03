@@ -10,6 +10,8 @@
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
+import { useDialogFocus } from '../composables/useDialogFocus';
+import { askConfirm } from '../composables/useFeedback';
 import * as api from '../api';
 import { downloadBlob } from '../exportFile';
 import type { ImportSection, ParsedBundle } from '../utils/importBundle';
@@ -28,9 +30,11 @@ import {
 const store = useAppStore();
 const { appMode } = storeToRefs(store);
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.importBundleOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 // ===== 页签 =====
 const tab = ref<'import' | 'export'>('import');
@@ -46,6 +50,8 @@ const parseError = ref('');
 const selected = ref<Record<string, boolean>>({});
 /** ① 段策略:替换(默认,带确认)/ 追加 */
 const presetStrategy = ref<'replace' | 'append'>('replace');
+/** ① 段酒馆预设严格顺序白名单:开启时未列入 prompt_order 的孤立条目默认停用(与 ST 行为一致) */
+const presetStrictOrder = ref(true);
 /** ② 段冲突:新增副本(默认)/ 覆盖同 id(不可逆,执行前二次确认) */
 const flowConflict = ref<'rename' | 'replace'>('rename');
 /** ⑥ 段策略:替换(默认,带确认)/ 追加(按 name+find_regex 去重) */
@@ -112,12 +118,14 @@ async function runSection(section: ImportSection): Promise<ImportSectionResult> 
         const p = section.payload;
         if (p.format === 'st_preset') {
           const file = new File([p.text], p.fileName || 'preset.json', { type: 'application/json' });
-          const res = await api.importPromptPreset(file, presetStrategy.value);
+          const res = await api.importPromptPreset(file, presetStrategy.value, {
+            strictOrder: presetStrictOrder.value,
+          });
           await store.loadPromptInject();
           return {
             ...base,
             status: 'ok',
-            summary: `已导入 ${res.imported} 条楼层(${presetStrategy.value === 'append' ? '追加' : '替换'})`,
+            summary: `已导入 ${res.imported} 条楼层(${presetStrategy.value === 'append' ? '追加' : '替换'}${presetStrictOrder.value ? '，严格按 prompt_order 启用' : ''})`,
           };
         }
         if (presetStrategy.value === 'append') {
@@ -217,7 +225,15 @@ async function runImport(): Promise<void> {
     return;
   }
   const confirmText = replaceConfirmText(chosen);
-  if (confirmText && !window.confirm(confirmText)) return;
+  if (confirmText) {
+    const ok = await askConfirm({
+      title: '确认替换导入',
+      message: confirmText,
+      confirmText: '继续导入',
+      danger: true,
+    });
+    if (!ok) return;
+  }
   running.value = true;
   msg.value = null;
   results.value = [];
@@ -295,7 +311,7 @@ async function runExport(): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal lg">
       <div class="sv-modal-head">
         <h2 class="flex items-center gap-2">
@@ -343,12 +359,21 @@ async function runExport(): Promise<void> {
                 <span class="impb-count">共 {{ s.count }} 项</span>
               </label>
               <p class="sv-note impb-summary">{{ s.summary }}</p>
-              <div v-if="s.option === 'preset'" class="sv-inp-row">
-                <label class="sv-inp-tag">导入方式</label>
-                <select v-model="presetStrategy" class="sv-select">
-                  <option value="replace">替换现有全部楼层(默认)</option>
-                  <option value="append">追加到现有楼层之后</option>
-                </select>
+              <div v-if="s.option === 'preset'" class="sv-stack">
+                <div class="sv-inp-row">
+                  <label class="sv-inp-tag">导入方式</label>
+                  <select v-model="presetStrategy" class="sv-select">
+                    <option value="replace">替换现有全部楼层(默认)</option>
+                    <option value="append">追加到现有楼层之后</option>
+                  </select>
+                </div>
+                <label
+                  v-if="s.key === 'preset_entries' && s.payload.format === 'st_preset'"
+                  class="impb-head"
+                >
+                  <input v-model="presetStrictOrder" type="checkbox" />
+                  <span>严格按 prompt_order 启用（未列入顺序的孤立条目默认停用）</span>
+                </label>
               </div>
               <div v-else-if="s.option === 'flows'" class="sv-inp-row">
                 <label class="sv-inp-tag">冲突处理</label>

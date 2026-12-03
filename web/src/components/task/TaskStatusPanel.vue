@@ -29,6 +29,17 @@ const { runCurrent, stopCurrent, removeTask } = useTaskActions();
 const task = computed(() => props.detail.task);
 const taskMode = computed<TaskRunMode>(() => task.value.task_mode ?? 'legacy');
 const taskModeLabel = computed(() => MODE_LABELS[taskMode.value]);
+const isPlanned = computed(() => task.value.status === 'planned');
+const isTerminal = computed(() =>
+  task.value.status === 'done' ||
+  task.value.status === 'partial' ||
+  task.value.status === 'error' ||
+  task.value.status === 'ended',
+);
+function scrollToApproval(): void {
+  const el = document.querySelector<HTMLElement>('.sv-task-approval');
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 /** 工具授权档位(2026-11-06):新任务恒有值;旧任务为 null/缺省 = 改动前的规则,
  *  此时不渲染该格(不把「旧行为」渲染成一行噪音)。 */
@@ -127,10 +138,22 @@ async function copyWorkspacePath(): Promise<void> {
       </div>
       <div class="sv-task-head-actions">
         <button
-          v-if="!running"
+          v-if="isPlanned"
+          class="sv-btn primary sv-btn-sm"
+          title="前往审批区批准或修订计划"
+          @click="scrollToApproval"
+        >↓ 去审批</button>
+        <button
+          v-else-if="!running && isTerminal"
+          class="sv-btn ghost sv-btn-sm"
+          title="清空当前进度与结果并从头重跑(需确认)"
+          @click="runCurrent(true)"
+        >↺ 重跑</button>
+        <button
+          v-else-if="!running"
           class="sv-btn primary sv-btn-sm"
           title="执行(重新)此任务"
-          @click="runCurrent"
+          @click="runCurrent(false)"
         >▶ 执行</button>
         <button
           v-else

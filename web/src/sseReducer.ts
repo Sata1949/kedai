@@ -39,6 +39,8 @@ export interface AgentActivity {
    * 面板据此决定是否给「重试」入口——鉴权/参数类错误重试没有意义。
    */
   retryable: boolean;
+  /** RP Flow 后台延迟归档进行中(Finish 后异步执行,不阻塞输入) */
+  archiving?: boolean;
 }
 
 /** 初始 Agent 活动状态(多处重置复用) */
@@ -53,6 +55,7 @@ export function idleAgent(): AgentActivity {
     toolCalls: [],
     flowProgress: null,
     retryable: false,
+    archiving: false,
   };
 }
 
@@ -63,6 +66,8 @@ export interface UiMessage {
   content: string;
   /** 服务端宏展开后的显示文本(GET history 生成);编辑后本地清除,避免陈旧展示 */
   content_display?: string;
+  /** 流式思考正文增量(与持久化 extra.thinking 同源,供气泡顶部折叠展示) */
+  reasoning?: string;
   extra: Record<string, unknown>;
   /** 流式渲染中的部分内容 */
   streaming?: boolean;
@@ -119,10 +124,20 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
       a.retryable = false;
       if (event.step === '计划中…') a.chain = [];
       a.chain.push({ at: Date.now(), text: event.step, detail: event.detail });
-      // 反思重试:清空上一条流式 assistant 消息,避免两次生成内容拼接显示
+      // 反思重试:清空上一条流式 assistant 消息(含原地重生成正 id 槽位),避免两次生成内容拼接显示
       if (event.step === '重新生成') {
         const last = state.messages[state.messages.length - 1];
-        if (last && last.role === 'assistant' && last.id < 0) last.content = '';
+        if (last && last.role === 'assistant' && (last.id < 0 || last.streaming)) {
+          last.content = '';
+          last.reasoning = '';
+          delete last.content_display;
+        }
+      }
+      // 后台延迟归档状态跟踪(Finish 后异步执行,不阻塞输入与阅读)
+      if (event.step === '归档与词条同步中…') {
+        a.archiving = true;
+      } else if (event.step === '归档与词条同步完成' || event.step === '归档未完成') {
+        a.archiving = false;
       }
       // 自定义流程进度(custom 模式):按步骤名展示「x/y」
       if (event.index !== undefined && event.total !== undefined) {
@@ -228,6 +243,7 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
       } else {
         last.content += event.text;
         last.streaming = true;
+        delete last.content_display;
       }
       // 上游已开始出块:重试等待结束,阶段行交还给后续 step/finish
       if (a.stepText.startsWith('正在重试')) a.stepText = '生成中…';
@@ -239,9 +255,47 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
       break;
     }
     case 'reasoning': {
-      // 思考正文增量(TMSHOW-1):该事件**只在任务侧发出**(后端 emit_reasoning 开关),
-      // 聊天侧不会收到。这里显式空操作而不是落到 default——穷尽性断言要求每个变体
-      // 都有分支,且「收到了也不该改聊天状态」这个意图必须写出来,不能靠兜底静默。
+      // 思考正文增量(Phase 2 · P2-2):实时累加到流式 assistant 气泡顶部可折叠思考块
+      const last = state.messages[state.messages.length - 1];
+      if (!last || last.role !== 'assistant' || (!last.streaming && last.id > 0)) {
+        state.messages.push({
+          id: -Date.now(),
+          role: 'assistant',
+          content: '',
+          reasoning: event.text,
+          extra: {},
+          streaming: true,
+        });
+      } else {
+        last.reasoning = (last.reasoning ?? '') + event.text;
+        last.streaming = true;
+      }
+      if (a.stepText.startsWith('正在重试')) a.stepText = '思考中…';
+      break;
+    }
+    case 'content_replace': {
+      // RP Flow 反思定点修正或重试清屏:即时替换当前流式气泡正文,无需等到 Finish
+      const last = state.messages[state.messages.length - 1];
+      if (last && last.role === 'assistant' && (last.id < 0 || last.streaming)) {
+        last.content = event.content;
+        delete last.content_display;
+        if (event.clear_thinking) {
+          last.reasoning = '';
+          if ('thinking' in last.extra) {
+            const nextExtra = { ...last.extra };
+            delete nextExtra.thinking;
+            last.extra = nextExtra;
+          }
+        }
+      } else if (event.content) {
+        state.messages.push({
+          id: -Date.now(),
+          role: 'assistant',
+          content: event.content,
+          extra: {},
+          streaming: true,
+        });
+      }
       break;
     }
     case 'interrupted': {
@@ -326,20 +380,18 @@ export function reduceSseEvent(state: SseStateSlice, event: SseEvent): SseStateC
       if (last && last.role === 'assistant') {
         last.content = event.content;
         last.streaming = false;
-        // 截断标记(可观测性问题①,2026-09-15):上游以 finish_reason=length 表示
-        // 触达 max_tokens,正文被腰斩。写入 extra.truncated 让消息气泡立即显示提示,
-        // 与后端落库的 extra.truncated 同键(as any 无关:extra 本就是可写 Record);
-        // 随后 loadHistory 回放会带上同一个键,刷新前后表现一致。
+        delete last.content_display;
+        const thinking = last.reasoning?.trim();
+        if (thinking) {
+          last.extra = { ...last.extra, thinking };
+        }
         if (event.finish_reason === 'length') {
           last.extra = { ...last.extra, truncated: true };
         }
-        // 错误/空回复(HTTP 错误、网络错误、服务端 error 的空 finish):无内容即无落库,
-        // 清理临时空消息,避免幽灵空气泡残留
-        if (!event.content && last.id < 0) {
+        if (!event.content && !thinking && last.id < 0) {
           state.messages.pop();
           changes.applyMvuOn = null;
         } else if (event.content) {
-          // 解析 UpdateVariable 块 → 更新变量树 + 持久化快照
           changes.applyMvuOn = last;
         }
       }

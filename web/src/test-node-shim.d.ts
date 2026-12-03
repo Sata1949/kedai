@@ -5,3 +5,20 @@
 declare module 'node:fs' {
   export function readFileSync(path: string | URL, encoding: 'utf8'): string;
 }
+
+declare module 'node:vm' {
+  export interface Context {
+    [key: string]: unknown;
+  }
+  export function createContext(contextObject?: Context): Context;
+  export function runInContext(
+    code: string,
+    contextifiedObject: Context,
+    options?: { timeout?: number },
+  ): unknown;
+  export class Script {
+    constructor(code: string);
+    runInContext(contextifiedObject: Context, options?: { timeout?: number }): unknown;
+  }
+  export default { createContext, runInContext, Script };
+}

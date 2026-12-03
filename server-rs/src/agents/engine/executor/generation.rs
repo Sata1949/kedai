@@ -232,7 +232,12 @@ pub(crate) async fn execute_generation(
                         return Ok(ExecutorResult { content, usage, interrupted: true, tool_calls, reasoning, finish_reason, self_heals: Vec::new(), budget_stopped: false, stop: None });
                     }
                 }
-                None => break,
+                None => {
+                    if generation_result.is_none() {
+                        generation_result = Some((&mut generate).await);
+                    }
+                    break;
+                }
             }
         }
         if generation_result.is_some() && chunk_rx.is_empty() {

@@ -65,13 +65,41 @@ pub(crate) fn safe_rel_path(p: &str) -> Result<String, String> {
     Ok(segs.join("/"))
 }
 
+/// 需要按会话自动隔离的角色剧情档案(避免同一角色的平行会话互相覆写大纲与人物关系)。
+const SESSION_SCOPED_ARCHIVE_FILES: [&str; 2] = ["大纲.md", "人物关系.md"];
+
+/// 解析角色文件区相对路径:先做 safe_rel_path 校验,对 `大纲.md` / `人物关系.md`
+/// 在聊天会话中自动映射到 `sessions/{session_id}/{name}`,确保跨会话完全隔离。
+pub(crate) fn resolve_character_file_rel(session_id: &str, rel: &str) -> Result<String, String> {
+    let norm = safe_rel_path(rel)?;
+    if SESSION_SCOPED_ARCHIVE_FILES.contains(&norm.as_str())
+        && !session_id.trim().is_empty()
+        && !session_id.starts_with("task:")
+    {
+        let safe_sid: String = session_id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if !safe_sid.is_empty() {
+            return Ok(format!("sessions/{safe_sid}/{norm}"));
+        }
+    }
+    Ok(norm)
+}
+
 /// 读文件区文件(不存在返回 Err)
 pub(super) fn read_file_checked(
     deps: &ToolDeps,
     ctx: &ToolContext,
     rel: &str,
 ) -> Result<String, String> {
-    let rel = safe_rel_path(rel)?;
+    let rel = resolve_character_file_rel(&ctx.session_id, rel)?;
     let path = character_file_root(deps, &ctx.character_id).join(&rel);
     std::fs::read_to_string(&path).map_err(|e| format!("读取文件 {rel} 失败: {e}"))
 }
@@ -83,7 +111,7 @@ pub(super) fn write_file_checked(
     rel: &str,
     content: &str,
 ) -> Result<String, String> {
-    let rel = safe_rel_path(rel)?;
+    let rel = resolve_character_file_rel(&ctx.session_id, rel)?;
     let root = character_file_root(deps, &ctx.character_id);
     let path = root.join(&rel);
     if let Some(parent) = path.parent() {

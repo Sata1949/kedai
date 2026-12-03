@@ -243,6 +243,39 @@ fn read_enabled(map: &Map<String, Value>) -> bool {
     true
 }
 
+/// 读取世界书条目 position:
+/// ST V2/V3 角色卡顶层常写遗留字符串 "before_char"/"after_char",
+/// 真实数字位(0..=4:before_char/after_char/before_AN/after_AN/at_depth)落在 extensions.position。
+/// 顶层已是显式数字时优先(含独立世界书与编辑写回);否则先取 extensions.position,再兜底顶层字符串。
+pub(super) fn read_entry_position(v: &Value) -> i64 {
+    if let Some(n) = v.get("position").and_then(|p| p.as_i64()) {
+        return n;
+    }
+    if let Some(ext_p) = v.get("extensions").and_then(|e| e.get("position")) {
+        if let Some(n) = ext_p.as_i64().filter(|n| (0..=4).contains(n)) {
+            return n;
+        }
+        if let Some(n) = ext_p
+            .as_str()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .filter(|n| (0..=4).contains(n))
+        {
+            return n;
+        }
+    }
+    if let Some(s) = v.get("position").and_then(|p| p.as_str()) {
+        return match s.trim() {
+            "before_char" | "0" => 0,
+            "after_char" | "top" | "1" => 1,
+            "normal" | "2" => 2,
+            "bottom" | "3" => 3,
+            "at_depth" | "4" => 4,
+            other => other.parse().unwrap_or(0),
+        };
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,5 +438,39 @@ mod tests {
         let e1 = entries.iter().find(|e| e.id == 1).unwrap();
         assert!(e1.constant, "无关键词条目 → 常驻");
         assert!(e1.role.is_none(), "role 缺失 → 自动");
+    }
+
+    /// C4: ST V2/V3 角色卡顶层 position 为遗留字符串("after_char"/"before_char"),
+    /// 真实数值位(0..=4)存于 extensions.position,必须优先读取 extensions.position
+    #[test]
+    fn reads_numeric_position_from_extensions_over_legacy_string() {
+        let raw = json!({
+            "entries": [
+                { "uid": 0, "content": "a", "position": "after_char", "extensions": { "position": 1 } },
+                { "uid": 1, "content": "b", "position": "after_char", "extensions": { "position": 3 } },
+                { "uid": 2, "content": "c", "position": "after_char", "extensions": { "position": 4 } },
+                { "uid": 3, "content": "d", "position": "before_char", "extensions": { "position": 0 } },
+                { "uid": 4, "content": "e", "position": "after_char", "extensions": { "position": "2" } },
+                { "uid": 5, "content": "f", "position": "after_char" },
+                { "uid": 6, "content": "g", "position": 2, "extensions": { "position": 4 } }
+            ]
+        });
+        let entries = crate::parsing::world_book::collect_entries(&raw);
+        let pos_of = |id: i64| entries.iter().find(|e| e.id == id).unwrap().position;
+        assert_eq!(pos_of(0), 1);
+        assert_eq!(pos_of(1), 3);
+        assert_eq!(pos_of(2), 4);
+        assert_eq!(pos_of(3), 0);
+        assert_eq!(pos_of(4), 2);
+        assert_eq!(
+            pos_of(5),
+            1,
+            "无 extensions.position 时 after_char 归 1 而非 4(at_depth)"
+        );
+        assert_eq!(
+            pos_of(6),
+            2,
+            "顶层显式数字优先于 extensions.position(编辑写回语义)"
+        );
     }
 }

@@ -56,6 +56,7 @@ pub(super) fn settings_json(s: &RuntimeSettings) -> Value {
         "embedding_dim": s.embedding_dim,
         "skill_progressive_disclosure": s.skill_progressive_disclosure,
         "undo_enabled": s.undo_enabled,
+        "emit_reasoning": s.emit_reasoning,
         "subagent_max_depth": s.subagent_max_depth,
         "subagent_max_concurrency": s.subagent_max_concurrency,
         "subagent_result_max_chars": s.subagent_result_max_chars,

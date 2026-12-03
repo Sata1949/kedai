@@ -9,6 +9,7 @@ import * as api from '../api';
 import type { AgentMode } from '../api';
 import { filterCommands, wordBeforeCursor } from './slashSuggest';
 import { useComposerDraftsStore } from '../stores/composerDrafts';
+import { showToast } from '../composables/useFeedback';
 
 const store = useAppStore();
 const { generating, stopping, currentCharacterId, currentSessionId, agentMode, authorizationMode, model, models } = storeToRefs(store);
@@ -67,19 +68,53 @@ const MODES: Array<{ key: AgentMode; label: string; title: string }> = [
 /** 附件 */
 const attachments = computed(() => draft.value.attachments);
 const fileInput = ref<HTMLInputElement | null>(null);
+const UNSUPPORTED_BINARY_EXT = /\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|exe|dll|bin)$/i;
+const composing = ref(false);
+
+function appendPickedFiles(files: File[]): void {
+  if (!files.length) return;
+  const accepted: File[] = [];
+  for (const f of files) {
+    if (f.size > 10 * 1024 * 1024) {
+      showToast(`文件「${f.name}」超过 10MB 限制`, 'error');
+      continue;
+    }
+    if (!isImage(f) && UNSUPPORTED_BINARY_EXT.test(f.name)) {
+      showToast(`暂不支持直接读取二进制文档「${f.name}」，请先转为纯文本/Markdown 或图片后再发送`, 'error');
+      continue;
+    }
+    accepted.push(f);
+  }
+  if (accepted.length) {
+    drafts.setChatAttachments(draft.value, [...attachments.value, ...accepted]);
+  }
+}
 
 function onFilePicked(e: Event): void {
   const input = e.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
   input.value = '';
-  if (!files.length) return;
-  for (const f of files) {
-    if (f.size > 10 * 1024 * 1024) {
-      alert(`文件「${f.name}」超过 10MB 限制`);
-      continue;
+  appendPickedFiles(files);
+}
+
+function onPaste(e: ClipboardEvent): void {
+  const items = Array.from(e.clipboardData?.items ?? []);
+  const imgs: File[] = [];
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const f = item.getAsFile();
+      if (f) imgs.push(f);
     }
-    drafts.setChatAttachments(draft.value, [...attachments.value, f]);
   }
+  if (imgs.length) {
+    e.preventDefault();
+    appendPickedFiles(imgs);
+  }
+}
+
+function onDropFiles(e: DragEvent): void {
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  if (files.length) appendPickedFiles(files);
 }
 
 function removeAttachment(index: number): void {
@@ -158,7 +193,8 @@ async function send(): Promise<void> {
         parts.push(`[图片: ${f.name}]`);
         sentFiles.push(f);
       } catch {
-        alert(`读取图片「${f.name}」失败，附件已保留，可重试`);
+        showToast(`读取图片「${f.name}」失败，已中止发送并保留草稿与附件，请重试`, 'error');
+        return;
       }
     }
     for (const f of files.filter((file) => !isImage(file))) {
@@ -173,7 +209,7 @@ async function send(): Promise<void> {
     drafts.acceptChatSend(source, originalText, sentFiles);
     releasePreviews(sentFiles);
   } catch (err) {
-    alert(`发送失败，草稿已保留：${err instanceof Error ? err.message : '读取附件或提交消息失败'}`);
+    showToast(`发送失败，草稿已保留：${err instanceof Error ? err.message : '读取附件或提交消息失败'}`, 'error');
   } finally {
     drafts.setSending(source, false);
   }
@@ -206,7 +242,7 @@ function onKeydown(e: KeyboardEvent): void {
       }
     }
   }
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing.value && e.keyCode !== 229) {
     e.preventDefault();
     void send();
   }
@@ -302,7 +338,7 @@ async function onModelChange(e: Event): Promise<void> {
   try {
     await store.switchModel(value);
   } catch (err) {
-    alert(`切换模型失败:${(err as Error).message}`);
+    showToast(`切换模型失败：${(err as Error).message}`, 'error');
   } finally {
     switchingModel.value = false;
   }
@@ -321,7 +357,7 @@ async function onModelChange(e: Event): Promise<void> {
     </div>
 
     <!-- 输入框 -->
-    <div class="sv-inputbox">
+    <div class="sv-inputbox" @dragover.prevent @drop.prevent="onDropFiles">
       <textarea
         ref="textareaRef"
         v-model="text"
@@ -329,6 +365,9 @@ async function onModelChange(e: Event): Promise<void> {
         :placeholder="composerPlaceholder"
         @input="updateSlashMenu"
         @blur="closeSlashMenu"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
+        @paste="onPaste"
         @keydown="onKeydown"
       />
 

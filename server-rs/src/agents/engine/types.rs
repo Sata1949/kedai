@@ -38,6 +38,9 @@ pub struct AgentRunRequest {
     /// 重生成锚点(阶段六 6f):非 None 时收尾原地更新该 assistant 消息行
     /// (旧内容并入 extra.swipes 版本数组),而不是新增一条消息。
     pub regenerate_assistant_id: Option<i64>,
+    /// 续写锚点(Phase 3 Continue):非 None 时跳过新增 user 消息,在目标末条
+    /// assistant 回复后无缝续写并原地追加回该消息行。
+    pub continue_assistant_id: Option<i64>,
 }
 
 /// 运行中的句柄(runs map 的值)
@@ -139,4 +142,8 @@ pub(super) struct RunContext<'a> {
     /// 本轮是否因 token 预算上限而停止工具循环(HB-1):步骤循环逐轮覆盖,
     /// 收尾据此在落库消息 extra 里写 budget_exceeded(刷新后仍能看出停止原因)。
     pub(super) budget_stopped: bool,
+    /// 本轮正文步累积的思考过程文本(Phase 2 · P2-2):收尾写入消息 extra.thinking 与 swipe 快照。
+    pub(super) last_thinking: String,
+    /// 延迟到 Finish 后执行的后台归档作业(Phase 2 · P1-3):避免 archive 步卡住玩家阅读与输入。
+    pub(super) deferred_archive: Option<super::DeferredArchive>,
 }

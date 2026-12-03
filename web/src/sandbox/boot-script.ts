@@ -1,5 +1,8 @@
 // boot-script.ts — 沙箱 boot 文档字符串生成(sandboxScript:变量快照/兼容 API/jQuery 子集/事件总线等沙箱内代码的代码生成)
 import type { MvuVariables } from '../mvu/variables';
+import { stripEsmSyntax } from '../utils/htmlCompat';
+import { LODASH_ZOD_SHIM_JS } from './lodash-zod-shim';
+import { TAVERN_COMPAT_SHIM_JS } from './tavern-compat-shim';
 import { CHANNEL, cloneData, type ContainerGeo, type ScriptSegment } from './protocol';
 
 /**
@@ -32,7 +35,9 @@ export function sandboxScript(
   controls: Array<Record<string, unknown>> = [],
 ): string {
   const segments = typeof code === 'string' ? null : code;
-  const escapedCode = segments === null ? (code as string).replace(/<\/script/gi, '<\\/script') : '';
+  // 剥离 ESM import/export(WuWa/小兔子/碧蓝航线 MVU Zod 脚本在经典沙箱中直接执行不再 SyntaxError)
+  const escapedCode =
+    segments === null ? stripEsmSyntax(code as string).replace(/<\/script/gi, '<\\/script') : '';
   const initialData = JSON.stringify(cloneData(variables)).replace(/</g, '\\u003c');
   const initialGlobals = JSON.stringify(cloneData(globals)).replace(/</g, '\\u003c');
   const initialStorage = JSON.stringify(cloneData(storage)).replace(/</g, '\\u003c');
@@ -44,7 +49,7 @@ export function sandboxScript(
   const initialShared = JSON.stringify(cloneData(sharedGlobals)).replace(/</g, '\\u003c');
   // 多段正文经 JSON 内联(< → < 转义双保险;段文本最终以 textContent 注入,不经 HTML 解析)
   const segmentsJson = JSON.stringify(
-    (segments ?? []).map((s) => ({ name: String(s?.name ?? ''), code: String(s?.code ?? '') })),
+    (segments ?? []).map((s) => ({ name: String(s?.name ?? ''), code: stripEsmSyntax(String(s?.code ?? '')) })),
   ).replace(/</g, '\\u003c');
   const runUserCode = segments === null
     // 单段(消息级):现行为不变,仅在 done 前挂共享桥首次 diff。
@@ -187,10 +192,10 @@ const __kdWrapTarget=(t)=>{
 const FORBIDDEN=new Set(['__proto__','constructor','prototype']);
 const pathGet=(obj,path)=>{if(path==='')return obj;const segs=path.split('.');if(segs.some(s=>FORBIDDEN.has(s)))return undefined;let cur=obj;for(const seg of segs){if(cur===null||cur===undefined)return undefined;if(typeof cur!=='object')return undefined;cur=cur[seg];}return cur;};
 const pathSet=(obj,path,value)=>{if(path===''){if(typeof value==='object'&&value!==null)Object.assign(obj,value);return;}const segs=path.split('.');if(segs.some(s=>FORBIDDEN.has(s)))return;let cur=obj;for(let i=0;i<segs.length-1;i++){const seg=segs[i];const next=cur[seg];const isIndex=/^\\d+$/.test(segs[i+1]);if(typeof next!=='object'||next===null){const created=isIndex?[]:{};cur[seg]=created;cur=created;}else{cur=next;}}cur[segs[segs.length-1]]=value;};
-// ---- lodash 子集(stat_data 叶子为 [新值,原因],_.get 自动取 [0]) ----
-// 镜像:此处 _.get 的解包段(Array.isArray(v)&&v.length>=1 → v[0])与
+// ---- lodash 扩展子集 + registerMvuSchema + z(Zod 轻桩),实现抽至 lodash-zod-shim.ts ----
+// 镜像:_.get 的解包段(Array.isArray(v)&&v.length>=1 → v[0])与
 // mvu/unwrap.ts 的 unwrapStatLeaf 语义同步,改动必须双侧同改。
-const _=Object.freeze({get:(obj,path,def)=>{let v=pathGet(obj,path);if(Array.isArray(v)&&v.length>=1)v=v[0];return v===undefined||v===null?def:v;},set:(obj,path,value)=>{pathSet(obj,path,value);return obj;}});
+${LODASH_ZOD_SHIM_JS}
 // ---- 兼容 API ----
 const waitGlobalInitialized=()=>Promise.resolve();
 const errorCatched=(fn)=>(...args)=>{try{return fn.apply(this,args);}catch(e){warn('脚本回调出错: '+(e&&e.message?e.message:e));}};
@@ -726,6 +731,7 @@ const Mvu=Object.freeze({
   on:eventOn,
   off:eventOff,
   emit:eventEmit,
+  updateVariablesWith:(updater,opts)=>updateVariablesWith(updater,opts),
 });
 const getAllVariables=()=>({stat_data:__kdStatView(),display_data:structuredClone(variables.display_data)});
 // ---- 酒馆变量 API(全局/消息两级):全局级持久化到宿主 localStorage(按角色),状态栏设置跨渲染保留 ----
@@ -748,7 +754,7 @@ const insertOrAssignVariables=function(vars,opts){
   return Promise.resolve();
 };
 // 挂到 window:作者脚本大量检查 window.eventOn / window.Mvu / typeof getVariables(const 不产生 window 属性)
-globalThis.$=$;globalThis.jQuery=$;globalThis._=_;
+globalThis.$=$;globalThis.jQuery=$;globalThis._=_;globalThis.z=z;globalThis.registerMvuSchema=registerMvuSchema;
 globalThis.Mvu=Mvu;globalThis.getAllVariables=getAllVariables;
 globalThis.getVariables=getVariables;globalThis.replaceVariables=replaceVariables;globalThis.insertOrAssignVariables=insertOrAssignVariables;
 globalThis.eventOn=eventOn;globalThis.eventOff=eventOff;globalThis.eventEmit=eventEmit;
@@ -789,6 +795,7 @@ rpc('audio-snapshot').then(function(v){
     ambient:C.ambient&&typeof C.ambient==='object'?C.ambient:__kdAudioEmpty()
   };
 }).catch(function(){});
+${TAVERN_COMPAT_SHIM_JS}
 const __kdAudioTitle=function(url){try{return decodeURIComponent(new URL(url).pathname.split('/').pop()||'')||url;}catch(e){return url;}};
 const TavernHelper=Object.freeze({
   playAudio:function(type,audio){send('audio',{op:'playAudio',args:[type,audio&&typeof audio==='object'?audio:null]});},
@@ -804,11 +811,23 @@ const TavernHelper=Object.freeze({
   eventOn:eventOn,
   eventOff:eventOff,
   eventEmit:eventEmit,
+  // ---- 变量、脚本按钮、世界书与消息桥(C9 补齐) ----
+  getVariables:getVariables,
+  replaceVariables:replaceVariables,
+  insertOrAssignVariables:insertOrAssignVariables,
+  updateVariablesWith:updateVariablesWith,
+  getButtonEvent:getButtonEvent,
+  getScriptButtons:getScriptButtons,
+  appendInexistentScriptButtons:appendInexistentScriptButtons,
+  replaceScriptButtons:replaceScriptButtons,
+  getLastMessageId:getLastMessageId,
+  setChatMessages:setChatMessages,
+  getTokenCountAsync:getTokenCountAsync,
+  generateRaw:generateRaw,
   // ---- 世界书(经宿主 RPC 读/写角色内嵌 character_book;写仅放行 uid+enabled 白名单) ----
-  // getCurrentCharPrimaryLorebook 是同步接口:主世界书名随 boot 下发(__KD_LOREBOOK__),
-  // 与 kedai 资源帧 shim 的 getCharWorldbookNames 同源(角色卡内嵌世界书即主世界书)
   getCurrentCharPrimaryLorebook:function(){return __KD_LOREBOOK__;},
   getCharWorldbookNames:function(){return __KD_LOREBOOK__?{primary:__KD_LOREBOOK__,additional:[]}:null;},
+  getCharLorebooks:getCharLorebooks,
   getLorebookEntries:function(name){if(!__KD_LOREBOOK__||String(name)!==__KD_LOREBOOK__)return Promise.resolve(null);return rpc('lorebook-entries',String(name));},
   getWorldbook:function(name){return this.getLorebookEntries(name);},
   setLorebookEntries:function(name,list){if(!__KD_LOREBOOK__||String(name)!==__KD_LOREBOOK__)return Promise.resolve(false);return rpc('lorebook-set',String(name),Array.isArray(list)?list:[]);},

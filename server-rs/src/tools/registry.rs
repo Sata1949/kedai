@@ -353,13 +353,7 @@ impl ToolRegistry {
         let args: Value = serde_json::from_str(args_json).map_err(|e| {
             format!("工具 \"{name}\" 参数解析失败({e}):{args_json}。下一步:改为合法 JSON 对象,键名与类型对照工具定义的 parameters")
         })?;
-        // 批次 6.1 回退快照(两段式):写工具执行前取逆操作负载暂存;执行成功 commit
-        // 落库,失败 discard 丢弃。快照构建含角色文件区文件读取与同步 DB 查询,
-        // 经 spawn_blocking 挪出 tokio worker(B-1:消除 async 热路径同步 IO);
-        // 构建失败/任务取消返回 None——快照 best-effort,绝不挡工具执行。
-        // undo_enabled 开关在 UndoService 内读取(全局开关,直接读基础值)。
-        // 批 D-1:调用身份(run_id/call_id)随快照落库,commit 成功后把快照 id
-        // 回传给引擎(工具结果事件与 tool_calls 绑定列共用同一 id)。
+        // 批次 6.1 回退快照(两段式):写工具执行前取快照暂存,成功 commit,失败 discard。
         let stager = match self.undo.get() {
             Some(undo) => {
                 let undo = undo.clone();
@@ -397,18 +391,24 @@ impl ToolRegistry {
                 ));
             }
         };
-        // 执行成功:补记执行后信息并落库(须在下方截断之前,截断后输出不再是合法 JSON);
-        // 落库成功返回快照 id(批 D-1),失败/无快照为 None
         let snapshot_id = match stager {
             Some(s) => s.commit(&output),
             None => None,
         };
-        // 超长结果截断(保留字节计数元数据,调用方按字符串回填模型/前端)
+        // 剥离仅供 UndoService 消费的内部 _undo 元数据,避免旧正文泄露进 LLM/SSE
+        let output = if name == "worldbook_update" {
+            serde_json::from_str::<Value>(&output)
+                .ok()
+                .and_then(|mut v| {
+                    v.as_object_mut()?.remove("_undo");
+                    Some(v.to_string())
+                })
+                .unwrap_or(output)
+        } else {
+            output
+        };
         if output.len() > MAX_TOOL_OUTPUT_BYTES {
-            // **保头 + 保尾**(批次 2 HARNESS3-4):工具结果的结论在尾部(构建日志、错误清单)。
-            // 这一层与 exec 层的 32K **字符**预算是两层:CJK 下内层结果可达 ~98KB > 本层 64KB,
-            // 若本层仍只保前缀,内层辛苦留下的尾部会在这里被二次切掉
-            // (对照用例:`services/exec/mod.rs::truncate_budget_under_multibyte_worst_case`)。
+            // 保头 + 保尾截断(64KB 上限,兼容 CJK 多字节边界)
             let tail_bytes = MAX_TOOL_OUTPUT_BYTES / 4;
             let head_bytes = MAX_TOOL_OUTPUT_BYTES - tail_bytes;
             let mut head_cut = head_bytes;

@@ -50,11 +50,19 @@ export interface RegexScript {
   find_regex: string;
   replace_string: string;
   markdown_only: boolean;
+  /** promptOnly=true 表示仅作用于发往 LLM 的提示词,不作用于前端显示渲染 */
+  prompt_only?: boolean;
   enabled: boolean;
   /** 酒馆楼层深度下限:仅对深度 >= min_depth 的消息生效(0 = 最新一条);缺省不限 */
   min_depth?: number | null;
   /** 酒馆楼层深度上限:仅对深度 <= max_depth 的消息生效;缺省不限 */
   max_depth?: number | null;
+  /** ST 作用位点:1=用户输入, 2=AI输出, 5=世界书;缺省/空数组不限 */
+  placement?: number[];
+  /** ST 正则宏替换模式:0=无, 1=原文, 2=转义 */
+  substitute_regex?: number;
+  /** ST 捕获组/匹配文本插值前剥除的子串列表 */
+  trim_strings?: string[];
 }
 
 export interface SessionInfo {

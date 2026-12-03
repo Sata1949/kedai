@@ -286,6 +286,25 @@ describe('C-2A 任务面板拆分', () => {
     expect(wrapper.text()).toContain('任务执行中');
   });
 
+  it('TaskStatusPanel:planned 态展示去审批，终态展示重跑并二次确认', async () => {
+    const planned = makeDetail({}, { status: 'planned', task_mode: 'plan' });
+    seed(planned);
+    const wPlanned = mount(TaskStatusPanel, { props: { detail: planned, running: false } });
+    expect(wPlanned.text()).toContain('去审批');
+    expect(wPlanned.find('button[title="执行(重新)此任务"]').exists()).toBe(false);
+
+    const done = makeDetail({}, { status: 'done', task_mode: 'solo' });
+    const store = seed(done);
+    store.runTask = vi.fn().mockResolvedValue(undefined);
+    const wDone = mount(TaskStatusPanel, { props: { detail: done, running: false } });
+    const rerun = wDone.findAll('button').find((b) => b.text().includes('重跑'));
+    expect(rerun).toBeTruthy();
+    await rerun?.trigger('click');
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('从头重新执行'));
+    expect(store.runTask).toHaveBeenCalledWith('t1');
+  });
+
   it('TaskBoardEmpty:渲染空态与执行设置,按钮打开侧栏', async () => {
     setActivePinia(createPinia());
     const store = useAppStore();
@@ -296,7 +315,21 @@ describe('C-2A 任务面板拆分', () => {
     const wrapper = mount(TaskBoardEmpty);
     expect(wrapper.text()).toContain('把目标交给 Kedai');
     expect(wrapper.text()).toContain('我的流程');
-    await wrapper.find('button').trigger('click');
+    await wrapper.find('.sv-task-start-actions button').trigger('click');
     expect(store.openSidebar).toHaveBeenCalled();
+  });
+
+  it('TaskBoardEmpty:居中发起台可直接创建并执行任务', async () => {
+    setActivePinia(createPinia());
+    const store = useAppStore();
+    store.createTask = vi.fn().mockResolvedValue({ id: 't-new' });
+    store.runTask = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(TaskBoardEmpty);
+    const ta = wrapper.find('.sv-task-hero-input');
+    await ta.setValue('重构登录模块');
+    await wrapper.find('.sv-task-hero-actions .sv-btn.primary').trigger('click');
+    await flushPromises();
+    expect(store.createTask).toHaveBeenCalledWith('重构登录模块', undefined, undefined);
+    expect(store.runTask).toHaveBeenCalledWith('t-new');
   });
 });

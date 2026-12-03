@@ -7,6 +7,7 @@ import { ref, computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
 import * as api from '../api';
+import { useDialogFocus } from '../composables/useDialogFocus';
 
 const store = useAppStore();
 const { quickReplies } = storeToRefs(store);
@@ -21,9 +22,11 @@ const msg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
 const enabledCount = computed(() => drafts.value.filter((d) => d.enabled && d.content.trim()).length);
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.quickRepliesOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 function newDraft(): api.QuickReplyRecord {
   const minId = drafts.value.reduce((m, d) => Math.min(m, d.id), 0);
@@ -100,7 +103,7 @@ async function load(): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal wb-modal">
       <!-- 头部 -->
       <div class="sv-modal-head">

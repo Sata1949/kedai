@@ -415,4 +415,57 @@ describe('retry 事件与 retryable 消费(HB-4)', () => {
     });
     expect(current.agent.retryable).toBe(false);
   });
+
+  it('原地重生成(正 id + streaming)收到反思重试与 token 时清除旧 content_display 与正文', () => {
+    const current = state();
+    current.messages.push({
+      id: 42,
+      role: 'assistant',
+      content: '第一次草稿',
+      content_display: '陈旧宏展示',
+      extra: {},
+      streaming: true,
+    });
+    reduceSseEvent(current, { type: 'step', step: '重新生成' });
+    expect(current.messages[0].content).toBe('');
+    expect(current.messages[0].content_display).toBeUndefined();
+
+    current.messages[0].content_display = '残留展示';
+    reduceSseEvent(current, { type: 'token', text: '新片段' });
+    expect(current.messages[0].content).toBe('新片段');
+    expect(current.messages[0].content_display).toBeUndefined();
+  });
+
+  it('reasoning 实时累加到流式气泡并在 finish 落入 extra.thinking,content_replace 按标志替换或清思考', () => {
+    const current = state();
+    reduceSseEvent(current, { type: 'reasoning', text: '第一步思考' });
+    reduceSseEvent(current, { type: 'reasoning', text: '·第二步' });
+    expect(current.messages).toHaveLength(1);
+    expect(current.messages[0].streaming).toBe(true);
+    expect(current.messages[0].reasoning).toBe('第一步思考·第二步');
+
+    reduceSseEvent(current, { type: 'token', text: '初稿正文' });
+    expect(current.messages[0].content).toBe('初稿正文');
+
+    // 反思定点修正:替换正文但保留原思考
+    reduceSseEvent(current, { type: 'content_replace', content: '修正后正文' });
+    expect(current.messages[0].content).toBe('修正后正文');
+    expect(current.messages[0].reasoning).toBe('第一步思考·第二步');
+
+    // 回退重试清屏:同步清空思考
+    reduceSseEvent(current, { type: 'content_replace', content: '', clear_thinking: true });
+    expect(current.messages[0].content).toBe('');
+    expect(current.messages[0].reasoning).toBe('');
+
+    reduceSseEvent(current, { type: 'reasoning', text: '新思考' });
+    reduceSseEvent(current, { type: 'finish', content: '最终定稿', usage: zeroUsage() });
+    expect(current.messages[0].content).toBe('最终定稿');
+    expect(current.messages[0].extra.thinking).toBe('新思考');
+
+    // 后台延迟归档状态标志跟踪
+    reduceSseEvent(current, { type: 'step', step: '归档与词条同步中…' });
+    expect(current.agent.archiving).toBe(true);
+    reduceSseEvent(current, { type: 'step', step: '归档与词条同步完成' });
+    expect(current.agent.archiving).toBe(false);
+  });
 });

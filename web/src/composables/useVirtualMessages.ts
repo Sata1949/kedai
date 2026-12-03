@@ -201,13 +201,17 @@ export function useVirtualMessages(opts: UseVirtualMessagesOptions) {
 
   const enabled = computed(() => state.isEnabled(opts.messages.value.length));
 
-  // 条数窗口需要 id → 下标映射,而下标随消息增删变化。按数组引用记忆化:同一列表快照
-  // 内无论 isActive 被调用多少次(每行一次)都只重建一次映射。
-  let orderOwner: unknown = null;
+  // 条数窗口需要 id → 下标映射,而下标随消息增删变化。按 (长度, 首id, 尾id) 签名记忆化:
+  // 此前仅比对数组引用(orderOwner === opts.messages.value),store 原地 push 新消息时引用不变,
+  // 导致 order 永不更新、新行条数窗口与边界重算失效。
+  let orderSig = '';
   function syncOrderIfNeeded(): void {
-    if (orderOwner === opts.messages.value) return;
-    orderOwner = opts.messages.value;
-    state.syncOrder(opts.messages.value.map((m) => m.id));
+    const arr = opts.messages.value;
+    const len = arr.length;
+    const sig = len === 0 ? '0' : `${len}:${String(arr[0].id)}:${String(arr[len - 1].id)}`;
+    if (orderSig === sig) return;
+    orderSig = sig;
+    state.syncOrder(arr.map((m) => m.id));
   }
 
   /** 该行是否真实挂载(模板每行调用;依赖 reactive visible 集合,精准重渲染) */
@@ -241,6 +245,12 @@ export function useVirtualMessages(opts: UseVirtualMessagesOptions) {
   }
 
   function handleEntries(entries: IntersectionObserverEntry[]): void {
+    const scroller = opts.scrollArea.value;
+    const prevScrollHeight = scroller ? scroller.scrollHeight : 0;
+    const prevScrollTop = scroller ? scroller.scrollTop : 0;
+    const pinnedBottom = scroller
+      ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 80
+      : false;
     let changed = false;
     for (const entry of entries) {
       const el = entry.target as HTMLElement;
@@ -257,8 +267,16 @@ export function useVirtualMessages(opts: UseVirtualMessagesOptions) {
         changed = true;
       }
     }
-    // 占位↔真实切换后,新挂载的消息可能含资源卡片/渲染面板/脚本容器,通知父组件补跑
-    if (changed) void nextTick(() => opts.onRowsChanged?.());
+    // 占位↔真实切换后:若用户在上方阅读且上方高度变化,补偿 scrollTop 防画面跳动,再补跑脚本/面板水合
+    if (changed) {
+      void nextTick(() => {
+        if (scroller && !pinnedBottom && prevScrollTop > 0 && prevScrollHeight > 0) {
+          const delta = scroller.scrollHeight - prevScrollHeight;
+          if (delta !== 0) scroller.scrollTop = Math.max(0, prevScrollTop + delta);
+        }
+        opts.onRowsChanged?.();
+      });
+    }
   }
 
   /** 模板行 ref 回调:登记/注销行元素并纳入观察(占位与真实行共用) */

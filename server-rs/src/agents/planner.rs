@@ -123,7 +123,7 @@ pub const DRAFT_PROMPT: &str = "【本步指令·草稿】为 {{char}} 的下一
 /// (绿灯=触发条目可更新;蓝灯=常驻条目不改写,改为新建绿灯条目)。
 pub const ARCHIVE_PROMPT: &str = "【本步指令·归档与同步】本步不面向用户,不要输出给用户看的正文。\
      按顺序处理,无变化就跳过(不要为打卡而写入):\
-     ① 用 read(type=file) 查看角色文件区的 大纲.md 与 人物关系.md(不存在则用 create 新建);\
+     ① 用 read(type=file) 查看角色文件区的 大纲.md 与 人物关系.md(系统已按当前会话自动隔离,不存在则用 create 新建);\
      依据本轮正文只更新有变化的部分——大纲.md 记剧情主线与当前进展,人物关系.md 记角色关系与状态变化;\
      保持精炼(每次增量几十字以内),不要复述全文。\
      ② 若本轮剧情推演导致角色设定或世界观发生变化:先用 read(type=world_book) 查看相关条目,\
@@ -170,39 +170,128 @@ pub fn make_custom_plan(steps: &[PlanStep]) -> Result<Plan, String> {
     })
 }
 
-/// 判断输入是否像计算式:明确「计算」指令、含数字的「算一下」口语,或数字+运算符算式。
-/// 「算一下」不再无条件触发——口语如「算一下我欠你多少人情」不含数字,不应打断角色扮演。
+/// 判断输入是否像计算式(角色扮演防误触发):
+/// - 仅在「明确计算指令(计算/算一下) + 含真实算式」或「整句为纯粹四则算式」时触发;
+/// - 日期(2026-05-01 / 2026/05/01 / 05-01)、范围/编号/血量比(8-9 点、3-201、80/100、3/4)
+///   与普通口语/叙事(如「精于计算」「计算机」「算一下我欠你多少人情」)一律不触发,
+///   避免在 fast/deep 角色扮演模式中插入破坏沉浸感的计算器侧栏。
 pub fn looks_like_calculation(input: &str) -> bool {
-    // 明确的「计算」指令:直接触发
-    if input.contains("计算") {
-        return true;
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return false;
     }
-    // 「算一下」等口语:仅当句中同时含数字才触发(避免「算一下我欠你多少人情」误判)
-    if input.contains("算一下") && input.bytes().any(|b| b.is_ascii_digit()) {
-        return true;
+    // 1) 明确计算指令:「算一下」或非「计算机」语境下的「计算」,且剥除日期后存在有效算式
+    let has_calc_word =
+        trimmed.contains("算一下") || trimmed.replace("计算机", "").contains("计算");
+    if has_calc_word {
+        let without_dates = strip_date_tokens(trimmed);
+        return regex_multi_expr(&without_dates).is_some();
     }
-    // 其余:数字+运算符 的算式
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            // 找到数字后,跳过它及空白,看是否跟运算符
-            let mut j = i;
-            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b'.') {
-                j += 1;
+    // 2) 无指令词时,仅接受「整句就是纯粹四则算式」(允许末尾带 = / ? / ？),
+    //    普通叙事里夹杂的日期、区间(10-20分钟)、比分/血量(80/100)绝不触发。
+    let core = trimmed
+        .trim_end_matches(['=', '?', '？', '。', ' ', '\t', '　'])
+        .trim();
+    if core.is_empty() || is_date_like(core) {
+        return false;
+    }
+    if !core.bytes().all(|b| {
+        b.is_ascii_digit()
+            || matches!(
+                b,
+                b'.' | b'+' | b'-' | b'*' | b'/' | b'(' | b')' | b' ' | b'\t'
+            )
+    }) {
+        return false;
+    }
+    let compact: String = core.chars().filter(|c| !c.is_whitespace()).collect();
+    regex_multi_expr(&compact).is_some_and(|m| m == compact)
+}
+
+/// 判断紧凑串是否形如常见日期(YYYY-MM-DD / YYYY/MM/DD / 0M-DD / 0M/DD),避免误当减法/除法。
+fn is_date_like(s: &str) -> bool {
+    let s = s.trim();
+    for sep in ['-', '/'] {
+        let parts: Vec<&str> = s.split(sep).collect();
+        if parts.len() == 3
+            && parts[0].len() == 4
+            && (1..=2).contains(&parts[1].len())
+            && (1..=2).contains(&parts[2].len())
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            if let (Ok(m), Ok(d)) = (parts[1].parse::<u32>(), parts[2].parse::<u32>()) {
+                if (1..=12).contains(&m) && (1..=31).contains(&d) {
+                    return true;
+                }
             }
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
+        }
+        // 带前导零的两段式日期(如 05-01 / 05/01)
+        if parts.len() == 2
+            && parts[0].len() == 2
+            && parts[1].len() == 2
+            && (parts[0].starts_with('0') || parts[1].starts_with('0'))
+            && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            if let (Ok(m), Ok(d)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                if (1..=12).contains(&m) && (1..=31).contains(&d) {
+                    return true;
+                }
             }
-            if j < bytes.len() && matches!(bytes[j], b'+' | b'-' | b'*' | b'/') {
-                return true;
-            }
-            i = j;
-        } else {
-            i += 1;
         }
     }
     false
+}
+
+/// 将文本中的 YYYY-MM-DD / YYYY/MM/DD 日期片段替换为空格,防止「算一下 2026-05-01 是周几」误触发。
+fn strip_date_tokens(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(len) = match_date_prefix(&bytes[i..]) {
+            out.push(' ');
+            i += len;
+            continue;
+        }
+        let ch = input[i..].chars().next().expect("i in bounds");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// 若 slice 头部是 YYYY-MM-DD 或 YYYY/MM/DD(1-2 位月/日),返回其字节长度。
+fn match_date_prefix(s: &[u8]) -> Option<usize> {
+    if s.len() < 8 || !s[..4].iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let sep = s[4];
+    if sep != b'-' && sep != b'/' {
+        return None;
+    }
+    let mut j = 5;
+    let m_start = j;
+    while j < s.len() && s[j].is_ascii_digit() && j - m_start < 2 {
+        j += 1;
+    }
+    let m_len = j - m_start;
+    if m_len == 0 || j >= s.len() || s[j] != sep {
+        return None;
+    }
+    let m: u32 = std::str::from_utf8(&s[m_start..j]).ok()?.parse().ok()?;
+    j += 1;
+    let d_start = j;
+    while j < s.len() && s[j].is_ascii_digit() && j - d_start < 2 {
+        j += 1;
+    }
+    let d_len = j - d_start;
+    if d_len == 0 || (j < s.len() && s[j].is_ascii_digit()) {
+        return None;
+    }
+    let d: u32 = std::str::from_utf8(&s[d_start..j]).ok()?.parse().ok()?;
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then_some(j)
 }
 
 /// 提取计算表达式:去掉中文词/问号/句号后,匹配加减乘除表达式,去空格返回
@@ -417,12 +506,40 @@ mod tests {
         assert!(looks_like_calculation("帮我算一下 12*34"));
         assert!(looks_like_calculation("计算 1 + 2"));
         assert!(looks_like_calculation("1+2"));
+        assert!(looks_like_calculation("(1+2)*3"));
+        assert!(looks_like_calculation("12.5 * 2 = ?"));
         assert!(!looks_like_calculation("你好世界"));
         // 口语「算一下」无数字:不触发(避免打断角色扮演)
         assert!(!looks_like_calculation("算一下我欠你多少人情"));
         assert!(!looks_like_calculation("你算一下这事该怎么办"));
-        // 口语「算一下」含数字:触发
+        // 口语「算一下」含算式:触发
         assert!(looks_like_calculation("帮我算一下 12*34 等于多少"));
+    }
+
+    /// P0-6:角色扮演中的日期、区间、比分/血量与普通叙事不得误触发计算器
+    #[test]
+    fn looks_like_calculation_ignores_dates_and_rp_prose() {
+        for prose in [
+            "2026-05-01",
+            "2026/05/01",
+            "05-01",
+            "05/01",
+            "今天是 2026-05-01，我们去赏花吧",
+            "晚上 8-9 点在 3-201 房间见",
+            "大概需要 10-20 分钟",
+            "我的血量还剩 80/100，准备迎战",
+            "桌上有 3/4 瓶红酒",
+            "他是个精于计算的人，从不吃亏",
+            "她的计算机型号是 X1-2026",
+            "帮我算一下 2026-05-01 是星期几",
+            "算一下这 3 个人谁先来",
+            "电话是 010-12345678",
+        ] {
+            assert!(
+                !looks_like_calculation(prose),
+                "日期或普通 RP 叙事不应触发计算器: {prose}"
+            );
+        }
     }
 
     #[test]

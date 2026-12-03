@@ -1,14 +1,37 @@
 <script setup lang="ts">
 // 角色模式中栏:搜索 / 空态 / 角色列表 / 长按与右键菜单（C-2A，2026-10-25）。
 // 点击选中、长按等价右键；提示词编辑交给 CharacterPromptEditor，删除仍走 store action。
-import { ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
+import { askConfirm } from '../../composables/useFeedback';
 import CharacterPromptEditor from './CharacterPromptEditor.vue';
 import type { CharacterRecord } from '../../api';
 
 const store = useAppStore();
-const { filteredCharacters, characters, currentCharacterId } = storeToRefs(store);
+const { filteredCharacters, characters, currentCharacterId, pinnedCharacterIds, characterSortMode } = storeToRefs(store);
+
+const pinnedSet = computed(() => new Set(pinnedCharacterIds.value));
+const SORT_LABELS: Record<'default' | 'name' | 'recent', string> = {
+  default: '默认排序',
+  name: '按名称',
+  recent: '最近导入',
+};
+const sortOrderCycle: Array<'default' | 'name' | 'recent'> = ['default', 'name', 'recent'];
+function cycleSortMode(): void {
+  const idx = sortOrderCycle.indexOf(characterSortMode.value);
+  const next = sortOrderCycle[(idx + 1) % sortOrderCycle.length];
+  store.setCharacterSortMode(next);
+}
+
+function togglePinChar(c: CharacterRecord): void {
+  store.togglePinCharacter(c.id);
+  closeCtx();
+}
+
+onUnmounted(() => {
+  cancelLongPress();
+});
 
 /** 角色搜索框只读 store + action 写入;纯 UI 过滤草稿,无持久化。 */
 function onSearchInput(ev: Event): void {
@@ -113,22 +136,38 @@ function openPromptEditor(c: CharacterRecord): void {
 }
 
 // ===== 删除角色 =====
-function deleteChar(c: CharacterRecord): void {
+async function deleteChar(c: CharacterRecord): Promise<void> {
   closeCtx();
-  if (!confirm(`确定删除角色「${c.chara_name}」?其会话与消息将一并删除。`)) return;
+  const ok = await askConfirm({
+    title: '删除角色',
+    message: `确定删除角色「${c.chara_name}」？其会话与消息将一并删除。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   void store.deleteCharacter(c.id);
 }
 </script>
 
 <template>
   <div class="min-h-0 flex-1 flex flex-col">
-    <input
-      :value="store.searchQuery"
-      type="text"
-      placeholder="搜索角色..."
-      class="sv-search"
-      @input="onSearchInput"
-    />
+    <div class="sv-char-toolbar">
+      <input
+        :value="store.searchQuery"
+        type="text"
+        placeholder="搜索角色..."
+        class="sv-search sv-char-search"
+        @input="onSearchInput"
+      />
+      <button
+        type="button"
+        class="sv-char-sort-btn"
+        :title="`切换排序（当前：${SORT_LABELS[characterSortMode]}）`"
+        @click="cycleSortMode"
+      >
+        {{ SORT_LABELS[characterSortMode] }}
+      </button>
+    </div>
 
     <div v-if="characters.length === 0" class="sv-empty compact">
       <div class="sv-empty-geo mb10">
@@ -157,7 +196,10 @@ function deleteChar(c: CharacterRecord): void {
           <template v-else>{{ c.chara_name.charAt(0) }}</template>
         </span>
         <span class="min-w-0 flex-1">
-          <span class="sv-char-name">{{ c.chara_name }}</span>
+          <span class="sv-char-name-row">
+            <span class="sv-char-name">{{ c.chara_name }}</span>
+            <span v-if="pinnedSet.has(c.id)" class="sv-char-pin" title="已置顶">置顶</span>
+          </span>
           <span class="sv-char-desc">{{ c.description || '无提示词' }}</span>
         </span>
       </button>
@@ -187,6 +229,13 @@ function deleteChar(c: CharacterRecord): void {
             </svg>
             编辑提示词
           </button>
+          <button class="sv-ctx-item" @click="togglePinChar(ctxMenu.char)">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 17v5" />
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+            </svg>
+            {{ pinnedSet.has(ctxMenu.char.id) ? '取消置顶' : '置顶角色' }}
+          </button>
           <button class="sv-ctx-item danger" @click="deleteChar(ctxMenu.char)">
             <svg viewBox="0 0 24 24">
               <path d="M3 6h18" />
@@ -211,6 +260,45 @@ function deleteChar(c: CharacterRecord): void {
 </template>
 
 <style scoped>
+.sv-char-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-2);
+}
+.sv-char-search {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.sv-char-sort-btn {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
+  border: var(--bw) solid var(--sv-line-strong);
+  background: var(--sv-white);
+  color: var(--sv-ink-soft);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.sv-char-sort-btn:hover {
+  border-color: var(--sv-ink);
+  color: var(--sv-ink);
+}
+.sv-char-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.sv-char-pin {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--sv-ink);
+  color: var(--sv-ink);
+  line-height: 1.3;
+}
 /* 角色区引导(UIPOL-2/A4):只在列表有内容时出现,补住「角色区下半截一片空地」的失重感。
    语气与任务历史空态一致——次级灰 + 12px,不做卡片、不加边框,避免与真实条目抢注意力。 */
 .sv-char-empty {

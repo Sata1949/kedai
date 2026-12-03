@@ -6,12 +6,21 @@
 // 对象/数组,而非只认顶层数组(后端 read_tavern_helper 只认数组,会静默丢弃该形态)。
 import type { RegexScript } from './api/types';
 
+/** 卡级脚本声明的按钮项(酒馆助手 script.button.buttons) */
+export interface CardScriptButton {
+  name: string;
+  visible: boolean;
+  scriptName?: string;
+}
+
 /** 卡级脚本节点(酒馆助手 script 库条目) */
 export interface CardScript {
   id: string;
   name: string;
   content: string;
   enabled: boolean;
+  /** 静态声明的脚本按钮(可选;未声明或 button.enabled===false 时省略) */
+  buttons?: CardScriptButton[];
 }
 
 /** 判定节点是否像脚本:显式 type:'script',或 name+content 字符串对且带脚本特征键
@@ -24,17 +33,38 @@ function isScriptNode(v: unknown): v is Record<string, unknown> {
   return hasScriptKeys && typeof o.name === 'string' && typeof o.content === 'string' && o.content.length > 0;
 }
 
+/** 提取脚本节点静态声明的按钮列表(button.enabled !== false && Array.isArray(button.buttons)) */
+function extractButtons(o: Record<string, unknown>, scriptName: string): CardScriptButton[] | undefined {
+  const btn = o.button;
+  if (!btn || typeof btn !== 'object' || Array.isArray(btn)) return undefined;
+  const b = btn as { enabled?: unknown; buttons?: unknown };
+  if (b.enabled === false || !Array.isArray(b.buttons)) return undefined;
+  const out: CardScriptButton[] = [];
+  for (const item of b.buttons) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { name?: unknown; visible?: unknown };
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!name) continue;
+    out.push({ name, visible: rec.visible !== false, scriptName: scriptName || undefined });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** 递归拉平嵌套对象/数组,按键序稳定输出(数字键按数值序,与数组序一致) */
 function flatten(node: unknown, out: CardScript[], depth: number): void {
   if (depth > 8 || node === null || node === undefined) return;
   if (isScriptNode(node)) {
     const o = node as Record<string, unknown>;
-    out.push({
+    const name = typeof o.name === 'string' ? o.name : '';
+    const buttons = extractButtons(o, name);
+    const script: CardScript = {
       id: typeof o.id === 'string' ? o.id : `cs-${out.length}`,
-      name: typeof o.name === 'string' ? o.name : '',
+      name,
       content: String(o.content),
       enabled: o.enabled !== false && (o as { disabled?: unknown }).disabled !== true,
-    });
+    };
+    if (buttons) script.buttons = buttons;
+    out.push(script);
     return;
   }
   if (Array.isArray(node)) {
@@ -86,6 +116,21 @@ export function cardScriptCanonical(scripts: CardScript[]): Array<Record<string,
 export function enabledCardScriptsOf(detail: { data_raw?: unknown } | null | undefined): CardScript[] {
   const raw = detail?.data_raw as Record<string, unknown> | undefined;
   return collectCardScripts(raw).filter((s) => s.enabled && s.content.trim().length > 0);
+}
+
+/** 收集启用卡级脚本静态声明的可见按钮(按 name 去重) */
+export function visibleCardScriptButtonsOf(scripts: readonly CardScript[]): CardScriptButton[] {
+  const seen = new Set<string>();
+  const out: CardScriptButton[] = [];
+  for (const s of scripts) {
+    if (!s.enabled || !s.buttons) continue;
+    for (const b of s.buttons) {
+      if (!b.visible || seen.has(b.name)) continue;
+      seen.add(b.name);
+      out.push(b);
+    }
+  }
+  return out;
 }
 
 // 仅 re-export 类型,避免调用方多 import

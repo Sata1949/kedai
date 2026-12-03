@@ -325,8 +325,8 @@ export const useGenSettingsStore = defineStore('app.genSettings', () => {
   /** 设置加载失败信息(空 = 无错误)。此前 catch 全静默,失败与「切模式没生效」在界面上无法区分。 */
   const settingsError = ref('');
   const searchEndpoint = ref('');
-  /** mvu 变量状态注入位置(system / user_tail) */
-  const mvuVarsPosition = ref<'system' | 'user_tail'>('system');
+  /** mvu 变量状态注入位置(user_tail 默认缓存友好 / system 兼容) */
+  const mvuVarsPosition = ref<'system' | 'user_tail'>('user_tail');
   /** 反思提示词(空 = 机械规则检查;非空 = 反思步骤调用 LLM 判定) */
   const reflectPrompt = ref('');
   /** 复杂模式预设尾部提示词(空 = 禁用;位置0 尾部) */
@@ -403,7 +403,7 @@ export const useGenSettingsStore = defineStore('app.genSettings', () => {
       typeof s.mvu_temperature === 'number' ? String(s.mvu_temperature) : '';
     agentSystemPrompt.value = s.agent_system_prompt ?? '';
     searchEndpoint.value = s.search_endpoint ?? '';
-    mvuVarsPosition.value = (s.mvu_vars_position ?? 'system') as 'system' | 'user_tail';
+    mvuVarsPosition.value = (s.mvu_vars_position ?? 'user_tail') as 'system' | 'user_tail';
     reflectPrompt.value = s.reflect_prompt ?? '';
     presetTailPrompt.value = s.preset_tail_prompt ?? '';
     presetTailRole.value = s.preset_tail_role === 'assistant' ? 'assistant' : 'user';

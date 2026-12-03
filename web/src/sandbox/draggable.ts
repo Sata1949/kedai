@@ -26,6 +26,10 @@ export interface DomEventContext {
   ) => void;
   /** 元素状态快照(委托事件回发目标状态用;由 dom-rpc 注入,避免模块循环依赖) */
   elementStateProvider?: (el: HTMLElement) => Record<string, unknown>;
+  /** 沙箱实例级 DOM 目标句柄表(F-P0-2:替代模块级泄漏表,随 cleanup() 释放且与 resolveRefElements 互通) */
+  targets?: Map<number, HTMLElement>;
+  /** 沙箱实例级目标句柄自增分配器 */
+  nextTargetId?: () => number;
 }
 
 interface DragState {
@@ -62,9 +66,10 @@ function postEvent(
   type: string,
   ui?: { position: { left: number; top: number } },
   delegateTargetId = 0,
+  delegateEl?: HTMLElement,
 ): void {
   if (!ctx.targetWindow || !Number.isFinite(jqId) || jqId <= 0) return;
-  const delegate = delegateTargetId > 0 ? globalDelegateTargets.get(delegateTargetId) : undefined;
+  const delegate = delegateEl ?? (delegateTargetId > 0 ? ctx.targets?.get(delegateTargetId) : undefined);
   const target = delegate
     ? {
         kind: 'target',
@@ -230,15 +235,28 @@ export function bindGlobalEvents(
 ): void {
   if (!ctx.targetWindow || eventNames.length === 0 || !Number.isFinite(jqId)) return;
   const target: EventTarget = ref.kind === 'window' ? ctx.hostWindow : ctx.hostDocument;
+  // 缺省局部兜底(仅兼容无 targets 注入的单测桩);生产经 dom-rpc 始终传入沙箱实例级 targets
+  let localSeq = 0;
+  const localTargets = ctx.targets ? null : new Map<number, HTMLElement>();
+  const allocTarget = (el: HTMLElement): number => {
+    const id = ctx.nextTargetId ? ctx.nextTargetId() : ++localSeq;
+    (ctx.targets ?? localTargets)?.set(id, el);
+    return id;
+  };
   for (const eventName of eventNames) {
     const listener = (event: Event): void => {
       // 委托写法 $(document).on('click', '.btn', fn):以 closest 命中的目标回发,
-      // 未被委托选择器命中则忽略(实跑问题 7 R3)
+      // F-P0-2 强校验目标必须落在 ctx.container 子树内,严禁跨容器窃听宿主(如设置页 API Key 输入框)
       if (selector) {
         const raw = event.target as Element | null;
         const found = raw && typeof raw.closest === 'function' ? raw.closest(selector) : null;
         if (!found || !(found instanceof HTMLElement)) return;
-        postEvent(ctx, jqId, eventName, undefined, bindDelegateTarget(found));
+        const inContainer =
+          found === ctx.container ||
+          (typeof ctx.container.contains === 'function' && ctx.container.contains(found));
+        if (!inContainer) return;
+        const tid = allocTarget(found);
+        postEvent(ctx, jqId, eventName, undefined, tid, found);
         return;
       }
       postEvent(ctx, jqId, eventName);
@@ -247,13 +265,4 @@ export function bindGlobalEvents(
     ctx.registerEventListener(target, eventName, listener);
     bindings?.push({ jqId, element: target, eventName, listener, selector, capture: undefined });
   }
-}
-
-/** 全局委托目标的临时句柄表(与元素级 targets 分开;仅按 id 回发状态) */
-const globalDelegateTargets = new Map<number, HTMLElement>();
-let globalDelegateSeq = 0;
-function bindDelegateTarget(el: HTMLElement): number {
-  const id = ++globalDelegateSeq;
-  globalDelegateTargets.set(id, el);
-  return id;
 }

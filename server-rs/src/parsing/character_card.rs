@@ -1,7 +1,12 @@
-// 角色卡 V2 解析:PNG tEXt/iTXt 内嵌 或 独立 JSON,未知字段无损保留
+// 角色卡 V2/V3 解析:PNG tEXt/iTXt 内嵌(ccv3/chara) 或 独立 JSON,未知字段无损保留
 // 与 Node 版(png-chunks-extract + latin1)行为对齐
 use base64::Engine;
+use flate2::read::ZlibDecoder;
 use serde_json::Value;
+use std::io::Read;
+
+/// PNG iTXt 压缩块解压上限(16 MiB),防止恶意构造的 zip bomb 耗尽内存
+const MAX_ITXT_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
 
 pub struct ParsedCard {
     /// 完整 V2 JSON 对象(含未知字段)
@@ -172,6 +177,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 fn parse_png_card(buffer: &[u8], original_name: &str) -> Result<ParsedCard, String> {
     let mut pos = 8usize;
+    let mut ccv3_value: Option<Vec<u8>> = None;
     let mut chara_value: Option<Vec<u8>> = None;
     while pos + 8 <= buffer.len() {
         let len = u32::from_be_bytes([
@@ -182,25 +188,44 @@ fn parse_png_card(buffer: &[u8], original_name: &str) -> Result<ParsedCard, Stri
         ]) as usize;
         let ctype = &buffer[pos + 4..pos + 8];
         let data_start = pos + 8;
-        let data_end = data_start + len;
+        let data_end = data_start.saturating_add(len);
         if data_end + 4 > buffer.len() {
             break; // 截断的 PNG,忽略剩余
         }
-        if ctype == b"tEXt" || ctype == b"iTXt" {
-            if let Some((keyword, value)) = split_keyword_value(&buffer[data_start..data_end]) {
-                if keyword == "chara" {
-                    chara_value = Some(value.to_vec());
-                }
+        let chunk_data = &buffer[data_start..data_end];
+        let parsed_kv = if ctype == b"tEXt" {
+            split_keyword_value(chunk_data)
+        } else if ctype == b"iTXt" {
+            parse_itxt_chunk(chunk_data).or_else(|| split_keyword_value(chunk_data))
+        } else {
+            None
+        };
+        if let Some((keyword, value)) = parsed_kv {
+            if keyword.eq_ignore_ascii_case("ccv3") {
+                ccv3_value = Some(value);
+            } else if keyword.eq_ignore_ascii_case("chara") {
+                chara_value = Some(value);
             }
         }
         pos = data_end + 4; // 跳过 CRC
     }
-    let Some(raw) = chara_value else {
-        return Err(format!("无法解析角色卡 \"{original_name}\":PNG 图片中未检测到内嵌角色数据(chara),请确认这是 SillyTavern 导出的角色卡图片"));
-    };
-    let value_text = String::from_utf8_lossy(&raw);
-    let data = parse_chara_payload(&value_text).ok_or_else(|| {
-        format!("无法解析角色卡 \"{original_name}\":不是有效的 PNG 或 V2 规范 JSON")
+    if ccv3_value.is_none() && chara_value.is_none() {
+        return Err(format!("无法解析角色卡 \"{original_name}\":PNG 图片中未检测到内嵌角色数据(chara/ccv3),请确认这是 SillyTavern 导出的角色卡图片"));
+    }
+    // ccv3 优先于 chara(同时存在时 V3 数据更完整);若 ccv3 损坏则回退 chara
+    let mut parsed_data: Option<Value> = None;
+    for candidate in [ccv3_value.as_ref(), chara_value.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        let value_text = String::from_utf8_lossy(candidate);
+        if let Some(v) = parse_chara_payload(&value_text) {
+            parsed_data = Some(v);
+            break;
+        }
+    }
+    let data = parsed_data.ok_or_else(|| {
+        format!("无法解析角色卡 \"{original_name}\":不是有效的 PNG 或 V2/V3 规范 JSON")
     })?;
     let name = fallback_name(&data, original_name);
     Ok(ParsedCard {
@@ -210,12 +235,44 @@ fn parse_png_card(buffer: &[u8], original_name: &str) -> Result<ParsedCard, Stri
     })
 }
 
-/// 按第一个 \0 分割 keyword 与 value(与 Node 版 latin1 分割逻辑一致)
+/// 按第一个 \0 分割 keyword 与 value(PNG tEXt 规范,与 Node 版 latin1 分割逻辑一致)
 fn split_keyword_value(data: &[u8]) -> Option<(String, Vec<u8>)> {
     let nul = data.iter().position(|&b| b == 0)?;
     let keyword = String::from_utf8_lossy(&data[..nul]).to_string();
     let value = data[nul + 1..].to_vec();
     Some((keyword, value))
+}
+
+/// 按 PNG iTXt 规范解析:
+/// `keyword \0 compression_flag(1B) compression_method(1B) language_tag \0 translated_keyword \0 text`
+/// compression_flag == 1 且 method == 0 时使用 zlib(flate2)解压,带上限保护防止 zip bomb。
+fn parse_itxt_chunk(data: &[u8]) -> Option<(String, Vec<u8>)> {
+    let nul1 = data.iter().position(|&b| b == 0)?;
+    let keyword = String::from_utf8_lossy(&data[..nul1]).to_string();
+    let rest = data.get(nul1 + 1..)?;
+    if rest.len() < 4 {
+        return None;
+    }
+    let compression_flag = rest[0];
+    let compression_method = rest[1];
+    if compression_flag > 1 || (compression_flag == 1 && compression_method != 0) {
+        return None;
+    }
+    let after_flags = &rest[2..];
+    let nul2 = after_flags.iter().position(|&b| b == 0)?;
+    let after_lang = &after_flags[nul2 + 1..];
+    let nul3 = after_lang.iter().position(|&b| b == 0)?;
+    let text_bytes = &after_lang[nul3 + 1..];
+    if compression_flag == 0 {
+        return Some((keyword, text_bytes.to_vec()));
+    }
+    let mut decoder = ZlibDecoder::new(text_bytes).take((MAX_ITXT_DECOMPRESSED_BYTES + 1) as u64);
+    let mut out = Vec::new();
+    decoder.read_to_end(&mut out).ok()?;
+    if out.len() > MAX_ITXT_DECOMPRESSED_BYTES {
+        return None;
+    }
+    Some((keyword, out))
 }
 
 /// 先直接 JSON 解析,失败后尝试 base64 解码再解析;V1 兼容补 spec
@@ -257,19 +314,11 @@ fn finalize_card(v: Value) -> Value {
     flatten_v3_data(v)
 }
 
-/// V3 规范兼容:chara_card_v3 卡的正文存放在 data 子对象内(description/personality/scenario/
-/// alternate_greetings/extensions/character_book 等),顶层 V2 字段往往为空。
-/// 为了让现有消费端(引擎人设注入、侧边栏/前端展示、世界书/正则脚本/插件检测)按 V2 平铺
-/// 结构读取,将 data 子对象中「顶层缺失或为空」的字段提升到顶层;顶层已有非空值的不覆盖。
-/// data 子对象本身保留(未知字段无损),spec 保持 v3。幂等:二次调用时顶层已补全,不再变更。
+/// V2/V3 规范兼容:chara_card_v2 / chara_card_v3 及任意顶层带 `data` 对象的卡将正文存放在
+/// data 子对象内(description/personality/scenario/alternate_greetings/extensions/character_book 等),
+/// 顶层字段往往为空。为了让现有消费端按平铺结构读取,将 data 子对象中「顶层缺失或为空」的字段
+/// 提升到顶层;顶层已有非空值的不覆盖。data 子对象本身保留(未知字段无损),幂等。
 pub fn flatten_v3_data(mut v: Value) -> Value {
-    let is_v3 = matches!(
-        v.get("spec").and_then(|s| s.as_str()),
-        Some("chara_card_v3")
-    );
-    if !is_v3 {
-        return v;
-    }
     let Some(data) = v.get("data").cloned() else {
         return v;
     };
@@ -280,6 +329,9 @@ pub fn flatten_v3_data(mut v: Value) -> Value {
         return v;
     };
     for (key, val) in data_obj {
+        if key == "data" {
+            continue;
+        }
         let needs_fill = match root.get(key) {
             None => true,
             Some(Value::Null) => true,
@@ -542,5 +594,121 @@ mod tests {
         });
         let parsed = parse_character_card(card.to_string().as_bytes(), "卡.json").unwrap();
         assert_eq!(parsed.data["description"], "顶层完整描述");
+    }
+
+    /// P0-4:标准 V2 卡(chara_card_v2)与无 spec 卡带 data 子对象时同样展平到顶层
+    #[test]
+    fn flattens_v2_and_generic_cards_with_data_object() {
+        let v2 = json!({
+            "spec": "chara_card_v2", "spec_version": "2.0",
+            "data": {
+                "name": "标准V2",
+                "description": "V2 data 里的描述",
+                "first_mes": "V2 开场白",
+                "character_book": { "name": "book", "entries": [{ "id": 1, "content": "x" }] }
+            }
+        });
+        let parsed = parse_character_card(v2.to_string().as_bytes(), "v2.json").unwrap();
+        assert_eq!(parsed.name, "标准V2");
+        assert_eq!(parsed.data["description"], "V2 data 里的描述");
+        assert_eq!(parsed.data["first_mes"], "V2 开场白");
+        assert_eq!(
+            parsed.data["character_book"]["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let generic = json!({ "data": { "name": "无Spec卡", "description": "通用展平" } });
+        let parsed2 = parse_character_card(generic.to_string().as_bytes(), "g.json").unwrap();
+        assert_eq!(parsed2.name, "无Spec卡");
+        assert_eq!(parsed2.data["description"], "通用展平");
+    }
+
+    /// 构造带多个 chunk 的 PNG(tEXt 或 iTXt)
+    fn build_png_chunks(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&PNG_SIG);
+        for (ctype, payload) in chunks {
+            b.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            b.extend_from_slice(*ctype);
+            b.extend_from_slice(payload);
+            b.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // crc 占位
+        }
+        b.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
+        b.extend_from_slice(b"IEND");
+        b
+    }
+
+    fn build_itxt_payload(
+        keyword: &str,
+        compressed: bool,
+        lang: &str,
+        translated: &str,
+        text: &[u8],
+    ) -> Vec<u8> {
+        use flate2::write::ZlibEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+        let mut out = Vec::new();
+        out.extend_from_slice(keyword.as_bytes());
+        out.push(0);
+        out.push(u8::from(compressed));
+        out.push(0); // zlib/deflate method
+        out.extend_from_slice(lang.as_bytes());
+        out.push(0);
+        out.extend_from_slice(translated.as_bytes());
+        out.push(0);
+        if compressed {
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(text).unwrap();
+            out.extend_from_slice(&enc.finish().unwrap());
+        } else {
+            out.extend_from_slice(text);
+        }
+        out
+    }
+
+    /// P0-4:PNG 同时含 chara 与 ccv3 时 ccv3 优先(无论块先后顺序)
+    #[test]
+    fn png_prefers_ccv3_over_chara() {
+        let v2 =
+            json!({ "spec": "chara_card_v2", "data": { "name": "旧V2", "description": "old" } });
+        let v3 =
+            json!({ "spec": "chara_card_v3", "data": { "name": "新V3", "description": "new" } });
+        let b64_v2 = base64::engine::general_purpose::STANDARD.encode(v2.to_string());
+        let b64_v3 = base64::engine::general_purpose::STANDARD.encode(v3.to_string());
+        let png = build_png_chunks(&[
+            (b"tEXt", format!("ccv3\0{b64_v3}").into_bytes()),
+            (b"tEXt", format!("chara\0{b64_v2}").into_bytes()),
+        ]);
+        let parsed = parse_character_card(&png, "both.png").unwrap();
+        assert_eq!(parsed.name, "新V3");
+        assert_eq!(parsed.data["description"], "new");
+    }
+
+    /// P0-4:PNG iTXt(未压缩与 zlib 压缩)均按规范正确解析
+    #[test]
+    fn png_parses_uncompressed_and_compressed_itxt() {
+        let card_plain = json!({ "spec": "chara_card_v2", "data": { "name": "未压缩ITXT", "description": "明文描述" } });
+        let b64_plain = base64::engine::general_purpose::STANDARD.encode(card_plain.to_string());
+        let png_plain = build_png_chunks(&[(
+            b"iTXt",
+            build_itxt_payload("chara", false, "", "", b64_plain.as_bytes()),
+        )]);
+        let parsed = parse_character_card(&png_plain, "itxt_plain.png").unwrap();
+        assert_eq!(parsed.name, "未压缩ITXT");
+        assert_eq!(parsed.data["description"], "明文描述");
+
+        let card_zlib = json!({ "spec": "chara_card_v3", "data": { "name": "压缩CCV3", "description": "zlib压缩内容" } });
+        let b64_zlib = base64::engine::general_purpose::STANDARD.encode(card_zlib.to_string());
+        let png_zlib = build_png_chunks(&[(
+            b"iTXt",
+            build_itxt_payload("ccv3", true, "zh-CN", "角色卡", b64_zlib.as_bytes()),
+        )]);
+        let parsed_z = parse_character_card(&png_zlib, "itxt_zlib.png").unwrap();
+        assert_eq!(parsed_z.name, "压缩CCV3");
+        assert_eq!(parsed_z.data["description"], "zlib压缩内容");
     }
 }

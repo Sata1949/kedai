@@ -21,6 +21,8 @@ pub(crate) enum JsValue {
     Builtin(Builtin),
     /// 绑定接收者的内建方法(如 "abc".toUpperCase)
     Method(Builtin, Box<JsValue>),
+    /// 正则字面量 `/pattern/flags`
+    Regex(String, String),
 }
 
 /// 用户函数(普通函数/箭头函数),持有定义处作用域链引用(闭包可见外部变量,
@@ -145,6 +147,7 @@ pub(super) fn js_to_string(v: &JsValue) -> String {
         }
         JsValue::Fn(_) => "[function]".into(),
         JsValue::Builtin(_) | JsValue::Method(..) => "[function]".into(),
+        JsValue::Regex(p, f) => format!("/{p}/{f}"),
     }
 }
 
@@ -192,6 +195,7 @@ pub(crate) fn js_to_json(v: &JsValue) -> serde_json::Value {
             serde_json::Value::Object(m)
         }
         JsValue::Fn(_) | JsValue::Builtin(_) | JsValue::Method(..) => serde_json::Value::Null,
+        JsValue::Regex(..) => serde_json::Value::Object(serde_json::Map::new()),
     }
 }
 

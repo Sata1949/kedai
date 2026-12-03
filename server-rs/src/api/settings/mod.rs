@@ -188,6 +188,9 @@ pub struct UpdateSettingsBody {
     /// 回退快照开关(批次 6.1;true = 写工具执行前留快照,可回退)
     #[serde(default)]
     pub undo_enabled: Option<bool>,
+    /// 思考模型流式透传开关(Phase 2 · P2-2;默认开启)
+    #[serde(default)]
+    pub emit_reasoning: Option<bool>,
     /// 子智能体最大嵌套深度(1..=4)
     #[serde(default)]
     pub subagent_max_depth: Option<u32>,

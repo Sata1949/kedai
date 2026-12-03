@@ -11,7 +11,20 @@ import sanitizeHtml from 'sanitize-html';
 import type { RegexScript } from './api';
 import { parseUpdateVariable } from './mvu/parser';
 import { renderMarkdown } from './markdown';
-import { applyKeyframeRename, sanitizeScopedCss, sanitizeStyleAttribute, scopeCss } from './cssSanitize';
+import {
+  applyKeyframeRename,
+  sanitizeScopedCss,
+  sanitizeStyleAttribute,
+  scopeCss,
+  stripStyleCloseTags,
+} from './cssSanitize';
+import {
+  injectFontAwesomeFallbackIcons,
+  stripDisplayNoneElements,
+  stripEsmSyntax,
+} from './utils/htmlCompat';
+
+export { stripEsmSyntax } from './utils/htmlCompat';
 
 // CSS 清洗/作用域化实现已抽至 ./cssSanitize(沙箱运行期 <style> 通道复用同一管线);
 // 此处 re-export 保持对外导入面不变
@@ -73,10 +86,11 @@ export function expandReplaceRefs(replaceString: string, args: unknown[]): strin
   });
 }
 
-/** 显示层身份宏上下文:charName 当前角色名,userName 用户名(与后端默认一致为「用户」) */
+/** 显示层身份宏上下文:charName 当前角色名,userName 用户名,placement(1=用户输入,2=AI输出) */
 export interface DisplayMacroCtx {
   charName?: string;
   userName?: string;
+  placement?: number;
 }
 
 /**
@@ -93,24 +107,41 @@ export function expandDisplayMacros(text: string, ctx: DisplayMacroCtx): string 
     .replace(/\{\{\s*(?:char|char_name|character_name)\s*\}\}/gi, charName);
 }
 
-/** 提取 <script> 源码(剥掉 import 语句,避免加载外部依赖) */
+/** 判断 <script ...> 的 type 属性是否为可执行 JavaScript(缺省/空/JS MIME/module) */
+function isExecutableScriptType(attrs: string): boolean {
+  const m = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+  if (!m) return true;
+  const raw = (m[1] ?? m[2] ?? m[3] ?? '').split(';')[0].trim().toLowerCase();
+  if (!raw) return true;
+  return raw === 'module' || /^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(raw);
+}
+
+/** 从惰性数据 <script type="text/plain"|"application/json"> 提取安全标识属性(class/id/data-*) */
+function extractInertScriptAttrs(attrs: string): string {
+  const kept: string[] = [];
+  const re = /\s([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrs)) !== null) {
+    const name = m[1].toLowerCase();
+    const val = m[2] ?? m[3] ?? m[4] ?? '';
+    if (name === 'class' || name === 'id' || name.startsWith('data-')) {
+      kept.push(`${name}="${escapeHtml(val)}"`);
+    }
+  }
+  return kept.length ? ' ' + kept.join(' ') : '';
+}
+
+/** 提取可执行 <script> 源码(跳过 text/plain、application/json 等非 JS 数据块,并剥掉 ESM import/export) */
 export function extractScripts(s: string): string[] {
   const out: string[] = [];
-  const re = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  const re = /<script(\b[^>]*)>([\s\S]*?)<\/script\s*>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s)) !== null) {
-    let code = m[1].trim();
-    if (!code) continue;
-    // 剥 import '...'; 语句(单/双引号)
-    code = code.replace(/\bimport\s+(['"][^'"]+['"])\s*;?\s*/g, '');
-    // 剥 import { x } from '...' 与 import x from '...'
-    code = code.replace(
-      /\bimport\s+(?:\{[\s\S]*?\}\s*from\s*)?(?:[\w$]+\s*,\s*)?\{?[\s\S]*?\}?\s*from\s*['"][^'"]+['"]\s*;?/g,
-      '',
-    );
-    // 剥动态 import('...')
-    code = code.replace(/\bimport\s*\(\s*['"][^'"]+['"]\s*\)\s*;?/g, '');
-    if (code.trim()) out.push(code.trim());
+    if (!isExecutableScriptType(m[1])) continue;
+    const raw = m[2].trim();
+    if (!raw) continue;
+    const code = stripEsmSyntax(raw).trim();
+    if (code) out.push(code);
   }
   return out;
 }
@@ -163,6 +194,32 @@ export function demoteInlineHandlers(html: string): string {
  * 身份/版本/区域选择)依赖表单交互;disabled/checked/selected/value 等状态
  * 属性保留,事件处理器一律剥离(交互经 jQuery 子集绑定)。
  */
+const SVG_COMMON_ATTRS = [
+  'id', 'class', 'style', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin',
+  'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'fill-opacity', 'stroke-opacity',
+  'transform', 'aria-hidden', 'aria-label', 'role', 'data-*',
+];
+
+function cleanStyleAttrib(attribs: sanitizeHtml.Attributes): sanitizeHtml.Attributes {
+  if (typeof attribs.style !== 'string') return attribs;
+  const clean = sanitizeStyleAttribute(attribs.style);
+  const next = { ...attribs };
+  if (clean) next.style = clean;
+  else delete next.style;
+  return next;
+}
+
+function restoreSvgAttrs(attribs: sanitizeHtml.Attributes, renames: Record<string, string>): sanitizeHtml.Attributes {
+  const next = { ...cleanStyleAttrib(attribs) };
+  for (const [lower, camel] of Object.entries(renames)) {
+    if (lower in next && !(camel in next)) {
+      next[camel] = next[lower];
+      delete next[lower];
+    }
+  }
+  return next;
+}
+
 export function sanitizeVisibleHtml(html: string): string {
   return sanitizeHtml(html, {
     allowedTags: [
@@ -173,6 +230,10 @@ export function sanitizeVisibleHtml(html: string): string {
       'button',
       // 表单控件:开场界面(身份/版本/区域选择、协议勾选)依赖输入交互
       'form', 'label', 'input', 'select', 'option', 'optgroup', 'textarea', 'fieldset', 'legend',
+      // 安全静态 SVG 图形子集(绝不放行 script/foreignObject/animate/set)
+      'svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon',
+      'defs', 'linearGradient', 'radialGradient', 'lineargradient', 'radialgradient',
+      'stop', 'symbol', 'use', 'title',
     ],
     allowedAttributes: {
       // id 必须保留:状态栏脚本(jQuery 子集)用 #id 选择器定位元素,剥离后脚本静默空转;
@@ -180,7 +241,7 @@ export function sanitizeVisibleHtml(html: string): string {
       // width/height 属性保留(实跑问题 5):酒馆状态栏常用 <table width="100%"> 或
       // <div width=…> 排版,旧白名单只放行 img,表格宽度属性被剥后塌成内容宽,
       // 表现为「状态栏文案显示不全/错位」。
-      '*': ['class', 'title', 'aria-label', 'role', 'data-*', 'id', 'style'],
+      '*': ['class', 'title', 'aria-label', 'aria-hidden', 'role', 'data-*', 'id', 'style'],
       div: ['style', 'class', 'id', 'width', 'height', 'align'],
       table: ['style', 'class', 'id', 'width', 'height', 'border', 'cellpadding', 'cellspacing', 'align'],
       thead: ['style', 'class', 'id', 'align'],
@@ -191,6 +252,7 @@ export function sanitizeVisibleHtml(html: string): string {
       img: ['src', 'alt', 'title', 'class', 'width', 'height', 'style'],
       th: ['colspan', 'rowspan', 'scope', 'class', 'style', 'width', 'height', 'align', 'valign'],
       td: ['colspan', 'rowspan', 'class', 'style', 'width', 'height', 'align', 'valign'],
+      button: ['type', 'disabled', 'value', 'name', 'class', 'id', 'style', 'title', 'aria-label'],
       form: ['action', 'method', 'class', 'id', 'style'],
       label: ['for', 'class', 'id', 'style'],
       input: ['type', 'name', 'value', 'placeholder', 'checked', 'disabled', 'min', 'max', 'maxlength', 'size', 'class', 'id', 'style'],
@@ -199,6 +261,24 @@ export function sanitizeVisibleHtml(html: string): string {
       optgroup: ['label', 'disabled', 'class', 'id', 'style'],
       textarea: ['name', 'rows', 'cols', 'placeholder', 'disabled', 'maxlength', 'class', 'id', 'style'],
       fieldset: ['disabled', 'class', 'id', 'style'],
+      svg: [...SVG_COMMON_ATTRS, 'viewBox', 'viewbox', 'xmlns', 'width', 'height', 'preserveAspectRatio', 'preserveaspectratio', 'x', 'y'],
+      g: SVG_COMMON_ATTRS,
+      path: [...SVG_COMMON_ATTRS, 'd', 'fill-rule', 'clip-rule'],
+      circle: [...SVG_COMMON_ATTRS, 'cx', 'cy', 'r'],
+      ellipse: [...SVG_COMMON_ATTRS, 'cx', 'cy', 'rx', 'ry'],
+      rect: [...SVG_COMMON_ATTRS, 'x', 'y', 'rx', 'ry', 'width', 'height'],
+      line: [...SVG_COMMON_ATTRS, 'x1', 'y1', 'x2', 'y2'],
+      polyline: [...SVG_COMMON_ATTRS, 'points'],
+      polygon: [...SVG_COMMON_ATTRS, 'points', 'fill-rule'],
+      defs: ['id', 'class', 'style'],
+      linearGradient: ['id', 'class', 'x1', 'y1', 'x2', 'y2', 'gradientUnits', 'gradientunits', 'gradientTransform', 'gradienttransform', 'spreadMethod', 'spreadmethod'],
+      lineargradient: ['id', 'class', 'x1', 'y1', 'x2', 'y2', 'gradientUnits', 'gradientunits', 'gradientTransform', 'gradienttransform', 'spreadMethod', 'spreadmethod'],
+      radialGradient: ['id', 'class', 'cx', 'cy', 'r', 'fx', 'fy', 'gradientUnits', 'gradientunits', 'gradientTransform', 'gradienttransform', 'spreadMethod', 'spreadmethod'],
+      radialgradient: ['id', 'class', 'cx', 'cy', 'r', 'fx', 'fy', 'gradientUnits', 'gradientunits', 'gradientTransform', 'gradienttransform', 'spreadMethod', 'spreadmethod'],
+      stop: ['offset', 'stop-color', 'stop-opacity', 'class', 'style'],
+      symbol: ['id', 'class', 'viewBox', 'viewbox', 'preserveAspectRatio', 'preserveaspectratio', 'width', 'height'],
+      use: [...SVG_COMMON_ATTRS, 'href', 'x', 'y', 'width', 'height'],
+      title: ['id', 'class'],
     },
     // img 额外放行 http(2026-11-06 实机取证):角色卡插图大量使用 http 图床,
     // 旧白名单只剩 data/https 时整张图被 sanitizer 丢弃,表现为「插图消失」。
@@ -209,18 +289,36 @@ export function sanitizeVisibleHtml(html: string): string {
     transformTags: {
       // style 属性声明级清洗(与 <style> 规则体同一管线:剥 expression/javascript:/
       // 非白名单 url() 与 behavior 绑定;position 等布局声明放行,见 sanitizeScopedCss)
-      '*': (tagName, attribs) => {
-        if (typeof attribs.style !== 'string') return { tagName, attribs };
-        const clean = sanitizeStyleAttribute(attribs.style);
-        const next = { ...attribs };
-        if (clean) next.style = clean;
-        else delete next.style;
-        return { tagName, attribs: next };
-      },
+      '*': (tagName, attribs) => ({ tagName, attribs: cleanStyleAttrib(attribs) }),
       a: (_tagName, attribs) => ({
         tagName: 'a',
-        attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' },
+        attribs: { ...cleanStyleAttrib(attribs), target: '_blank', rel: 'noopener noreferrer' },
       }),
+      svg: (_tagName, attribs) => ({
+        tagName: 'svg',
+        attribs: restoreSvgAttrs(attribs, { viewbox: 'viewBox', preserveaspectratio: 'preserveAspectRatio' }),
+      }),
+      symbol: (_tagName, attribs) => ({
+        tagName: 'symbol',
+        attribs: restoreSvgAttrs(attribs, { viewbox: 'viewBox', preserveaspectratio: 'preserveAspectRatio' }),
+      }),
+      lineargradient: (_tagName, attribs) => ({
+        tagName: 'linearGradient',
+        attribs: restoreSvgAttrs(attribs, { gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', spreadmethod: 'spreadMethod' }),
+      }),
+      radialgradient: (_tagName, attribs) => ({
+        tagName: 'radialGradient',
+        attribs: restoreSvgAttrs(attribs, { gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', spreadmethod: 'spreadMethod' }),
+      }),
+      use: (_tagName, attribs) => {
+        const next = { ...cleanStyleAttrib(attribs) };
+        const rawHref = (next.href ?? next['xlink:href'] ?? '').trim();
+        delete next['xlink:href'];
+        // <use> 仅放行同文档 #id 片段引用,拒绝外链/脚本 URL
+        if (/^#[\w-]+$/.test(rawHref)) next.href = rawHref;
+        else delete next.href;
+        return { tagName: 'use', attribs: next };
+      },
     },
     disallowedTagsMode: 'discard',
   });
@@ -241,7 +339,10 @@ export function sanitizeVisibleHtml(html: string): string {
  *  - 未知标签与注释整体丢弃(disallowedTagsMode: discard)。
  */
 export function sanitizeMessageHtml(html: string): string {
-  return sanitizeHtml(html, {
+  // 1) 在剥 style 之前整块剔除 display:none 元素,防 AI-only 隐藏指导泄露到可见正文
+  // 2) 保护独立占位标签 <USER>/<user>,避免被 discard 吞掉(宅女日志等卡)
+  const prepared = stripDisplayNoneElements(html).replace(/<(USER|user)>/g, '&lt;$1&gt;');
+  return sanitizeHtml(prepared, {
     allowedTags: [
       'div', 'span', 'p', 'br', 'hr',
       'strong', 'em', 'b', 'i', 'u', 's', 'small', 'sub', 'sup', 'mark',
@@ -279,7 +380,8 @@ export function sanitizeMessageHtml(html: string): string {
   });
 }
 
-/** 移除 head/script/style 骨架,仅保留 body 内部可见内容 */
+/** 移除 head/可执行 script/style 骨架,仅保留 body 内部可见内容;
+ *  非 JS 数据型 <script type="text/plain"|"application/json"> 转为隐藏 <div>(内容 HTML 转义,零执行、保选择器与 textContent) */
 function extractBody(s: string): string {
   let t = s;
   const headMatch = /<head\b[\s\S]*?<\/head>/i.exec(t);
@@ -287,8 +389,11 @@ function extractBody(s: string): string {
     const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(t);
     t = bodyMatch ? bodyMatch[1] : t.slice(headMatch[0].length);
   }
-  // 兜底:无 head 时剥掉残余 script/style 骨架
-  t = t.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
+  t = t.replace(/<script(\b[^>]*)>([\s\S]*?)<\/script\s*>/gi, (_whole, attrs: string, inner: string) => {
+    if (isExecutableScriptType(attrs)) return '';
+    const safeAttrs = extractInertScriptAttrs(attrs);
+    return `<div${safeAttrs} data-kd-raw-script="1" style="display:none">${escapeHtml(inner)}</div>`;
+  });
   t = t.replace(/<style\b[\s\S]*?<\/style\s*>/gi, '');
   return t.trim();
 }
@@ -324,8 +429,9 @@ export function buildScopedScriptHtml(replaceString: string, seed?: string): Sco
 
   const styles = extractStyles(s);
   const scripts = extractScripts(s);
-  // inline 事件先降级为 data-kd-on*(可存活过白名单),宿主绑监听转发沙箱求值
-  const body = sanitizeVisibleHtml(demoteInlineHandlers(extractBody(s)));
+  // inline 事件先降级为 data-kd-on*(可存活过白名单),宿主绑监听转发沙箱求值;
+  // 再对空白 FontAwesome 图标标签补离线可读字形(C9,防外链 CSS 剥离后状态栏图标全空白)
+  const body = injectFontAwesomeFallbackIcons(sanitizeVisibleHtml(demoteInlineHandlers(extractBody(s))));
   // 替换值经清洗后无可见内容且无脚本(如「状态栏代码块」把占位符包成围栏,
   // 围栏内标签被白名单丢弃)时返回空,调用方跳过注入,避免消息尾部出现空容器
   if (!body.trim() && scripts.length === 0) {
@@ -336,11 +442,68 @@ export function buildScopedScriptHtml(replaceString: string, seed?: string): Sco
   let cssText = '';
   for (const css of styles) {
     const scoped = scopeCss(sanitizeScopedCss(css), scopeId);
-    cssText += applyKeyframeRename(scoped.css, scoped.keyframes) + '\n';
+    cssText += stripStyleCloseTags(applyKeyframeRename(scoped.css, scoped.keyframes)) + '\n';
   }
+  cssText = stripStyleCloseTags(cssText);
 
-  const html = `<div data-kd-scope="${scopeId}">${cssText ? `<style>${cssText}</style>` : ''}${body}</div>`;
+  const html = `<div data-kd-scope="${scopeId}">${cssText.trim() ? `<style>${cssText}</style>` : ''}${body}</div>`;
   return { html, scripts, scopeId };
+}
+
+/** 生成每次渲染独立的不可预测占位符 nonce(消除 KDAI_PH_1/KDAI_PH_10 前缀碰撞与 LLM 字面伪造) */
+function makeRenderNonce(): string {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * F-P0-4 两阶段捕获组隔离:
+ * 将静态模板中的 `{{match}}`/`$0`/`$1..$n`/`$<name>` 替换为不可伪造私有区占位符,
+ * 先对纯静态模板提取 <script>/<style> 与降级 onclick,最后再把安全转义后的捕获值还原回 HTML。
+ * 这样 LLM 输出中的 `<script>`/`onclick`/`data-kd-onclick` 永远不可能被提权为作者脚本或事件!
+ */
+function isolateReplaceRefs(
+  replaceString: string,
+  args: unknown[],
+  nonce: string,
+): { template: string; captures: Array<{ token: string; raw: string }> } {
+  const withMatch = replaceString.replace(/{{match}}/gi, '$0');
+  const match = args[0] as string;
+  const maybeGroups = args[args.length - 1];
+  const namedGroups =
+    maybeGroups !== null && typeof maybeGroups === 'object'
+      ? (maybeGroups as Record<string, string | undefined>)
+      : undefined;
+  const offsetIndex = namedGroups ? args.length - 3 : args.length - 2;
+  const groupCount = offsetIndex - 1;
+  const captures: Array<{ token: string; raw: string }> = [];
+  const template = withMatch.replaceAll(
+    /\$(\d+)|\$<([^>]+)>/g,
+    (_m, num: string | undefined, name: string | undefined) => {
+      let raw: string;
+      if (name !== undefined) {
+        raw = namedGroups?.[name] ?? '';
+      } else {
+        const i = Number(num);
+        raw = i === 0 ? match : i <= groupCount ? ((args[i] as string | undefined) ?? '') : '';
+      }
+      const token = `\uE002KDAI_CAP_${captures.length}_${nonce}\uE003`;
+      captures.push({ token, raw });
+      return token;
+    },
+  );
+  return { template, captures };
+}
+
+/** 将隔离的捕获组占位符以 HTML 转义后的纯文本安全还原到已清洗 HTML 中 */
+function restoreIsolatedCaptures(
+  html: string,
+  captures: Array<{ token: string; raw: string }>,
+): string {
+  let out = html;
+  for (const { token, raw } of captures) {
+    if (out.includes(token)) out = out.split(token).join(escapeHtml(raw));
+  }
+  return out;
 }
 
 /**
@@ -361,16 +524,40 @@ export function scriptAppliesAtDepth(script: RegexScript, depth: number | undefi
   return true;
 }
 
+/** 判断脚本是否仅作用于发往 LLM 的提示词(显示层应跳过) */
+function isPromptOnlyDisplaySkip(script: RegexScript): boolean {
+  return script.prompt_only === true && !script.markdown_only;
+}
+
+/** ST placement 过滤:placement 未传或脚本未声明 placement 数组时默认放行 */
+export function scriptAppliesAtPlacement(script: RegexScript, placement: number | undefined): boolean {
+  if (placement === undefined) return true;
+  if (!Array.isArray(script.placement) || script.placement.length === 0) return true;
+  return script.placement.includes(placement);
+}
+
+const BLOCK_HTML_RE =
+  /<\/?(?:div|p|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|dl|dt|dd|h[1-6]|details|summary|form|hr|blockquote|pre|section|header|footer|nav|article|aside|main|figure|figcaption|svg|iframe|br|head|body|html|style|script)\b/i;
+
+/** 行内替换判定:不含围栏、<style>、<script> 及任何块级 HTML 标签(避免把词替换拆断成独立 <div data-kd-scope>) */
+function isInlineReplacement(value: string): boolean {
+  if (/^\s*```/.test(value)) return false;
+  return !BLOCK_HTML_RE.test(value);
+}
+
 /**
  * 无效正则 / 空替换串 / 禁用的脚本跳过。
  */
 export function renderScriptedHtml(text: string, scripts: RegexScript[], depth?: number, macros?: DisplayMacroCtx): string {
-  // 第 1 步:原文占位符化
+  // 第 1 步:原文占位符化(带私有区定界符 + 随机 nonce,杜绝 KDAI_PH_1/KDAI_PH_10 前缀碰撞)
+  const nonce = makeRenderNonce();
   const placeholders: Array<{ ph: string; value: string }> = [];
   let source = text;
   for (const script of scripts) {
     if (!scriptAppliesAtDepth(script, depth)) continue;
+    if (!scriptAppliesAtPlacement(script, macros?.placement)) continue;
     if (!script.enabled) continue;
+    if (isPromptOnlyDisplaySkip(script)) continue;
     if (!script.replace_string) continue;
     const parsed = splitJsRegex(script.find_regex);
     if (!parsed || !parsed.pattern) continue;
@@ -381,10 +568,12 @@ export function renderScriptedHtml(text: string, scripts: RegexScript[], depth?:
       continue; // 无效正则跳过
     }
     source = source.replace(re, (...args: unknown[]) => {
-      const ph = `KDAI_PH_${placeholders.length}`;
-      let value = expandReplaceRefs(script.replace_string, args);
-      if (macros) value = expandDisplayMacros(value, macros);
-      placeholders.push({ ph, value: cleanScriptHtml(value) });
+      const ph = `\uE000KDAI_PH_${placeholders.length}_${nonce}\uE001`;
+      const { template, captures } = isolateReplaceRefs(script.replace_string, args, nonce);
+      let tpl = template;
+      if (macros) tpl = expandDisplayMacros(tpl, macros);
+      const cleaned = restoreIsolatedCaptures(cleanScriptHtml(tpl), captures);
+      placeholders.push({ ph, value: cleaned });
       return ph;
     });
   }
@@ -392,7 +581,7 @@ export function renderScriptedHtml(text: string, scripts: RegexScript[], depth?:
     // 无脚本命中:直接转义输出(纯文本)
     return escapeHtml(text);
   }
-  // 第 2 步:整体转义(占位符为控制字符,不受影响)
+  // 第 2 步:整体转义(占位符为私有区字符,不受转义影响)
   let html = escapeHtml(source);
   // 第 3 步:还原占位符(不二次转义)
   for (const { ph, value } of placeholders) {
@@ -446,7 +635,9 @@ export function renderScopedScripts(
   //    <StatusPlaceHolderImpl/> 占位符一并移除,导致界面不渲染。
   for (const script of scripts) {
     if (!scriptAppliesAtDepth(script, depth)) continue;
+    if (!scriptAppliesAtPlacement(script, macros?.placement)) continue;
     if (!script.enabled) continue;
+    if (isPromptOnlyDisplaySkip(script)) continue;
     if (script.replace_string && script.replace_string.trim()) continue; // 只处理隐藏类
     if (!script.markdown_only) continue; // 显示层只应用 markdown_only 脚本
     const parsed = splitJsRegex(script.find_regex);
@@ -464,10 +655,19 @@ export function renderScopedScripts(
   const ordered = [...scripts].sort(
     (a, b) => Number(isStatusRenderScript(b)) - Number(isStatusRenderScript(a)),
   );
-  const placeholders: Array<{ ph: string; value: string }> = [];
+  const nonce = makeRenderNonce();
+  const placeholders: Array<{
+    ph: string;
+    template: string;
+    captures: Array<{ token: string; raw: string }>;
+    plainExpanded: string;
+    isPlainTextTemplate: boolean;
+  }> = [];
   for (const script of ordered) {
     if (!scriptAppliesAtDepth(script, depth)) continue;
+    if (!scriptAppliesAtPlacement(script, macros?.placement)) continue;
     if (!script.enabled) continue;
+    if (isPromptOnlyDisplaySkip(script)) continue;
     if (!script.replace_string) continue;
     const parsed = splitJsRegex(script.find_regex);
     if (!parsed || !parsed.pattern) continue;
@@ -478,19 +678,59 @@ export function renderScopedScripts(
       continue;
     }
     source = source.replace(re, (...args: unknown[]) => {
-      const ph = `KDAI_PH_${placeholders.length}`;
-      let value = expandReplaceRefs(script.replace_string, args);
-      if (macros) value = expandDisplayMacros(value, macros);
-      placeholders.push({ ph, value });
+      const ph = `\uE000KDAI_PH_${placeholders.length}_${nonce}\uE001`;
+      const { template: rawTpl, captures } = isolateReplaceRefs(script.replace_string, args, nonce);
+      const template = macros ? expandDisplayMacros(rawTpl, macros) : rawTpl;
+      const isPlainTextTemplate = isInlineReplacement(template) && !/<[a-zA-Z!/]/.test(template);
+      let plainExpanded = '';
+      if (isPlainTextTemplate) {
+        plainExpanded = expandReplaceRefs(script.replace_string, args);
+        if (macros) plainExpanded = expandDisplayMacros(plainExpanded, macros);
+      }
+      placeholders.push({ ph, template, captures, plainExpanded, isPlainTextTemplate });
       return ph;
     });
   }
   if (placeholders.length === 0) return null;
-  // 只构建一次,保证 html 容器 scopeId 与 blocks 一致
-  const built = placeholders.map((p, i) => ({
-    index: i,
-    scoped: buildScopedScriptHtml(p.value, seed ? `${seed}-${i}` : undefined),
-  }));
+  // 区分行内替换(纯文本/行内标签,不拆段落)与块级组件(scoped <div> 容器 + 样式/脚本);
+  // F-P0-4:HTML/脚本替换仅从静态 template 提取 <script> 与降级 onclick,捕获组最后以 escapeHtml 还原。
+  const inlineHtmlMap = new Map<string, string>();
+  const built: Array<{ index: number; scoped: ScopedScriptHtml }> = [];
+  for (let i = 0; i < placeholders.length; i++) {
+    const p = placeholders[i];
+    if (p.isPlainTextTemplate) {
+      // 纯文本词替换(如赛马娘「不行了→牡蛎」「笨蛋→baka」):直接回填正文再走单一 markdown(html:false)
+      source = source.split(p.ph).join(p.plainExpanded);
+      continue;
+    }
+    if (isInlineReplacement(p.template)) {
+      const token = `\uE000KDAIINL_${i}_${nonce}\uE001`;
+      const cleanInline = restoreIsolatedCaptures(
+        sanitizeVisibleHtml(demoteInlineHandlers(p.template)),
+        p.captures,
+      );
+      inlineHtmlMap.set(token, cleanInline);
+      source = source.split(p.ph).join(token);
+      continue;
+    }
+    const scoped = buildScopedScriptHtml(p.template, seed ? `${seed}-${i}` : undefined);
+    // 仅向已清洗 HTML 还原转义后的捕获组;绝不向可执行 scripts 注入 LLM 捕获内容!
+    const safeScripts = scoped.scripts.map((code) => {
+      let cleanCode = code;
+      for (const { token } of p.captures) {
+        if (cleanCode.includes(token)) cleanCode = cleanCode.split(token).join('');
+      }
+      return cleanCode;
+    });
+    built.push({
+      index: i,
+      scoped: {
+        ...scoped,
+        html: restoreIsolatedCaptures(scoped.html, p.captures),
+        scripts: safeScripts,
+      },
+    });
+  }
   // 过滤空容器:替换值经清洗后为空(如包裹脚本把占位符包成围栏后,围栏内标签被
   // 白名单丢弃)时不再注入,避免消息尾部出现空 div;也不产生脚本块
   const valid = built.filter((b) => b.scoped.html.trim().length > 0);
@@ -498,8 +738,15 @@ export function renderScopedScripts(
     scopeId: b.scoped.scopeId,
     scripts: b.scoped.scripts,
   }));
+  const builtByIndex = new Map(valid.map((b) => [b.index, b.scoped]));
   for (const b of valid) {
-    source = source.replace(placeholders[b.index].ph, `\u0000KDAI_BLOCK_${b.index}\u0000`);
+    source = source.split(placeholders[b.index].ph).join(`\u0000KDAI_BLOCK_${b.index}\u0000`);
+  }
+  // 空容器占位符剥除,避免占位符裸露在正文中
+  for (const b of built) {
+    if (!builtByIndex.has(b.index)) {
+      source = source.split(placeholders[b.index].ph).join('');
+    }
   }
   // 正文段(非脚本)走 markdown 渲染,保留换行;脚本占位符按段拆分后独立注入 scoped 容器
   const segments = source.split(/(\u0000KDAI_BLOCK_\d+\u0000)/g);
@@ -507,10 +754,14 @@ export function renderScopedScripts(
   for (const seg of segments) {
     const m = /^\u0000KDAI_BLOCK_(\d+)\u0000$/.exec(seg);
     if (m) {
-      const item = built[Number(m[1])];
-      if (item && item.scoped.html.trim().length > 0) html += item.scoped.html;
+      const scoped = builtByIndex.get(Number(m[1]));
+      if (scoped && scoped.html.trim().length > 0) html += scoped.html;
     } else if (seg) {
-      html += renderMdSegment(seg);
+      let rendered = renderMdSegment(seg);
+      for (const [token, inlineHtml] of inlineHtmlMap) {
+        if (rendered.includes(token)) rendered = rendered.split(token).join(inlineHtml);
+      }
+      html += rendered;
     }
   }
   return { html, blocks };
@@ -560,11 +811,18 @@ export function buildMessageRenderText(
  * 把命中片段替换为空,用于 HTML 渲染关闭时剥掉 `<StatusPlaceHolderImpl/>` 等占位符,
  * 避免其裸露在 markdown 正文中。
  */
-export function stripHiddenPlaceholders(text: string, scripts: RegexScript[], depth?: number): string {
+export function stripHiddenPlaceholders(
+  text: string,
+  scripts: RegexScript[],
+  depth?: number,
+  placement?: number,
+): string {
   let out = text;
   for (const script of scripts) {
     if (!scriptAppliesAtDepth(script, depth)) continue;
+    if (!scriptAppliesAtPlacement(script, placement)) continue;
     if (!script.enabled) continue;
+    if (isPromptOnlyDisplaySkip(script)) continue;
     if (script.replace_string && script.replace_string.trim()) continue; // 只处理隐藏类
     const parsed = splitJsRegex(script.find_regex);
     if (!parsed || !parsed.pattern) continue;

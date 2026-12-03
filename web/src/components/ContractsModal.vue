@@ -4,6 +4,8 @@
 // 422 错误原样回显。无契约时提供「从模板新建」。
 import { computed, onMounted, ref, watch } from 'vue';
 import { useAppStore } from '../store';
+import { useDialogFocus } from '../composables/useDialogFocus';
+import { askConfirm } from '../composables/useFeedback';
 import {
   deleteCharacterContract,
   getCharacterContract,
@@ -17,9 +19,11 @@ import { diffContracts, formatDiffItem } from '../contracts/contractDiff';
 
 const store = useAppStore();
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.contractsOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 const characterId = computed(() => store.currentCharacterId);
 const msg = ref<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
@@ -141,7 +145,13 @@ function onTemplate(): void {
 
 async function onRemove(): Promise<void> {
   if (!characterId.value) return;
-  if (!confirm('确定移除角色卡内嵌契约?角色卡其余内容保留。')) return;
+  const ok = await askConfirm({
+    title: '移除角色卡契约',
+    message: '确定移除角色卡内嵌契约？角色卡其余内容保留。',
+    confirmText: '移除',
+    danger: true,
+  });
+  if (!ok) return;
   busy.value = true;
   msg.value = null;
   try {
@@ -204,7 +214,12 @@ function formatTime(iso: string): string {
 /** 回滚到指定历史版本:确认后调后端,成功后刷新历史与编辑基准 */
 async function onRollback(entry: ContractChangeEntry): Promise<void> {
   if (!characterId.value || !entry.after) return;
-  if (!confirm('恢复后当前契约将被该版本覆盖,可在历史中回滚')) return;
+  const ok = await askConfirm({
+    title: '恢复契约版本',
+    message: '恢复后当前契约将被该版本覆盖，可在历史中回滚。',
+    confirmText: '恢复',
+  });
+  if (!ok) return;
   // 回滚期间同时锁编辑 tab 的保存/移除,避免与写卡交错
   historyLoading.value = true;
   busy.value = true;
@@ -226,7 +241,7 @@ async function onRollback(entry: ContractChangeEntry): Promise<void> {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal lg">
       <div class="sv-modal-head">
         <h2 class="flex items-center gap-2">

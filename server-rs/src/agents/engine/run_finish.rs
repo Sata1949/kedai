@@ -43,9 +43,279 @@ impl AgentEngine {
         self.sessions.save_session_vars(session_id, &vars);
     }
 
-    /// 阶段六 6f:重生成时原地更新原 assistant 消息行,不新增行。
-    /// 旧内容并入 extra.swipes 版本数组(含激活版本,元素 {swipe_id, content, ts}),
-    /// swipe_id 指向新版本;与最后一条版本相同则不重复追加(避免重复生成同一文本)。
+    /// 为本次 run 装载初始变量树(P0-1):
+    /// - 普通生成:直接读 `session_assistant_vars`;
+    /// - 重生成(`Some(regen_id)`):回滚到 `m.id < regen_id` 中最近一条含 `extra.mvu.stat_data`
+    ///   的消息快照(不存在则返回空树,由 `collect_context` 从 `[InitVar]` 重新初始化),
+    ///   防止重生成时基于旧回复已变更过的变量树重复累加好感等数值。
+    pub(super) fn load_assistant_vars_for_run(
+        &self,
+        session_id: &str,
+        regenerate_assistant_id: Option<i64>,
+    ) -> AssistantVars {
+        let Some(regen_id) = regenerate_assistant_id else {
+            return self.sessions.load_assistant_vars(session_id);
+        };
+        let msgs = self.sessions.get_messages(session_id);
+        for m in msgs.iter().rev() {
+            if m.id >= regen_id {
+                continue;
+            }
+            if let Some(sd) = m
+                .extra
+                .get("mvu")
+                .and_then(|v| v.get("stat_data"))
+                .filter(|v| !v.is_null())
+            {
+                return AssistantVars::from_value(sd.clone());
+            }
+        }
+        AssistantVars::new()
+    }
+
+    /// 中断部分产出落库(P0-1 + Phase 3 Continue):先剥离完整或半截未闭合协议标签;
+    /// 续写模式追加到原消息末尾防丢原文;重生成模式原地更新;普通模式新增一行。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn save_interrupted_partial(
+        &self,
+        session_id: &str,
+        regenerate_assistant_id: Option<i64>,
+        continue_assistant_id: Option<i64>,
+        content: &str,
+        thinking: &str,
+        custom_vars_snapshot: Option<&Value>,
+        total_usage: &TokenUsage,
+    ) -> bool {
+        let cleaned = strip_protocol_tags_lossy(content);
+        let partial = cleaned.trim();
+        let thinking = thinking.trim();
+        if partial.is_empty() && thinking.is_empty() {
+            return false;
+        }
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut extra = json!({
+            "ts": ts,
+            "completion_tokens": total_usage.completion_tokens,
+            "total_tokens": total_usage.total_tokens,
+            "interrupted": true,
+        });
+        if !thinking.is_empty() {
+            extra["thinking"] = json!(thinking);
+        }
+        if let Some(tree) = custom_vars_snapshot {
+            extra["mvu"] = json!({ "stat_data": tree });
+        }
+        let res = if let Some(continue_id) = continue_assistant_id {
+            self.append_continued_message(
+                session_id,
+                continue_id,
+                partial,
+                thinking,
+                &mut extra,
+                ts,
+                true,
+            )
+            .map(|(rec, _)| rec)
+        } else if let Some(regen_id) = regenerate_assistant_id {
+            self.upsert_regenerated_message(session_id, regen_id, partial, &mut extra, ts)
+        } else {
+            self.sessions
+                .add_message(session_id, "assistant", partial, extra)
+        };
+        if let Err(e) = res {
+            tracing::warn!(error = e, "中断部分产出落库失败");
+        }
+        true
+    }
+
+    /// Phase 3 Continue:续写收尾原地拼接到原 assistant 消息末尾,合并 thinking、累计 token、
+    /// 刷新激活 swipe 快照,清除或保留 truncated/interrupted 标记。返回 `(更新后记录, 合并后全文)`。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn append_continued_message(
+        &self,
+        session_id: &str,
+        continue_id: i64,
+        delta_content: &str,
+        delta_thinking: &str,
+        new_extra: &mut Value,
+        ts: i64,
+        interrupted: bool,
+    ) -> Result<(MessageRecord, String), String> {
+        let original = self
+            .sessions
+            .get_message(session_id, continue_id)
+            .ok_or_else(|| "续写锚点消息不存在".to_string())?;
+        let merged_content = format!("{}{}", original.content, delta_content);
+        let mut extra = original.extra.as_object().cloned().unwrap_or_default();
+        extra.insert("ts".into(), json!(ts));
+        // 累加 token 用量
+        let prev_comp = extra
+            .get("completion_tokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let prev_total = extra
+            .get("total_tokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let add_comp = new_extra
+            .get("completion_tokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let add_total = new_extra
+            .get("total_tokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        extra.insert("completion_tokens".into(), json!(prev_comp + add_comp));
+        extra.insert("total_tokens".into(), json!(prev_total + add_total));
+        // 合并 thinking
+        let prev_thinking = extra
+            .get("thinking")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let next_thinking = delta_thinking.trim();
+        if !next_thinking.is_empty() {
+            let combined = if prev_thinking.is_empty() {
+                next_thinking.to_string()
+            } else {
+                format!("{prev_thinking}\n\n{next_thinking}")
+            };
+            extra.insert("thinking".into(), json!(combined));
+        }
+        // 更新 mvu / status_bar / truncated / interrupted / budget_exceeded
+        for key in ["mvu", "status_bar", "budget_exceeded"] {
+            if let Some(v) = new_extra.get(key).filter(|v| !v.is_null()) {
+                extra.insert(key.into(), v.clone());
+            }
+        }
+        if new_extra.get("truncated").and_then(|v| v.as_bool()) == Some(true) {
+            extra.insert("truncated".into(), json!(true));
+        } else {
+            extra.remove("truncated");
+        }
+        if interrupted {
+            extra.insert("interrupted".into(), json!(true));
+        } else {
+            extra.remove("interrupted");
+        }
+        let mut final_extra = Value::Object(extra);
+        // 若已有 swipes 数组,同步覆写激活项的 content 与元数据快照
+        let active_swipe = final_extra
+            .get("swipe_id")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
+        let entry_snapshot =
+            build_swipe_entry(active_swipe.unwrap_or(0), &merged_content, &final_extra, ts);
+        if let Some(swipes) = final_extra.get_mut("swipes").and_then(|v| v.as_array_mut()) {
+            if !swipes.is_empty() {
+                let idx = active_swipe
+                    .unwrap_or(swipes.len() - 1)
+                    .min(swipes.len() - 1);
+                let mut updated = entry_snapshot;
+                updated["swipe_id"] = json!(idx);
+                swipes[idx] = updated;
+            }
+        }
+        *new_extra = final_extra.clone();
+        let rec = self
+            .sessions
+            .update_message_full(session_id, continue_id, &merged_content, final_extra)
+            .ok_or_else(|| "续写消息更新失败".to_string())?;
+        Ok((rec, merged_content))
+    }
+
+    /// 统一收尾落库(continue / regenerate / normal 三路合一)并同步 message 作用域镜像。
+    /// 返回最终用于 Finish SSE 与统计的正文(续写模式为合并全文,其余为 clean_content)。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn persist_assistant_output(
+        &self,
+        req: &AgentRunRequest,
+        session_id: &str,
+        clean_content: &str,
+        default_finish_content: String,
+        vars_snapshot: &Option<Value>,
+        status_bar: &Option<String>,
+        truncated: bool,
+        rctx: &mut RunContext<'_>,
+    ) -> String {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut extra = json!({
+            "ts": ts,
+            "completion_tokens": rctx.total_usage.completion_tokens,
+            "total_tokens": rctx.total_usage.total_tokens,
+        });
+        if let Some(tree) = vars_snapshot.clone() {
+            extra["mvu"] = json!({ "stat_data": tree });
+        }
+        if let Some(bar) = status_bar.clone() {
+            extra["status_bar"] = json!(bar);
+        }
+        if !rctx.last_thinking.is_empty() {
+            extra["thinking"] = json!(rctx.last_thinking);
+        }
+        if truncated {
+            extra["truncated"] = json!(true);
+        }
+        if rctx.budget_stopped {
+            extra["budget_exceeded"] = json!(true);
+        }
+        let mut finish_content = default_finish_content;
+        let stored = if let Some(continue_id) = req.continue_assistant_id {
+            self.append_continued_message(
+                session_id,
+                continue_id,
+                clean_content,
+                &rctx.last_thinking,
+                &mut extra,
+                ts,
+                false,
+            )
+            .map(|(rec, merged)| {
+                finish_content = merged;
+                rec
+            })
+        } else if let Some(regenerate_id) = req.regenerate_assistant_id {
+            self.upsert_regenerated_message(
+                session_id,
+                regenerate_id,
+                clean_content,
+                &mut extra,
+                ts,
+            )
+        } else {
+            self.sessions
+                .add_message(session_id, "assistant", clean_content, extra.clone())
+        };
+        match stored {
+            Ok(rec) => {
+                if let Some(tsv) = vars_snapshot.clone() {
+                    rctx.scopes
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .with_scope(
+                            crate::parsing::scopes::Scope::Message,
+                            &rec.id.to_string(),
+                            tsv,
+                        );
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = e, "assistant 消息落库失败");
+            }
+        }
+        finish_content
+    }
+
+    /// 阶段六 6f + P0-3:重生成时原地更新原 assistant 消息行,不新增行。
+    /// 旧内容并入 extra.swipes 版本数组(含激活版本,元素快照 {swipe_id, content, ts, mvu?, status_bar?, truncated?}),
+    /// swipe_id 指向新版本;与最后一条版本相同则不重复追加(但刷新元数据保持一致)。
     /// 返回更新后的消息记录;锚点不存在或更新失败返回 Err。
     pub(super) fn upsert_regenerated_message(
         &self,
@@ -59,10 +329,20 @@ impl AgentEngine {
             .sessions
             .get_message(session_id, regenerate_id)
             .ok_or_else(|| "重生成锚点消息不存在".to_string())?;
-        // 已有版本数组则沿用(可能来自更早的重生成),否则以原内容为首版本
+        // 已有版本数组则沿用(可能来自更早的重生成),否则以原内容及元数据快照为首版本
+        let orig_ts = original
+            .extra
+            .get("ts")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(ts);
         let mut swipes: Vec<Value> = match original.extra.get("swipes").and_then(|s| s.as_array()) {
-            Some(arr) => arr.clone(),
-            None => vec![json!({ "swipe_id": 0, "content": original.content, "ts": ts })],
+            Some(arr) if !arr.is_empty() => arr.clone(),
+            _ => vec![build_swipe_entry(
+                0,
+                &original.content,
+                &original.extra,
+                orig_ts,
+            )],
         };
         let last_content = swipes
             .last()
@@ -70,7 +350,12 @@ impl AgentEngine {
             .and_then(|c| c.as_str())
             .unwrap_or("");
         if last_content != content {
-            swipes.push(json!({ "swipe_id": swipes.len(), "content": content, "ts": ts }));
+            swipes.push(build_swipe_entry(swipes.len(), content, extra, ts));
+        } else {
+            let sid = swipes.len() - 1;
+            if let Some(last) = swipes.last_mut() {
+                *last = build_swipe_entry(sid, content, extra, ts);
+            }
         }
         let swipe_id = swipes.len() - 1;
         extra["swipes"] = json!(swipes);
@@ -188,6 +473,37 @@ impl AgentEngine {
     }
 }
 
+/// 构造单个 swipe 快照条目:除 content/ts 外,一并快照 mvu/status_bar/truncated 供切换还原。
+pub(super) fn build_swipe_entry(
+    swipe_id: usize,
+    content: &str,
+    src_extra: &Value,
+    ts: i64,
+) -> Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert("swipe_id".into(), json!(swipe_id));
+    obj.insert("content".into(), json!(content));
+    obj.insert("ts".into(), json!(ts));
+    for key in ["mvu", "status_bar", "truncated", "thinking"] {
+        if let Some(val) = src_extra.get(key).filter(|v| !v.is_null()) {
+            obj.insert(key.into(), val.clone());
+        }
+    }
+    Value::Object(obj)
+}
+
+/// 剥离完整及截断/未闭合的 `<UpdateVariable>` 与 `<StatusBar>` 协议标签(中断保存兜底)。
+pub(super) fn strip_protocol_tags_lossy(text: &str) -> String {
+    static UNCLOSED_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let (after_uv, _) = parse_update_variable(text);
+    let after_sb = strip_status_bar_tag(&after_uv);
+    let re = UNCLOSED_RE.get_or_init(|| {
+        regex::Regex::new(r"(?is)<\s*(?:UpdateVariable|StatusBar)\b[\s\S]*$")
+            .expect("未闭合协议标签正则为常量")
+    });
+    re.replace(&after_sb, "").trim().to_string()
+}
+
 // finish_run 的纯函数内核;pub(super) 供 engine/mod.rs 的 run_generation_tests 复用
 pub(super) fn finish_run_generation(
     runs: &mut HashMap<String, RunHandle>,
@@ -292,5 +608,40 @@ mod tests {
         assert_eq!(s, (24, 16, 40), "两次累加后的会话用量");
         assert_eq!(g, (24, 16, 40), "全局用量与会话用量同进同退");
         drop(conn);
+    }
+
+    /// P0-1:中断剥离同时清除完整与截断/未闭合的 UpdateVariable / StatusBar 标签
+    #[test]
+    fn strip_protocol_tags_lossy_handles_complete_and_unclosed_tags() {
+        assert_eq!(
+            strip_protocol_tags_lossy("正文A<UpdateVariable>_.set('a',1,2)</UpdateVariable>正文B"),
+            "正文A正文B"
+        );
+        assert_eq!(
+            strip_protocol_tags_lossy("正文<UpdateVariable>_.set('aff', 10, 20"),
+            "正文"
+        );
+        assert_eq!(strip_protocol_tags_lossy("正文<StatusBar>HP: 80"), "正文");
+        assert_eq!(strip_protocol_tags_lossy("正文<UpdateVariable"), "正文");
+        assert_eq!(strip_protocol_tags_lossy("<StatusBar>仅状态栏未闭合"), "");
+    }
+
+    /// P0-3:build_swipe_entry 快照 mvu / status_bar / truncated
+    #[test]
+    fn build_swipe_entry_snapshots_metadata() {
+        let extra = json!({
+            "mvu": { "stat_data": { "hp": 80 } },
+            "status_bar": "HP 80",
+            "truncated": true,
+            "other": "ignored"
+        });
+        let entry = build_swipe_entry(1, "新版正文", &extra, 12345);
+        assert_eq!(entry["swipe_id"], 1);
+        assert_eq!(entry["content"], "新版正文");
+        assert_eq!(entry["ts"], 12345);
+        assert_eq!(entry["mvu"]["stat_data"]["hp"], 80);
+        assert_eq!(entry["status_bar"], "HP 80");
+        assert_eq!(entry["truncated"], true);
+        assert!(entry.get("other").is_none());
     }
 }

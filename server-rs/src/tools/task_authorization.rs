@@ -27,12 +27,36 @@ pub(crate) fn task_authorization_of(ctx: &ToolContext) -> Option<TaskAuthorizati
         .or_else(|| ctx.budget.as_ref().and_then(|b| b.task_authorization))
 }
 
+/// 归一化任务级授权键:`task:{id}:main:N` 与 `task:{id}` 共用同一个任务级授权键 `task:{id}`,
+/// 避免 team 多主之间各自重复授权;非任务会话原样返回。
+pub(crate) fn task_grant_key(session_id: &str) -> &str {
+    let Some(rest) = session_id.strip_prefix("task:") else {
+        return session_id;
+    };
+    match rest.find(':') {
+        Some(idx) => &session_id[..5 + idx],
+        None => session_id,
+    }
+}
+
 /// 按任务档位裁决。`Some` = 档位已裁定；`None` = 继续走既有矩阵。
+#[cfg(test)]
 pub(crate) fn decide_task_mode(
     tool: &str,
     ctx: &ToolContext,
     action: &ToolAction,
     risk: ToolRisk,
+) -> Option<PermissionDecision> {
+    decide_task_mode_with_grant(tool, ctx, action, risk, false)
+}
+
+/// 按任务档位裁决(支持任务内已授权工具放行,但仍永不豁免 ScreenInput)。
+pub(crate) fn decide_task_mode_with_grant(
+    tool: &str,
+    ctx: &ToolContext,
+    action: &ToolAction,
+    risk: ToolRisk,
+    session_granted: bool,
 ) -> Option<PermissionDecision> {
     let mode = task_authorization_of(ctx)?;
     // CU-1：屏幕/输入类任何任务档位都不放行。Step 的「逐条确认」不等于
@@ -49,6 +73,12 @@ pub(crate) fn decide_task_mode(
     match mode {
         TaskAuthorizationMode::Step => {
             if crate::tools::tool_sets::is_write_like_tool(tool) {
+                if session_granted {
+                    return Some(PermissionDecision::allowed(
+                        risk,
+                        "本任务已授权该工具,自动放行".into(),
+                    ));
+                }
                 return Some(PermissionDecision::confirm(
                     risk,
                     "逐步授权:该工具会写入或发起执行,需要你确认后才执行".into(),
@@ -76,6 +106,9 @@ pub(crate) fn decide_task_mode(
             Some(match verdict {
                 WorkspaceVerdict::Inside => {
                     PermissionDecision::allowed(risk, "工作区内命令自动放行".into())
+                }
+                _ if session_granted => {
+                    PermissionDecision::allowed(risk, "本任务已授权该工具,自动放行".into())
                 }
                 verdict => PermissionDecision::confirm(risk, verdict.reason(), "workspace_escape"),
             })
@@ -321,5 +354,55 @@ mod tests {
             );
             assert!(!d.allowed, "聊天路径 {mode:?} 下不得自动放行高危命令");
         }
+    }
+
+    #[test]
+    fn task_grant_key_normalizes_team_sub_sessions() {
+        assert_eq!(task_grant_key("task:abc"), "task:abc");
+        assert_eq!(task_grant_key("task:abc:main:1"), "task:abc");
+        assert_eq!(task_grant_key("chat-session-1"), "chat-session-1");
+    }
+
+    #[test]
+    fn step_and_workspace_respect_session_grant_except_screen_input() {
+        let step_ctx = ctx(TaskAuthorizationMode::Step, None);
+        let d = decide_task_mode_with_grant(
+            "fs_write",
+            &step_ctx,
+            &read_action(),
+            ToolRisk::Dangerous,
+            true,
+        )
+        .unwrap();
+        assert!(
+            d.allowed,
+            "Step 档已授任务级放行时应允许同类工具: {}",
+            d.reason
+        );
+
+        let screen = decide_task_mode_with_grant(
+            "bash",
+            &step_ctx,
+            &risk_action(CommandRisk::ScreenInput),
+            ToolRisk::Dangerous,
+            true,
+        )
+        .unwrap();
+        assert!(!screen.allowed, "即使已授任务级放行,ScreenInput 仍须硬拒");
+
+        let ws_ctx = ctx(TaskAuthorizationMode::Workspace, None);
+        let outside = if cfg!(windows) {
+            r"type C:\Windows\win.ini"
+        } else {
+            "cat /etc/passwd"
+        };
+        let d =
+            decide_task_mode_with_grant("bash", &ws_ctx, &exec(outside), ToolRisk::Dangerous, true)
+                .unwrap();
+        assert!(
+            d.allowed,
+            "Workspace 档已授任务级放行时应放行: {}",
+            d.reason
+        );
     }
 }

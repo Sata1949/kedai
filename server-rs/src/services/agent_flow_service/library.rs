@@ -589,6 +589,45 @@ pub fn literary_pack_flows() -> Vec<AgentFlowConfig> {
     ]
 }
 
+/// 任务模式专用内置通用流程(RTSPLIT-R1):
+/// 当 custom 任务未绑定流程且流程库当前选中项仍是角色扮演默认的「文学创作协调流程」
+/// (`builtin-coordination`)时,由此流程兜底,避免任务模式跑出第一人称文学写作计划与
+/// `update_variables` 空工具集。
+pub fn builtin_task_flow() -> AgentFlowConfig {
+    AgentFlowConfig {
+        id: "builtin-task-general".into(),
+        name: "通用任务执行流程".into(),
+        description: Some(
+            "Kedai 任务模式通用内置流程:先按目标调用工具完成调研/实施,再复核结果并给出清晰结论。".into(),
+        ),
+        enabled: true,
+        max_parallel_nodes: None,
+        folder: String::new(),
+        steps: vec![
+            PlanStep {
+                id: "execute".into(),
+                name: "调研与执行".into(),
+                enabled: true,
+                goal: "根据用户目标使用可用工具开展调研、读取文件、修改或验证,并给出详实的执行结果。".into(),
+                action: "direct".into(),
+                generates: Some(true),
+                tools: Some(Vec::new()),
+                ..Default::default()
+            },
+            PlanStep {
+                id: "review".into(),
+                name: "核对与汇总".into(),
+                enabled: true,
+                goal: "核对上一步产出的事实依据、修改完整性与未决风险,输出结论清晰、可直接交付的最终答复。".into(),
+                action: "direct".into(),
+                generates: Some(true),
+                tools: Some(Vec::new()),
+                ..Default::default()
+            },
+        ],
+    }
+}
+
 /// 内置默认流程:与 Kedai harness 协调的文学创作/角色扮演流程。
 /// 三步:起草正文(先写 ≤200 字计划再输出正文)→ 反思(判定 PASS/FAIL)→ 修订(生成)。
 /// 步骤级提示词使用 Kedai 酒馆宏与 mvu 变量协议,与 custom 模式引擎语义对齐。

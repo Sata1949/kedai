@@ -21,8 +21,8 @@ import { ref } from 'vue';
 import * as api from '../api';
 import type { TaskEvent, TaskToolAuthorization } from '../api/types';
 
-/** 任务侧允许的决议（与后端任务分支的 400 门禁一致） */
-export type TaskToolAuthScope = 'once' | 'deny';
+/** 任务侧允许的决议（与后端任务分支一致：once=仅本次 / session=本任务放行同类 / deny=拒绝） */
+export type TaskToolAuthScope = 'once' | 'session' | 'deny';
 
 /** 面板底部的单行回执：ok=已允许；err=拒绝/失败；info=超时/取消等非用户过错 */
 export type TaskToolAuthFeedback = { kind: 'ok' | 'err' | 'info'; text: string };
@@ -31,6 +31,9 @@ export type TaskToolAuthFeedback = { kind: 'ok' | 'err' | 'info'; text: string }
 const queue = ref<TaskToolAuthorization[]>([]);
 /** 队列所属任务 id（null = 无）；事件与迟到响应据此判定归属 */
 const ownerTaskId = ref<string | null>(null);
+/** 全量后台任务待确认计数（taskId → 未处理 call_id 集合），供侧栏角标与全局提醒使用 */
+const pendingCallIdsByTask = new Map<string, Set<string>>();
+const pendingCountByTask = ref<Record<string, number>>({});
 /** 正在提交的决议：key = `${run_id}:${call_id}`，值 = 用户点的按钮 */
 const busy = ref<Record<string, TaskToolAuthScope>>({});
 /** 最近一次决议回执（成功/失败/收束事件共用；切任务时清空） */
@@ -42,6 +45,41 @@ const error = ref<string | null>(null);
 /** 快照请求代际：切任务 / 重置后旧响应一律丢弃 */
 let snapshotSeq = 0;
 
+function syncPendingCounts(): void {
+  const next: Record<string, number> = {};
+  for (const [tid, ids] of pendingCallIdsByTask.entries()) {
+    if (ids.size > 0) next[tid] = ids.size;
+  }
+  pendingCountByTask.value = next;
+}
+
+function trackPendingCall(taskId: string, callId: string): void {
+  let set = pendingCallIdsByTask.get(taskId);
+  if (!set) {
+    set = new Set();
+    pendingCallIdsByTask.set(taskId, set);
+  }
+  set.add(callId);
+  syncPendingCounts();
+}
+
+function untrackPendingCall(taskId: string, callId: string): void {
+  const set = pendingCallIdsByTask.get(taskId);
+  if (!set) return;
+  set.delete(callId);
+  if (set.size === 0) pendingCallIdsByTask.delete(taskId);
+  syncPendingCounts();
+}
+
+function replacePendingCalls(taskId: string, callIds: readonly string[]): void {
+  if (callIds.length === 0) {
+    pendingCallIdsByTask.delete(taskId);
+  } else {
+    pendingCallIdsByTask.set(taskId, new Set(callIds));
+  }
+  syncPendingCounts();
+}
+
 /** 队列项唯一键：后端 wait 表也按 (run_id, call_id) 建键 */
 export function taskToolAuthKey(item: Pick<TaskToolAuthorization, 'run_id' | 'call_id'>): string {
   return `${item.run_id}:${item.call_id}`;
@@ -49,7 +87,7 @@ export function taskToolAuthKey(item: Pick<TaskToolAuthorization, 'run_id' | 'ca
 
 /** 队列状态入口（组件消费） */
 export function useTaskToolAuth() {
-  return { queue, ownerTaskId, busy, feedback, loading, error };
+  return { queue, ownerTaskId, pendingCountByTask, busy, feedback, loading, error };
 }
 
 /** 移出队列（按 call_id；`call_id` 在同一 run 内唯一） */
@@ -75,7 +113,8 @@ const DECISION_TEXT: Record<string, string> = {
 export function applyTaskToolAuthRequired(ev: TaskEvent): void {
   const auth = ev.tool_authorization;
   if (!auth) return; // 旧服务端 / 非本类事件：无载荷
-  if (ownerTaskId.value !== ev.task_id) return; // 非当前任务
+  trackPendingCall(ev.task_id, auth.call_id);
+  if (ownerTaskId.value !== ev.task_id) return; // 非当前任务：仍保留后台计数供侧栏红点提醒
   const idx = queue.value.findIndex((x) => x.call_id === auth.call_id);
   if (idx >= 0) {
     const next = queue.value.slice();
@@ -99,6 +138,7 @@ export function applyTaskToolAuthRequired(ev: TaskEvent): void {
 export function applyTaskToolAuthResolved(ev: TaskEvent): void {
   const d = ev.tool_authorization_decision;
   if (!d) return;
+  untrackPendingCall(ev.task_id, d.call_id);
   if (ownerTaskId.value !== ev.task_id) return;
   dropFromQueue(d.call_id);
   const nextBusy = { ...busy.value };
@@ -133,6 +173,7 @@ export async function loadTaskToolAuthSnapshot(taskId: string): Promise<void> {
       seen.add(x.call_id);
       return true;
     });
+    replacePendingCalls(taskId, queue.value.map((x) => x.call_id));
     // **刻意不动 `feedback`**：它记录的是最近一次决议的结论（已允许 / 已拒绝 / 已超时）。
     // 断线重连的 settle、手动点「刷新」、切任务回来都会走到这里——顺手清掉等于让
     // 用户在任务跑完后再也看不到「那次调用到底通过了没有」（实测复现：拒绝后卡片消失、
@@ -147,7 +188,7 @@ export async function loadTaskToolAuthSnapshot(taskId: string): Promise<void> {
 }
 
 /**
- * 提交一次决议（仅本次允许 / 拒绝）。
+ * 提交一次决议（仅本次允许 / 本任务放行同类 / 拒绝）。
  *
  * 成功后立即出队并给回执：后端会另外广播 `tool_authorization_resolved`，两条路径都
  * 收敛到「卡片消失 + 一行结果」，先后到达不会互相破坏。
@@ -172,12 +213,15 @@ export async function decideTaskToolAuth(
     );
     if (ownerTaskId.value !== taskId) return; // 迟到守卫：已切任务
     dropFromQueue(item.call_id);
+    if (taskId) untrackPendingCall(taskId, item.call_id);
     feedback.value = {
       kind: 'ok',
       text:
-        decision === 'once'
-          ? `「${item.name}」已允许本次执行，模型将继续`
-          : `「${item.name}」已拒绝，模型会收到拒绝结果`,
+        decision === 'session'
+          ? `「${item.name}」已在本任务内允许同类调用，模型将继续`
+          : decision === 'once'
+            ? `「${item.name}」已允许本次执行，模型将继续`
+            : `「${item.name}」已拒绝，模型会收到拒绝结果`,
     };
   } catch (e) {
     if (ownerTaskId.value !== taskId) return;
@@ -194,6 +238,14 @@ export async function decideTaskToolAuth(
   }
 }
 
+/** 批量处理当前队列中的全部待确认项（多条排队时一键放行） */
+export async function decideAllTaskToolAuth(decision: TaskToolAuthScope): Promise<void> {
+  const snapshot = queue.value.slice();
+  for (const item of snapshot) {
+    await decideTaskToolAuth(item, decision);
+  }
+}
+
 /**
  * 清空待确认**队列**但保留回执（任务进终态时用）。
  *
@@ -203,6 +255,7 @@ export async function decideTaskToolAuth(
  */
 export function clearPendingTaskToolAuth(): void {
   snapshotSeq += 1;
+  if (ownerTaskId.value) replacePendingCalls(ownerTaskId.value, []);
   queue.value = [];
   busy.value = {};
   error.value = null;
@@ -217,12 +270,18 @@ export function clearPendingTaskToolAuth(): void {
  * 别人的待确认卡片栽到新任务上。
  */
 export function clearTaskToolAuth(): void {
-  clearPendingTaskToolAuth();
+  snapshotSeq += 1;
+  queue.value = [];
+  busy.value = {};
+  error.value = null;
+  loading.value = false;
   ownerTaskId.value = null;
   feedback.value = null;
 }
 
 /** 测试用：同清空，语义单列以免用例误以为只是「清队列」 */
 export function resetTaskToolAuthForTest(): void {
+  pendingCallIdsByTask.clear();
+  pendingCountByTask.value = {};
   clearTaskToolAuth();
 }

@@ -23,15 +23,19 @@ import {
   normalizeFolderPath,
   validateFolderPath,
 } from '../utils/assetFolders';
+import { useDialogFocus } from '../composables/useDialogFocus';
+import { askConfirm, askPrompt } from '../composables/useFeedback';
 
 type TabKey = 'skills' | 'flows' | 'plugins' | 'regex';
 
 const store = useAppStore();
 const { skills, agentFlowLibrary, regexScripts } = storeToRefs(store);
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.assetsOpen = false;
 };
+useDialogFocus(modalMask, close);
 
 const tab = ref<TabKey>('skills');
 /** 每个页签各自记忆选中的文件夹(空串 = 未分组;仅 skills/flows/plugins 用) */
@@ -116,7 +120,7 @@ const pluginList = computed(() => entriesInFolder(pluginEntries.value, activeFol
 // 选中「新建…」时就地弹 prompt 拿路径(校验复用 assetFolders.validateFolderPath),
 // 处理后把 select 复位成占位项,便于对同一目标再操作一次。
 /** 移动动作是「就地发起、由 run() 统一回报」的 fire-and-forget,故回调返回 void 而非 Promise */
-function onMoveSelect(evt: Event, doMove: (folder: string) => void): void {
+async function onMoveSelect(evt: Event, doMove: (folder: string) => void): Promise<void> {
   const el = evt.target as HTMLSelectElement;
   const value = el.value;
   el.value = '';
@@ -126,7 +130,12 @@ function onMoveSelect(evt: Event, doMove: (folder: string) => void): void {
     return;
   }
   if (value === '__new__') {
-    const input = window.prompt('新建文件夹路径(用 / 分隔层级;留空取消)', '');
+    const input = await askPrompt({
+      title: '新建文件夹',
+      message: '用 / 分隔层级；留空取消',
+      placeholder: '例如：角色扮演/常用',
+      confirmText: '确定',
+    });
     if (input === null) return;
     const err = validateFolderPath(input);
     if (err) {
@@ -184,8 +193,14 @@ function saveSkill(s: api.SkillRecord): void {
   }, `已保存技能「${skillDraft.value.name}」`);
 }
 
-function deleteSkill(s: api.SkillRecord): void {
-  if (!window.confirm(`确定删除技能「${s.name}」?`)) return;
+async function deleteSkill(s: api.SkillRecord): Promise<void> {
+  const ok = await askConfirm({
+    title: '删除技能',
+    message: `确定删除技能「${s.name}」？`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   void run(async () => {
     await api.deleteSkill(s.id);
     await store.loadSkills();
@@ -208,9 +223,15 @@ function toggleFlow(f: api.AgentFlowConfig): void {
   }, `已${f.enabled ? '停用' : '启用'}流程「${f.name || '未命名'}」`);
 }
 
-function deleteFlow(f: api.AgentFlowConfig): void {
+async function deleteFlow(f: api.AgentFlowConfig): Promise<void> {
   if (!f.id) return;
-  if (!window.confirm(`确定删除流程「${f.name || '未命名'}」?该操作不可撤销。`)) return;
+  const ok = await askConfirm({
+    title: '删除流程',
+    message: `确定删除流程「${f.name || '未命名'}」？该操作不可撤销。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   void run(async () => {
     await store.deleteAgentFlow(f.id as string);
   }, `已删除流程「${f.name || '未命名'}」`);
@@ -244,8 +265,14 @@ function movePlugin(entry: PluginEntry, folder: string): void {
   }, `已移动插件「${entry.file}」`);
 }
 
-function deletePlugin(entry: PluginEntry): void {
-  if (!window.confirm(`确定删除插件文件「${entry.file}」?其对应工具将不再可用。`)) return;
+async function deletePlugin(entry: PluginEntry): Promise<void> {
+  const ok = await askConfirm({
+    title: '删除插件文件',
+    message: `确定删除插件文件「${entry.file}」？其对应工具将不再可用。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   void run(async () => {
     await api.deletePluginTool(entry.file);
     await loadPlugins();
@@ -269,8 +296,14 @@ function toggleRegex(r: api.RegexScript): void {
   }, `已${r.enabled ? '停用' : '启用'}正则「${r.script_name}」`);
 }
 
-function deleteRegex(r: api.RegexScript): void {
-  if (!window.confirm(`确定删除正则「${r.script_name}」?`)) return;
+async function deleteRegex(r: api.RegexScript): Promise<void> {
+  const ok = await askConfirm({
+    title: '删除预设正则',
+    message: `确定删除正则「${r.script_name}」？`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
   const next = regexScripts.value.filter((x) => x.id !== r.id);
   void run(async () => {
     await store.saveRegexScripts(next);
@@ -288,7 +321,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal lg">
       <div class="sv-modal-head">
         <h2 class="flex items-center gap-2">

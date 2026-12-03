@@ -7,6 +7,7 @@ import {
   groupTrace,
   requestedTranscriptMode,
   resolveTranscriptMode,
+  summarizeTraceAction,
   TRANSCRIPT_MODE_LABELS,
   TRANSCRIPT_MODES,
   TRACE_KIND_LABELS,
@@ -281,5 +282,62 @@ describe('resolveTranscriptMode 生效档位与降级', () => {
     // 这条是组件层的口径钉子:分段控件高亮用 requested,渲染分支用 resolved。
     expect(requestedTranscriptMode('condensed', 'full')).toBe('condensed');
     expect(resolveTranscriptMode('condensed', 'full', false)).toBe('legacy');
+  });
+});
+
+describe('summarizeTraceAction 折叠态语义摘要', () => {
+  it('bash 工具调用提取首行命令', () => {
+    const out = summarizeTraceAction({
+      kind: 'tool_call',
+      name: 'bash',
+      content: JSON.stringify({ command: 'cargo test --lib\necho done' }),
+    });
+    expect(out).toBe('$ cargo test --lib');
+  });
+
+  it('fs_read 工具调用提取文件路径与行号段', () => {
+    const out = summarizeTraceAction({
+      kind: 'tool_call',
+      name: 'fs_read',
+      content: JSON.stringify({ path: 'src/main.rs', offset: 10, limit: 20 }),
+    });
+    expect(out).toBe('src/main.rs (L10-29)');
+  });
+
+  it('fs_grep 提取检索词与 glob 过滤', () => {
+    const out = summarizeTraceAction({
+      kind: 'tool_call',
+      name: 'fs_grep',
+      content: JSON.stringify({ pattern: 'resolve_no_symlink', glob: '*.rs' }),
+    });
+    expect(out).toBe('resolve_no_symlink [*.rs]');
+  });
+
+  it('fs_patch 从补丁头提取涉及文件列表', () => {
+    const out = summarizeTraceAction({
+      kind: 'tool_call',
+      name: 'fs_patch',
+      content: JSON.stringify({
+        patch: '*** Begin Patch\n*** Update File: src/a.rs\n@@\n*** Add File: src/b.rs\n*** End Patch',
+      }),
+    });
+    expect(out).toBe('src/a.rs, src/b.rs');
+  });
+
+  it('tool_result 标出错误字段或提取首行文本', () => {
+    expect(
+      summarizeTraceAction({
+        kind: 'tool_result',
+        name: 'fs_edit',
+        content: JSON.stringify({ error: '未找到匹配的 old 片段' }),
+      }),
+    ).toBe('✗ 未找到匹配的 old 片段');
+    expect(
+      summarizeTraceAction({
+        kind: 'tool_result',
+        name: 'bash',
+        content: JSON.stringify({ text: '\n  ok: 12 passed\nsecond line' }),
+      }),
+    ).toBe('ok: 12 passed');
   });
 });

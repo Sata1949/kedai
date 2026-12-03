@@ -11,6 +11,8 @@ use crate::models::types::{ImageRef, MessageRecord};
 
 /// 压缩后保留的最近消息条数默认值(约等于最近 2 轮对话),避免摘要后模型丢失当前语境。
 /// 可经设置项 compaction_keep_recent 覆盖(默认 4)。
+/// 默认保留尾部消息条数(设置项默认值 4;实际运行时允许下探到 2,仅单测复用此常量)。
+#[cfg(test)]
 pub(super) const DEFAULT_KEEP_RECENT_MESSAGES: usize = 4;
 
 /// snip 档保留尾部原文条数(缓存感知管线:陈旧裁剪不碰最近上下文)
@@ -18,6 +20,43 @@ pub(super) const SNIP_KEEP_TAIL: usize = 2;
 
 /// snip 档触发水位(先于 compact 档 0.8):历史 token 占上下文窗口比例达到即零成本裁剪
 pub(super) const SNIP_THRESHOLD: f64 = 0.6;
+
+/// 压缩摘要默认输出上限:普通模型不额外花钱,同时为思考模型(DeepSeek-R1/o1 等)预留足够 reasoning 空间
+const COMPACTION_MAX_TOKENS: u32 = 2048;
+
+/// 压缩摘要推理耗尽提额重试上限(正文为空但已消耗 completion_tokens 时翻倍重试)
+const COMPACTION_HEAL_MAX_TOKENS: u32 = 4096;
+
+/// 计算「投影后历史」的 token 数(摘要 + 截止点之后的保留原文):
+/// 压缩/裁剪判定必须用投影后的模型可见口径,避免已折叠原文重复计入导致每轮复触摘要与前缀缓存失效。
+pub(super) fn count_projected_tokens(
+    projected: &ProjectedHistory,
+    ts: &mut crate::services::token_service::TokenService,
+    model: &str,
+) -> i64 {
+    let mut total: i64 = 0;
+    if let Some(summary) = projected.summary.as_deref() {
+        if !summary.is_empty() {
+            total += ts.count_tokens(summary, model) + 4;
+        }
+    }
+    for (_, content) in &projected.tuples {
+        total += ts.count_tokens(content, model) + 4;
+    }
+    if total > 0 {
+        total + 2
+    } else {
+        0
+    }
+}
+
+fn add_usage(acc: &mut TokenUsage, delta: &TokenUsage) {
+    acc.prompt_tokens += delta.prompt_tokens;
+    acc.completion_tokens += delta.completion_tokens;
+    acc.total_tokens += delta.total_tokens;
+    acc.prompt_cache_hit_tokens += delta.prompt_cache_hit_tokens;
+    acc.prompt_cache_miss_tokens += delta.prompt_cache_miss_tokens;
+}
 
 /// 投影结果:摘要(可空)+ 保留段的 (role, content) 历史视图。
 /// 摘要为 None 表示无压缩,历史视图 = 完整历史(不含 system,交由消息构建层跳过)。
@@ -234,7 +273,7 @@ impl AgentEngine {
             let s = self.settings_snapshot();
             (
                 s.compaction_mode.clone(),
-                (s.compaction_keep_recent as usize).max(DEFAULT_KEEP_RECENT_MESSAGES.max(2)),
+                (s.compaction_keep_recent as usize).max(2),
             )
         };
         if mode == "off" {
@@ -270,10 +309,31 @@ impl AgentEngine {
             LlmMessage::plain("system", compaction_system_prompt()),
             LlmMessage::plain("user", &compaction_user_text(segment)),
         ];
-        let params = GenerationParams {
+        let (increment, usage) = self
+            .generate_compaction_summary(&messages, abort_rx)
+            .await?;
+        self.record_usage(session_id, &usage).await;
+        if increment.is_empty() {
+            return Err("摘要生成返回空内容".into());
+        }
+        let merged = merge_incremental_summary(&old_summary, &increment);
+        self.sessions
+            .save_compaction(session_id, upto, &merged, &self.model())?;
+        drop(abort);
+        Ok(true)
+    }
+
+    /// 摘要生成专用调用:默认放宽 max_tokens 至 COMPACTION_MAX_TOKENS 兼顾思考模型;
+    /// 若返回空正文但已消耗 completion_tokens(推理吃光预算),翻倍提额重试一次并汇总两轮用量。
+    async fn generate_compaction_summary(
+        &self,
+        messages: &[LlmMessage],
+        abort: watch::Receiver<bool>,
+    ) -> Result<(String, TokenUsage), String> {
+        let mut params = GenerationParams {
             temperature: 0.3,
             top_p: 1.0,
-            max_tokens: 512,
+            max_tokens: COMPACTION_MAX_TOKENS,
             stop: None,
             tools: Vec::new(),
             max_tool_rounds: None,
@@ -285,26 +345,29 @@ impl AgentEngine {
             response_format: None,
             focused_action: false,
         };
-        let (increment, _usage) = self.generate_text(&messages, params, abort_rx).await?;
-        let increment = increment.trim().to_string();
-        if increment.is_empty() {
-            return Err("摘要生成返回空内容".into());
+        let (text, mut usage) = self
+            .generate_text(messages, params.clone(), abort.clone())
+            .await?;
+        let trimmed = text.trim().to_string();
+        if !trimmed.is_empty() || usage.completion_tokens <= 0 {
+            return Ok((trimmed, usage));
         }
-        let merged = merge_incremental_summary(&old_summary, &increment);
-        self.sessions
-            .save_compaction(session_id, upto, &merged, &self.model())?;
-        drop(abort);
-        Ok(true)
+        params.max_tokens = COMPACTION_HEAL_MAX_TOKENS;
+        let (retry_text, retry_usage) = self.generate_text(messages, params, abort).await?;
+        add_usage(&mut usage, &retry_usage);
+        Ok((retry_text.trim().to_string(), usage))
     }
 
-    /// auto 压缩决策(生成主流程内):mode=auto 且历史 token 达到阈值时触发摘要。
+    /// auto 压缩决策(生成主流程内):mode=auto 且投影后历史 token 达到阈值时触发摘要。
     /// mode=manual 由前端独立端点 /api/chat/compact 触发,不经本方法。
-    /// 摘要经 generate_text 非流式生成,失败仅告警并跳过,不阻塞生成主流程。
+    /// 摘要经 generate_compaction_summary 非流式生成,usage 累加入 total_usage;失败仅告警跳过。
     pub(super) async fn maybe_compact(
         &self,
         session_id: &str,
         tx: &mpsc::Sender<SseEvent>,
         abort: &watch::Receiver<bool>,
+        regenerate_assistant_id: Option<i64>,
+        total_usage: &mut TokenUsage,
     ) {
         let (mode, threshold, max_context, keep_recent) = {
             // 设置快照:不留锁跨 await
@@ -313,14 +376,14 @@ impl AgentEngine {
                 s.compaction_mode.clone(),
                 s.compaction_threshold,
                 s.max_context_tokens,
-                (s.compaction_keep_recent as usize).max(DEFAULT_KEEP_RECENT_MESSAGES.max(2)),
+                (s.compaction_keep_recent as usize).max(2),
             )
         };
         if mode != "auto" {
             return;
         }
         // 同步 SQLite 读取挪进阻塞线程池(DB 并发改造)
-        let (history, compaction) = {
+        let (mut history, mut compaction) = {
             let sessions = self.sessions.clone();
             let sid = session_id.to_string();
             match crate::models::data_activity::spawn_blocking(move || {
@@ -332,16 +395,18 @@ impl AgentEngine {
                 Err(_) => return,
             }
         };
+        // 重生成隔离(P0-1):截除锚点及之后消息,防止旧回复被纳入自动压缩摘要
+        if let Some(regen_id) = regenerate_assistant_id {
+            history.retain(|m| m.id < regen_id);
+            compaction = compaction.filter(|(upto, _)| *upto < regen_id);
+        }
         if history.is_empty() {
             return;
         }
+        let projected = project_history(&history, compaction.clone());
         let tokens = {
             let mut ts = self.token_service.lock().unwrap_or_else(|e| e.into_inner());
-            let mut total: i64 = 0;
-            for m in &history {
-                total += ts.count_tokens(&m.content, &self.model()) + 4;
-            }
-            total + 2
+            count_projected_tokens(&projected, &mut ts, &self.model())
         };
         if !should_auto_compact(tokens, max_context, threshold) {
             return;
@@ -373,24 +438,12 @@ impl AgentEngine {
             LlmMessage::plain("system", compaction_system_prompt()),
             LlmMessage::plain("user", &compaction_user_text(segment)),
         ];
-        let params = GenerationParams {
-            temperature: 0.3,
-            top_p: 1.0,
-            max_tokens: 512,
-            stop: None,
-            tools: Vec::new(),
-            max_tool_rounds: None,
-            tool_choice: crate::models::types::ToolChoice::Auto,
-            connection_id: None,
-            parallel_tool_calls: None,
-            step_budget: None,
-            semantic_guard: None,
-            response_format: None,
-            focused_action: false,
-        };
-        match self.generate_text(&messages, params, abort.clone()).await {
-            Ok((increment, _usage)) => {
-                let increment = increment.trim().to_string();
+        match self
+            .generate_compaction_summary(&messages, abort.clone())
+            .await
+        {
+            Ok((increment, usage)) => {
+                add_usage(total_usage, &usage);
                 if !increment.is_empty() {
                     let merged = merge_incremental_summary(&old_summary, &increment);
                     if let Err(e) =

@@ -258,6 +258,67 @@ export function formatTraceContent(kind: TaskTrace['kind'], content: string): st
   return JSON.stringify(once, null, 2);
 }
 
+/**
+ * 提取轨迹条目的单行人类可读摘要（用于折叠态标题行）：
+ * - `tool_call`：解析参数提取目标文件路径/行段、命令首行、检索 pattern 等；
+ * - `tool_result`：标出错误或取首行精简结果；
+ * - `reasoning` / `step_result`：取首个非空行精简预览。
+ */
+export function summarizeTraceAction(trace: Pick<TaskTrace, 'kind' | 'name' | 'content'>): string {
+  const MAX = 96;
+  const clip = (s: string): string => {
+    const clean = s.replace(/\s+/g, ' ').trim();
+    return clean.length > MAX ? `${clean.slice(0, MAX - 1)}…` : clean;
+  };
+  if (trace.kind === 'tool_call') {
+    const parsed = unwrapJsonObject(trace.content);
+    if (parsed) {
+      if (typeof parsed.command === 'string' && parsed.command.trim()) {
+        const firstLine = parsed.command.split(/\r?\n/).find((l) => l.trim()) ?? parsed.command;
+        return clip(`$ ${firstLine}`);
+      }
+      if (typeof parsed.path === 'string' && parsed.path.trim()) {
+        const offset = typeof parsed.offset === 'number' ? parsed.offset : null;
+        const limit = typeof parsed.limit === 'number' ? parsed.limit : null;
+        const range = offset != null ? (limit != null ? ` (L${offset}-${offset + limit - 1})` : ` (L${offset}+)`) : '';
+        return clip(`${parsed.path}${range}`);
+      }
+      if (typeof parsed.pattern === 'string' && parsed.pattern.trim()) {
+        const glob = typeof parsed.glob === 'string' && parsed.glob.trim() ? ` [${parsed.glob}]` : '';
+        return clip(`${parsed.pattern}${glob}`);
+      }
+      if (typeof parsed.query === 'string' && parsed.query.trim()) return clip(parsed.query);
+      if (typeof parsed.patch === 'string' && parsed.patch.trim()) {
+        const files = [...parsed.patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$/gm)].map((m) => m[1].trim());
+        if (files.length > 0) return clip(files.join(', '));
+      }
+      if (typeof parsed.instruction === 'string' && parsed.instruction.trim()) return clip(parsed.instruction);
+    }
+    return clip(trace.content);
+  }
+  if (trace.kind === 'tool_result') {
+    const parsed = unwrapJsonObject(trace.content);
+    if (parsed) {
+      if (typeof parsed.error === 'string' && parsed.error.trim()) return clip(`✗ ${parsed.error}`);
+      if (typeof parsed.text === 'string' && parsed.text.trim()) {
+        const firstLine = parsed.text.split(/\r?\n/).find((l) => l.trim()) ?? parsed.text;
+        return clip(firstLine);
+      }
+    }
+    const firstLine = trace.content.split(/\r?\n/).find((l) => l.trim()) ?? '';
+    return clip(firstLine);
+  }
+  const firstLine = trace.content.split(/\r?\n/).find((l) => l.trim()) ?? '';
+  return clip(firstLine);
+}
+
+function unwrapJsonObject(text: string): Record<string, unknown> | null {
+  const once = tryParse(text);
+  const val = typeof once === 'string' ? tryParse(once) : once;
+  if (val && typeof val === 'object' && !Array.isArray(val)) return val as Record<string, unknown>;
+  return null;
+}
+
 /** 解析失败与「解析出 undefined」不可混同：用哨兵区分「没有值」与「不是 JSON」 */
 function tryParse(text: string): unknown {
   const trimmed = text.trim();

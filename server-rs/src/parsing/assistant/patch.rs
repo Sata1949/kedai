@@ -71,48 +71,128 @@ pub fn parse_update_variable(text: &str) -> (String, Vec<PatchOp>) {
     (cleaned, ops)
 }
 
-/// 提取块内 <JSONPatch> 数组并解析为操作;无该标签或解析失败返回 None
-fn extract_json_patch(block: &str) -> Option<Vec<PatchOp>> {
-    // 正则为写死字面量,编译必然成功;
-    // `<\s*` / `</\s*` 容忍空白,与前端 JSONPatch 正则对齐(同 UpdateVariable)。
-    let re = regex::Regex::new(r"(?is)<\s*JSONPatch\b[^>]*>([\s\S]*?)</\s*JSONPatch\s*>")
-        .expect("JSONPatch 块正则为常量,编译必然成功");
-    let body = re.captures(block)?.get(1)?.as_str().to_string();
-    let v: Value = serde_json::from_str(&body).ok()?;
-    parse_patch_array(&v)
+/// 剥离可选 Markdown 代码围栏(```json ... ``` / ``` ... ```),供 <JSONPatch> 与字符串化 patches 共用。
+fn strip_code_fence(raw: &str) -> &str {
+    let t = raw.trim();
+    if let Some(rest) = t.strip_prefix("```") {
+        let body = rest.find('\n').map(|i| &rest[i + 1..]).unwrap_or(rest);
+        if let Some(end) = body.rfind("```") {
+            return body[..end].trim();
+        }
+        return body.trim();
+    }
+    t
 }
 
-/// 解析 JSON Patch 数组(JSON 值形式)为操作序列;非数组或全部无效返回 None。
-/// 供 <JSONPatch> 文本协议与工具调用(update_variables 的 patches 参数)复用。
+/// 提取块内 <JSONPatch> 数组并解析为操作;支持 Markdown 代码围栏,解析失败记 warn。
+fn extract_json_patch(block: &str) -> Option<Vec<PatchOp>> {
+    let re = regex::Regex::new(r"(?is)<\s*JSONPatch\b[^>]*>([\s\S]*?)</\s*JSONPatch\s*>")
+        .expect("JSONPatch 块正则为常量,编译必然成功");
+    let raw_body = if let Some(cap) = re.captures(block) {
+        cap.get(1)?.as_str()
+    } else {
+        // 容错:部分模型直接在 <UpdateVariable> 内输出围栏 JSON 数组而漏写 <JSONPatch> 标签
+        let trimmed = strip_code_fence(block);
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            trimmed
+        } else {
+            return None;
+        }
+    };
+    let body = strip_code_fence(raw_body);
+    if body.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<Value>(body) {
+        Ok(v) => parse_patch_array(&v),
+        Err(e) => {
+            tracing::warn!(error = %e, "MVU JSONPatch 块 JSON 解析失败");
+            None
+        }
+    }
+}
+
+fn parse_numeric_delta(v: Option<&Value>) -> Option<f64> {
+    let val = v?;
+    if let Some(n) = val.as_f64() {
+        return n.is_finite().then_some(n);
+    }
+    if let Some(s) = val.as_str() {
+        let t = s.trim();
+        if let Ok(n) = t.parse::<f64>() {
+            return n.is_finite().then_some(n);
+        }
+    }
+    None
+}
+
+/// 解析 JSON Patch 数组(支持 Value::Array 或围栏/JSON 字符串化的数组)为操作序列;
+/// 支持 replace/set/insert/delta/add/addvar/remove/move(op 大小写不敏感),失败记 warn。
 pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
-    let arr = v.as_array()?;
+    let owned: Value;
+    let arr = match v {
+        Value::Array(a) => a,
+        Value::String(s) => {
+            let trimmed = strip_code_fence(s);
+            if !trimmed.starts_with('[') {
+                return None;
+            }
+            match serde_json::from_str::<Value>(trimmed) {
+                Ok(parsed) => {
+                    owned = parsed;
+                    owned.as_array()?
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "MVU patches 字符串 JSON 解析失败");
+                    return None;
+                }
+            }
+        }
+        _ => return None,
+    };
     let mut ops = Vec::new();
     for item in arr {
         let obj = match item.as_object() {
             Some(o) => o,
             None => continue,
         };
-        let Some(op) = obj.get("op").and_then(|x| x.as_str()) else {
+        let Some(raw_op) = obj.get("op").and_then(|x| x.as_str()) else {
             continue;
         };
+        let op = raw_op.trim().to_ascii_lowercase();
         let path = obj
             .get("path")
-            .or_else(|| obj.get("from"))
             .and_then(|x| x.as_str())
+            .map(str::trim)
             .unwrap_or("")
             .to_string();
-        let value = || obj.get("value").cloned().unwrap_or(Value::Null);
-        match op {
+        match op.as_str() {
             // insert 与 replace/set 语义相同(前端统一映射为 set),并入 Replace
-            "replace" | "set" | "insert" => ops.push(PatchOp::Replace {
-                path,
-                value: value(),
-                reason: None,
-            }),
-            "delta" | "add" => {
-                // 无效值(非数字)跳过整条:与前端 applyUpdate 的宽容 Number() 不同,
-                // 本协议规范定为「无效则跳过」,故 as_f64 失败即 continue
-                let Some(n) = obj.get("value").and_then(|x| x.as_f64()) else {
+            "replace" | "set" | "insert" => {
+                if path.is_empty() {
+                    continue;
+                }
+                let Some(val) = obj.get("value").cloned() else {
+                    tracing::warn!(
+                        op = op.as_str(),
+                        path = path.as_str(),
+                        "MVU 补丁缺少 value,已跳过"
+                    );
+                    continue;
+                };
+                ops.push(PatchOp::Replace {
+                    path,
+                    value: val,
+                    reason: None,
+                });
+            }
+            "delta" => {
+                if path.is_empty() {
+                    continue;
+                }
+                // 无效值(非数字)跳过整条;兼容 "+2"/"-1.5" 数值字符串
+                let Some(n) = parse_numeric_delta(obj.get("value")) else {
+                    tracing::warn!(path = path.as_str(), "MVU delta 补丁 value 非数值,已跳过");
                     continue;
                 };
                 ops.push(PatchOp::Delta {
@@ -121,14 +201,45 @@ pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
                     reason: None,
                 });
             }
-            "remove" => ops.push(PatchOp::Remove { path, reason: None }),
+            // add / addvar:数值或数值串按增量 Delta 处理,其余类型按 RFC 6902 新增/覆写 Replace 处理
+            "add" | "addvar" => {
+                if path.is_empty() {
+                    continue;
+                }
+                if let Some(n) = parse_numeric_delta(obj.get("value")) {
+                    ops.push(PatchOp::Delta {
+                        path,
+                        value: n,
+                        reason: None,
+                    });
+                } else if let Some(val) = obj.get("value").cloned() {
+                    ops.push(PatchOp::Replace {
+                        path,
+                        value: val,
+                        reason: None,
+                    });
+                } else {
+                    tracing::warn!(
+                        op = op.as_str(),
+                        path = path.as_str(),
+                        "MVU add/addvar 补丁缺少 value,已跳过"
+                    );
+                }
+            }
+            "remove" => {
+                if path.is_empty() {
+                    continue;
+                }
+                ops.push(PatchOp::Remove { path, reason: None });
+            }
             "move" => {
                 let from = obj
                     .get("from")
                     .and_then(|x| x.as_str())
+                    .map(str::trim)
                     .unwrap_or("")
                     .to_string();
-                if from.is_empty() {
+                if from.is_empty() || path.is_empty() {
                     continue;
                 }
                 ops.push(PatchOp::Move {
@@ -141,6 +252,12 @@ pub fn parse_patch_array(v: &Value) -> Option<Vec<PatchOp>> {
         }
     }
     if ops.is_empty() {
+        if !arr.is_empty() {
+            tracing::warn!(
+                count = arr.len(),
+                "MVU patches 数组全部条目无效,未产生任何补丁"
+            );
+        }
         None
     } else {
         Some(ops)
@@ -527,6 +644,63 @@ mod tests {
                 reason: None
             }
         );
+    }
+
+    /// Phase 2 Block 3:addvar / RFC 6902 非数值 add / 大小写不敏感 / 代码围栏 / 字符串化 patches
+    #[test]
+    fn parse_patch_array_supports_addvar_rfc_add_fences_and_stringified_array() {
+        let arr = json!([
+            { "op": "addvar", "path": "/好感度", "value": "+3" },
+            { "op": "ADD", "path": "/物品/钥匙", "value": "铜钥匙" },
+            { "op": "Replace", "path": "/情绪", "value": "开心" },
+            { "op": "replace", "path": "/缺值应跳过" },
+            { "op": "delta", "path": "", "value": 5 }
+        ]);
+        let ops = parse_patch_array(&arr).expect("应解析");
+        assert_eq!(ops.len(), 3);
+        assert_eq!(
+            ops[0],
+            PatchOp::Delta {
+                path: "/好感度".into(),
+                value: 3.0,
+                reason: None
+            }
+        );
+        assert_eq!(
+            ops[1],
+            PatchOp::Replace {
+                path: "/物品/钥匙".into(),
+                value: json!("铜钥匙"),
+                reason: None
+            }
+        );
+        assert_eq!(
+            ops[2],
+            PatchOp::Replace {
+                path: "/情绪".into(),
+                value: json!("开心"),
+                reason: None
+            }
+        );
+
+        // 字符串化 + Markdown 代码围栏 patches 参数
+        let fenced_str =
+            json!("```json\n[{\"op\":\"addvar\",\"path\":\"/金币\",\"value\":10}]\n```");
+        let ops2 = parse_patch_array(&fenced_str).expect("应解析字符串化围栏 patches");
+        assert_eq!(
+            ops2,
+            vec![PatchOp::Delta {
+                path: "/金币".into(),
+                value: 10.0,
+                reason: None
+            }]
+        );
+
+        // <UpdateVariable><JSONPatch> 内含 Markdown 代码围栏
+        let text = "正文<UpdateVariable><JSONPatch>\n```json\n[{\"op\":\"add\",\"path\":\"/道具\",\"value\":\"地图\"}]\n```\n</JSONPatch></UpdateVariable>";
+        let (clean, ops3) = parse_update_variable(text);
+        assert_eq!(clean, "正文");
+        assert_eq!(ops3.len(), 1);
     }
 
     /// 任务1+2:_.set 值内的转义字符串经语句解析同样还原(前后端结果一致)。

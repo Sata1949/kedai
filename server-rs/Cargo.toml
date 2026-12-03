@@ -67,6 +67,12 @@ tracing-appender = "0.2"
 # 已在依赖树中(经 rustls/native-tls 的 ring 生态传入),此处直接声明为显式依赖,
 # 版本与 src-tauri/Cargo.lock 既有条目对齐(0.10.9),不引入新体量。
 sha2 = "0.10"
+# flate2:PNG 角色卡 iTXt 压缩块解压(P0-4)。已在双锁依赖树中(经 image/png 传入,1.1.10),
+# 显式声明不引入新 crate、双锁零漂移。
+flate2 = "1"
+# fancy-regex:世界书 JS 前瞻正则 (?=...) / (?!...) 回退支持(C7)。
+# 已在双锁依赖树中(经 tiktoken-rs 传入,0.17.0),显式声明零新依赖、双锁零漂移。
+fancy-regex = "0.17"
 
 # Windows DPAPI:API Key 静态加密(CryptProtectData / CryptUnprotectData)
 # Windows Job Object:命令执行的进程树清理(services/exec/desktop.rs,HARNESS3-1)

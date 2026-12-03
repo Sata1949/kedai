@@ -22,10 +22,26 @@
 //
 // 不在导入范围:world_info / 角色卡 / 正则脚本(角色卡导入已有独立功能)。
 use crate::models::types::{new_floor_id, FloorPosition, FloorRole, PromptFloor};
+use crate::parsing::regex_script::{extract_regex_scripts, RegexScript};
 use serde_json::Value;
 
-/// 解析 ST 预设 JSON → 楼层列表(按注入顺序排好 order);失败返回中文错误
+/// 酒馆预设解析选项
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PresetParseOptions {
+    /// true = 严格按 `prompt_order` 白名单启用（当 `prompt_order` 非空时，未列入顺序的孤立条目统一置 enabled=false）
+    pub strict_order: bool,
+}
+
+/// 解析 ST 预设 JSON → 楼层列表(默认兼容模式:未入 prompt_order 的条目沿用自身 enabled)
 pub fn parse_st_preset(json_text: &str) -> Result<Vec<PromptFloor>, String> {
+    parse_st_preset_with_options(json_text, PresetParseOptions::default())
+}
+
+/// 按指定选项解析 ST 预设 JSON → 楼层列表(按注入顺序排好 order);失败返回中文错误
+pub fn parse_st_preset_with_options(
+    json_text: &str,
+    opts: PresetParseOptions,
+) -> Result<Vec<PromptFloor>, String> {
     let root: Value =
         serde_json::from_str(json_text).map_err(|e| format!("预设不是有效 JSON: {e}"))?;
     let prompts = root
@@ -87,20 +103,30 @@ pub fn parse_st_preset(json_text: &str) -> Result<Vec<PromptFloor>, String> {
         ));
     }
 
-    // prompt_order:提取首个组的顺序 identifier 列表(兼容数组与对象两种形态)
-    // 同时收集 `prompt_order[].enabled`——ST 以它为准(STIMP-L1):条目在 `prompts` 里
-    // 写着 enabled=true、在 `prompt_order` 组里被关掉是常见形态,只看 `prompts` 会让导入
-    // 后的启用状态与用户在 ST 里看到的相反,且没有任何提示。
-    // 用 Vec 而非 HashMap:order 依赖出现顺序,散列表会打乱它。
+    // prompt_order:优先取 ST 全局默认组(character_id == 100001),否则取条目最多的组,
+    // 再兜底首个组(ST 导出常含 character_id=100000 空模板组 + 100001 实际生效组)。
+    // 同时收集 `prompt_order[].enabled`——ST 以它为准(STIMP-L1)。
     let mut ordered: Vec<(String, Option<bool>)> = Vec::new();
     match root.get("prompt_order") {
         Some(Value::Array(arr)) => {
-            if let Some(first) = arr.first() {
-                collect_order(first, &mut ordered);
+            let chosen = arr
+                .iter()
+                .find(|g| g.get("character_id").and_then(|v| v.as_i64()) == Some(100001))
+                .or_else(|| {
+                    arr.iter().max_by_key(|g| {
+                        g.get("order")
+                            .and_then(|v| v.as_array())
+                            .map(|a| a.len())
+                            .unwrap_or(0)
+                    })
+                })
+                .or_else(|| arr.first());
+            if let Some(group) = chosen {
+                collect_order(group, &mut ordered);
             }
         }
         Some(Value::Object(map)) => {
-            if let Some(first) = map.values().next() {
+            if let Some(first) = map.get("100001").or_else(|| map.values().next()) {
                 collect_order(first, &mut ordered);
             }
         }
@@ -126,12 +152,23 @@ pub fn parse_st_preset(json_text: &str) -> Result<Vec<PromptFloor>, String> {
         if f.order == usize::MAX {
             f.order = order;
             order += 1;
+            // 严格 prompt_order 模式:当预设带有效顺序组时,未列入 order 的孤立条目默认停用
+            if opts.strict_order && !ordered.is_empty() {
+                f.enabled = false;
+            }
         }
     }
     // 结果按 order 排序,保证 UI 顺序即注入顺序
     let mut floors: Vec<PromptFloor> = by_id.into_iter().map(|(_, f)| f).collect();
     floors.sort_by_key(|f| f.order);
     Ok(floors)
+}
+
+/// 提取 ST 预设 JSON 中附带的正则脚本（兼容 `extensions.regex_scripts` 与顶层 `regex_scripts`）
+pub fn extract_st_preset_regex_scripts(json_text: &str) -> Result<Vec<RegexScript>, String> {
+    let root: Value =
+        serde_json::from_str(json_text).map_err(|e| format!("预设不是有效 JSON: {e}"))?;
+    Ok(extract_regex_scripts(&root))
 }
 
 /// 收集 prompt_order 组的 order 数组:identifier + 该组的 enabled(STIMP-L1)。
@@ -320,6 +357,64 @@ mod tests {
         let by_id = |id: &str| floors.iter().find(|f| f.id == id).unwrap();
         assert!(by_id("a").enabled, "prompt_order 说开即为开");
         assert!(!by_id("b").enabled, "prompt_order 说关即为关");
+    }
+
+    #[test]
+    fn prefers_st_global_prompt_order_100001_over_template_100000() {
+        let json = r#"{
+            "prompts": [
+                { "identifier": "a", "name": "A", "content": "ca", "role": "system", "enabled": true },
+                { "identifier": "b", "name": "B", "content": "cb", "role": "system", "enabled": true }
+            ],
+            "prompt_order": [
+                { "character_id": 100000, "order": [{ "enabled": true, "identifier": "a" }] },
+                { "character_id": 100001, "order": [
+                    { "enabled": true, "identifier": "b" },
+                    { "enabled": false, "identifier": "a" }
+                ] }
+            ]
+        }"#;
+        let floors = parse_st_preset(json).unwrap();
+        assert_eq!(floors[0].id, "b");
+        assert!(floors[0].enabled);
+        assert_eq!(floors[1].id, "a");
+        assert!(!floors[1].enabled);
+    }
+
+    #[test]
+    fn strict_order_disables_orphan_entries_not_in_prompt_order() {
+        let floors =
+            parse_st_preset_with_options(SAMPLE, PresetParseOptions { strict_order: true })
+                .unwrap();
+        let by_id = |id: &str| floors.iter().find(|f| f.id == id).unwrap();
+        // 在 prompt_order 中显式启用的保持开启
+        assert!(by_id("p3").enabled);
+        assert!(by_id("p0").enabled);
+        assert!(by_id("p7").enabled);
+        assert!(!by_id("p5").enabled);
+        // 未出现在 prompt_order 的孤立条目(p1/p2/p6/sysblock)在严格模式下统一停用
+        assert!(!by_id("p1").enabled);
+        assert!(!by_id("p2").enabled);
+        assert!(!by_id("p6").enabled);
+        assert!(!by_id("sysblock").enabled);
+    }
+
+    #[test]
+    fn extracts_regex_scripts_from_st_preset() {
+        let json = r#"{
+            "prompts": [],
+            "extensions": {
+                "regex_scripts": [
+                    { "id": "r1", "scriptName": "双栏思维链", "findRegex": "/<think>/g", "replaceString": "<div>", "markdownOnly": true, "disabled": false },
+                    { "id": "r2", "scriptName": "摘要清理", "findRegex": "/<sum>/g", "replaceString": "", "promptOnly": true, "disabled": false }
+                ]
+            }
+        }"#;
+        let scripts = extract_st_preset_regex_scripts(json).unwrap();
+        assert_eq!(scripts.len(), 2);
+        assert_eq!(scripts[0].script_name, "双栏思维链");
+        assert!(scripts[0].markdown_only);
+        assert!(scripts[1].prompt_only);
     }
 
     #[test]

@@ -108,13 +108,37 @@ export const useCharacterStore = defineStore('app.character', () => {
     void scriptAuthVersion.value;
     return !!id && !!currentScriptHash.value && scriptAuthorizationStore.isAuthorized(id, currentScriptHash.value);
   });
-  /** 角色列表按搜索词过滤 */
+  /** 角色列表按搜索词过滤,并按「置顶优先 → 选定排序(默认/名称/最近)」输出 */
   const filteredCharacters = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
-    if (!q) return characters.value;
-    return characters.value.filter((c) =>
-      [c.chara_name, c.name, c.description].join(' ').toLowerCase().includes(q),
-    );
+    const list = q
+      ? characters.value.filter((c) =>
+          [c.chara_name, c.name, c.description].join(' ').toLowerCase().includes(q),
+        )
+      : [...characters.value];
+    const prefs = useUiPrefsStore();
+    const pinned = prefs.pinnedCharacterIds;
+    const sortMode = prefs.characterSortMode;
+    const pinnedIndex = new Map<string, number>();
+    pinned.forEach((id, i) => pinnedIndex.set(id, i));
+    const origIndex = new Map<string, number>();
+    characters.value.forEach((c, i) => origIndex.set(c.id, i));
+
+    list.sort((a, b) => {
+      const pa = pinnedIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const pb = pinnedIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      if (pa !== pb) return pa - pb;
+      if (sortMode === 'name') {
+        return a.chara_name.localeCompare(b.chara_name, 'zh-CN');
+      }
+      if (sortMode === 'recent') {
+        const ta = Date.parse(a.created_at ?? '') || 0;
+        const tb = Date.parse(b.created_at ?? '') || 0;
+        if (ta !== tb) return tb - ta;
+      }
+      return (origIndex.get(a.id) ?? 0) - (origIndex.get(b.id) ?? 0);
+    });
+    return list;
   });
 
   // ===== 动作 =====
@@ -178,10 +202,16 @@ export const useCharacterStore = defineStore('app.character', () => {
       }
     });
     const chat = useChatStore();
+    chat.abortActiveStream(true);
     chat.currentSessionId = null;
     chat.sessions = [];
     chat.messages = [];
     chat.lastUsage = null;
+    chat.lastError = null;
+    chat.contextTokens = 0;
+    chat.sessionTotalTokens = 0;
+    chat.cacheZeroStreak = 0;
+    chat.stopping = false;
     chat.agent = idleAgent();
     chat.mvuVariables = { stat_data: {}, display_data: {} };
     // 加载该角色 [InitVar] 初始变量条目(mvu 初始化数据)
@@ -247,6 +277,9 @@ export const useCharacterStore = defineStore('app.character', () => {
 
   async function deleteCharacter(id: string): Promise<void> {
     await api.deleteCharacter(id);
+    characterDetails.delete(id);
+    useUiPrefsStore().removePinnedCharacter(id);
+    detailInflight.delete(id);
     scriptAuthorizationStore.revoke(id);
     scriptAuthorizations.value = scriptAuthorizationStore.list();
     scriptAuthVersion.value += 1;
@@ -311,6 +344,7 @@ export const useCharacterStore = defineStore('app.character', () => {
     patch: { description?: string; first_mes?: string; alternate_greetings?: string[] },
   ): Promise<void> {
     const updated = await api.updateCharacter(id, patch);
+    characterDetails.delete(id);
     const idx = characters.value.findIndex((c) => c.id === id);
     if (idx !== -1) {
       characters.value[idx].description = updated.description;

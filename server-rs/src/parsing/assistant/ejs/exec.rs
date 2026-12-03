@@ -269,6 +269,19 @@ pub(super) fn exec(env: &mut Env, stmt: &Stmt) -> Result<Flow, String> {
         }
         Stmt::Break => Ok(Flow::Break),
         Stmt::Continue => Ok(Flow::Continue),
+        Stmt::Try {
+            body,
+            catch_param,
+            catch_body,
+            finally_body,
+        } => super::exec_ext::exec_try(
+            env,
+            body,
+            catch_param.as_deref(),
+            catch_body.as_deref(),
+            finally_body.as_deref(),
+        ),
+        Stmt::Throw(e) => Err(js_to_string(&eval_expr(env, e)?)),
     }
 }
 
@@ -517,11 +530,11 @@ fn call_builtin(
             let n = js_to_num(&arg(0)) as usize;
             Ok(JsValue::Str(recv_str().repeat(n)))
         }
-        Builtin::StrReplace => {
-            let from = arg_str(0);
-            let to = arg_str(1);
-            Ok(JsValue::Str(recv_str().replacen(&from, &to, 1)))
-        }
+        Builtin::StrReplace => Ok(JsValue::Str(super::exec_ext::str_replace(
+            &recv_str(),
+            &arg(0),
+            &arg_str(1),
+        )?)),
         Builtin::StrCharAt => {
             let idx = js_to_num(&arg(0)) as usize;
             Ok(JsValue::Str(
@@ -751,9 +764,6 @@ fn call_builtin(
         // 可选 role(user/assistant/system)过滤;无匹配 → ""
         Builtin::GetChatMessage => {
             let history = env.ctx.history.unwrap_or(&[]);
-            if history.is_empty() {
-                return Ok(JsValue::Str(String::new()));
-            }
             let idx = match &arg(0) {
                 JsValue::Num(n) => *n as isize,
                 _ => -1,
@@ -762,21 +772,9 @@ fn call_builtin(
                 Some(v) if !matches!(v, JsValue::Undefined) => js_to_string(v),
                 _ => String::new(),
             };
-            let index = if idx < 0 {
-                history.len() as isize + idx
-            } else {
-                idx
-            };
-            let m = if index >= 0 {
-                history
-                    .get(index as usize)
-                    .filter(|m| role.is_empty() || m.role.eq_ignore_ascii_case(&role))
-            } else {
-                None
-            };
-            Ok(JsValue::Str(
-                m.map(|m| m.content.clone()).unwrap_or_default(),
-            ))
+            Ok(JsValue::Str(super::exec_ext::get_chat_message(
+                history, idx, &role,
+            )))
         }
         // getChatMessages(...):返回历史消息对象数组({role, content})
         Builtin::GetChatMessages => {
@@ -936,12 +934,10 @@ fn call_builtin(
                 _ => Ok(JsValue::Arr(Vec::new())),
             }
         }
-        Builtin::JsonStringify => {
-            let json = js_to_json(&arg(0));
-            Ok(JsValue::Str(
-                serde_json::to_string(&json).unwrap_or_default(),
-            ))
-        }
+        Builtin::JsonStringify => Ok(JsValue::Str(super::exec_ext::json_stringify(
+            &arg(0),
+            args.get(2),
+        ))),
         Builtin::JsonParse => {
             let s = arg_str(0);
             match serde_json::from_str::<serde_json::Value>(&s) {
@@ -1015,6 +1011,7 @@ mod tests {
             use_probability: false,
             role: None,
             decorators: Vec::new(),
+            st: Default::default(),
         }
     }
 

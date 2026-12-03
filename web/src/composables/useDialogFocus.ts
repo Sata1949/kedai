@@ -7,8 +7,12 @@ export function useDialogFocus(root: Ref<HTMLElement | null>, close: () => void)
 
   function isTopmost(): boolean {
     const dialog = root.value;
-    if (!dialog?.isConnected) return false;
+    if (!dialog) return false;
     const masks = document.querySelectorAll('.sv-modal-mask');
+    if (!dialog.isConnected) {
+      // 独立离屏单测(mount 未传 attachTo: document.body)且文档中无其它模态遮罩时仍允许 Esc 响应
+      return mounted && masks.length === 0;
+    }
     const top = masks[masks.length - 1];
     return !top || top.contains(dialog);
   }

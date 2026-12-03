@@ -10,6 +10,7 @@ import { storeToRefs } from 'pinia';
 import { useAppStore } from '../store';
 import * as api from '../api';
 import { useAgentPromptEditor } from '../composables/useAgentPromptEditor';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import { promptWarningText } from '../utils/promptWarnings';
 import { computeHitRate, computeCompactionNeed, RECOMMENDED_SETTINGS, buildRecommendedPatch, type RecommendedSetting } from '../contextStats';
 import CacheHealthPanel from './CacheHealthPanel.vue';
@@ -135,13 +136,15 @@ async function clearCompactionNow(): Promise<void> {
   }
 }
 
+const modalMask = ref<HTMLElement | null>(null);
 const close = (): void => {
   store.optimizeOpen = false;
 };
+useDialogFocus(modalMask, close);
 </script>
 
 <template>
-  <div class="sv-modal-mask" @click.self="close">
+  <div ref="modalMask" class="sv-modal-mask" @click.self="close">
     <div class="sv-modal wb-modal">
       <!-- 头部 -->
       <div class="sv-modal-head">
@@ -205,7 +208,7 @@ const close = (): void => {
           </div>
           <div class="sv-wb-edit-foot">
             <button class="sv-btn primary sv-btn-sm" :disabled="applying" @click="applyRecommended">
-              {{ applying ? '应用成功…' : `一键套用(${selectedSettings.length} 项)` }}
+              {{ applying ? '应用中…' : `一键套用(${selectedSettings.length} 项)` }}
             </button>
           </div>
           <div v-if="applyMsg" class="sv-feedback" :class="applyMsg.kind" style="margin-top: var(--space-1-5)">{{ applyMsg.text }}</div>

@@ -11,11 +11,12 @@
 //
 // 归属：队列只服务当前任务（`useTaskToolAuth` 的 ownerTaskId），本组件只负责渲染与
 // 提交决议；切任务 / 终态 / 删除后的清空由 store 统一调用 `clearTaskToolAuth`。
-import { computed, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { TASK_AUTHORIZATION_TIER_LABELS, TOOL_RISK_LABELS } from '../../api/labels';
 import {
+  decideAllTaskToolAuth,
   decideTaskToolAuth,
   loadTaskToolAuthSnapshot,
   taskToolAuthKey,
@@ -42,6 +43,39 @@ const RISK_CLASS: Record<ToolRisk, string> = {
 
 /** 等待时限（后端 30..=1800，缺省 300；未加载设置时按后端缺省显示） */
 const timeoutSecs = computed(() => toolAuthorizationTimeoutSecs.value ?? 300);
+/** 前端倒计时提示（收到新待确认起按 timeoutSecs 递减，降低漏点超时概率） */
+const remainingSecs = ref<number | null>(null);
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
+function stopCountdown(): void {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  remainingSecs.value = null;
+}
+function startCountdown(): void {
+  stopCountdown();
+  if (queue.value.length === 0) return;
+  remainingSecs.value = timeoutSecs.value;
+  countdownTimer = setInterval(() => {
+    if (remainingSecs.value === null) return;
+    if (remainingSecs.value <= 1) {
+      stopCountdown();
+    } else {
+      remainingSecs.value -= 1;
+    }
+  }, 1000);
+}
+watch(
+  () => queue.value.map((x) => x.call_id).join(','),
+  (ids) => {
+    if (ids) startCountdown();
+    else stopCountdown();
+  },
+  { immediate: true },
+);
+onBeforeUnmount(stopCountdown);
+
 /** 当前任务的授权档位（决定这张卡为什么出现：逐步 / 越界转确认） */
 const tierHint = computed(() => {
   const tier = store.currentTask?.task.tool_authorization;
@@ -83,6 +117,10 @@ async function decide(item: TaskToolAuthorization, scope: TaskToolAuthScope): Pr
   await decideTaskToolAuth(item, scope);
 }
 
+async function allowAllOnce(): Promise<void> {
+  await decideAllTaskToolAuth('once');
+}
+
 function refresh(): void {
   void loadTaskToolAuthSnapshot(props.taskId);
 }
@@ -105,6 +143,13 @@ watch(
     <div class="sv-task-section-title">
       <span>{{ title }}</span>
       <span v-if="queue.length" class="sv-task-toolauth-count">{{ queue.length }} 项</span>
+      <span v-if="remainingSecs !== null" class="sv-tag sm sv-tnum">剩余 {{ remainingSecs }}s</span>
+      <button
+        v-if="queue.length > 1"
+        class="sv-btn primary sv-btn-sm"
+        title="一次性放行当前排队的全部待确认调用"
+        @click="allowAllOnce"
+      >全部允许</button>
       <button
         v-if="queue.length || error"
         class="sv-btn ghost sv-btn-sm sv-task-toolauth-refresh"
@@ -116,8 +161,8 @@ watch(
 
     <!-- 操作说明只在确实有待确认项时给;只剩回执时这段话是噪音 -->
     <p v-if="queue.length" class="sv-note sv-task-toolauth-hint">
-      写文件、改文件与执行命令前的确认，点「仅允许本次」后模型才继续，点「拒绝」会把拒绝结果交回模型。
-      每次确认只对这一次调用生效，等待超过 {{ timeoutSecs }} 秒会自动拒绝。
+      写文件、改文件与执行命令前的确认，点「仅允许本次」或「本任务允许此工具」后模型继续，点「拒绝」会把拒绝结果交回模型。
+      等待超过 {{ timeoutSecs }} 秒会自动拒绝。
       <template v-if="tierHint">{{ tierHint }}。</template>
     </p>
 
@@ -143,6 +188,12 @@ watch(
           title="只允许这一次调用，其他同类调用仍会逐条询问"
           @click="decide(item, 'once')"
         >{{ busyScope(item) === 'once' ? '提交中…' : '仅允许本次' }}</button>
+        <button
+          class="sv-btn ghost sv-btn-sm"
+          :disabled="!!busyScope(item)"
+          title="在本任务内放行该工具的后续调用，无需反复逐条确认"
+          @click="decide(item, 'session')"
+        >{{ busyScope(item) === 'session' ? '提交中…' : '本任务允许此工具' }}</button>
         <button
           class="sv-btn ghost sv-btn-sm"
           :disabled="!!busyScope(item)"

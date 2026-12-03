@@ -179,4 +179,36 @@ describe('TaskAuthorizationPanel 决议', () => {
     expect(snapshot).toHaveBeenCalledWith('t1');
     expect(wrapper.findAll('.sv-task-toolauth-card')).toHaveLength(0);
   });
+
+  it('「本任务允许此工具」下发 session 决议并出队', async () => {
+    seed(auth());
+    const resolve = vi.spyOn(api, 'resolveToolAuthorization').mockResolvedValue(undefined);
+    const wrapper = mount(TaskAuthorizationPanel, { props: { taskId: 't1' } });
+    const allowSession = wrapper.findAll('button').find((b) => b.text().includes('本任务允许此工具'));
+    expect(allowSession).toBeTruthy();
+    await allowSession?.trigger('click');
+    await flushPromises();
+    expect(resolve).toHaveBeenCalledWith('fs_write', 'session', 'task:t1', 'run-1', 'call-1');
+    expect(useTaskToolAuth().queue.value).toEqual([]);
+  });
+
+  it('多条待确认时「全部允许」依次对每条下发 once 决议', async () => {
+    seed(auth({ call_id: 'call-1', name: 'fs_write' }));
+    applyTaskToolAuthRequired({
+      type: 'task',
+      task_id: 't1',
+      kind: 'tool_authorization_required',
+      tool_authorization: auth({ call_id: 'call-2', name: 'bash', risk: 'dangerous' }),
+    });
+    const resolve = vi.spyOn(api, 'resolveToolAuthorization').mockResolvedValue(undefined);
+    const wrapper = mount(TaskAuthorizationPanel, { props: { taskId: 't1' } });
+    const allowAll = wrapper.findAll('button').find((b) => b.text().includes('全部允许'));
+    expect(allowAll).toBeTruthy();
+    await allowAll?.trigger('click');
+    await flushPromises();
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenNthCalledWith(1, 'fs_write', 'once', 'task:t1', 'run-1', 'call-1');
+    expect(resolve).toHaveBeenNthCalledWith(2, 'bash', 'once', 'task:t1', 'run-1', 'call-2');
+    expect(useTaskToolAuth().queue.value).toEqual([]);
+  });
 });

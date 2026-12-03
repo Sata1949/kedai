@@ -141,16 +141,17 @@ pub async fn resolve(
         "deny" => PendingAuthorizationDecision::Deny,
         _ => return validation("decision 仅支持 once/session/role/deny"),
     };
-    // 任务会话没有角色维度(`character_id` 是任务执行者,不是角色授权对象),
-    // 「当前会话」授权也只对一个虚拟子会话生效(team 各主各一份),两者都会让用户
-    // 误解授权范围。任务侧只接受 once/deny,其余明确 400 而不是静默降级。
+    // 任务会话没有角色维度(`character_id` 是任务执行者,不是角色授权对象),拒绝 role 级授权;
+    // session 级授权统一按 task:{id} 归一化,覆盖该任务全部主/子执行,支持「本任务内允许同类工具」。
     if is_task_session
         && !matches!(
             decision,
-            PendingAuthorizationDecision::AllowOnce | PendingAuthorizationDecision::Deny
+            PendingAuthorizationDecision::AllowOnce
+                | PendingAuthorizationDecision::AllowSession
+                | PendingAuthorizationDecision::Deny
         )
     {
-        return validation("任务模式仅支持 once(仅本次)/ deny(拒绝)两种决议");
+        return validation("任务模式仅支持 once(仅本次)/ session(本任务允许)/ deny(拒绝)三种决议");
     }
     match state.tool_registry.permissions().resolve_wait(
         run_id,

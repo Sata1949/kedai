@@ -545,14 +545,62 @@ impl MemoryService {
         Ok(archived)
     }
 
-    /// B3 硬删除:清空该角色 selected=0 的归档条目,返回删除条数
+    /// B3 硬删除:清空该角色 selected=0 的归档条目并同步清理对应向量,返回删除条数
     pub fn prune(&self, character_id: &str) -> Result<usize, String> {
-        let conn = self.db.write();
-        conn.execute(
-            "DELETE FROM memory_entries WHERE character_id = ?1 AND selected = 0",
-            params![character_id],
-        )
-        .map_err(|e| format!("清理归档记忆失败: {e}"))
+        let mut conn = self.db.write();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("开启归档记忆清理事务失败: {e}"))?;
+        let ids: Vec<i64> = {
+            let mut stmt = tx
+                .prepare("SELECT id FROM memory_entries WHERE character_id = ?1 AND selected = 0")
+                .map_err(|e| format!("查询待清理归档记忆失败: {e}"))?;
+            let rows = stmt
+                .query_map(params![character_id], |r| r.get::<_, i64>(0))
+                .map_err(|e| format!("遍历待清理归档记忆失败: {e}"))?;
+            rows.filter_map(Result::ok).collect()
+        };
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let removed = tx
+            .execute(
+                "DELETE FROM memory_entries WHERE character_id = ?1 AND selected = 0",
+                params![character_id],
+            )
+            .map_err(|e| format!("清理归档记忆失败: {e}"))?;
+        Self::delete_vectors_on_conn(&tx, &ids);
+        tx.commit()
+            .map_err(|e| format!("提交归档记忆清理事务失败: {e}"))?;
+        Ok(removed)
+    }
+
+    /// 同步清理 memory_vectors 虚拟表中的对应行(表尚未懒建时静默跳过;vec0 无外键级联)。
+    fn delete_vectors_on_conn(conn: &rusqlite::Connection, ids: &[i64]) {
+        if ids.is_empty() {
+            return;
+        }
+        let table_exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_vectors'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some();
+        if !table_exists {
+            return;
+        }
+        for id in ids {
+            if let Err(e) = conn.execute(
+                "DELETE FROM memory_vectors WHERE memory_id = ?1",
+                params![*id],
+            ) {
+                tracing::warn!(memory_id = *id, error = %e, "清理记忆向量失败");
+            }
+        }
     }
 
     /// 手动添加(kind='manual')
@@ -560,7 +608,7 @@ impl MemoryService {
         self.insert(character_id, None, "manual", content)
     }
 
-    /// 编辑(content / selected / pinned 任选,可同时)
+    /// 编辑(content / selected / pinned 任选,可同时);正文变更时同步失效旧向量避免陈旧召回
     pub fn update(
         &self,
         id: i64,
@@ -570,6 +618,7 @@ impl MemoryService {
     ) -> Option<MemoryEntry> {
         let mut sets: Vec<String> = Vec::new();
         let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        let mut content_changed = false;
         if let Some(c) = content {
             let c = c.trim();
             if c.is_empty() {
@@ -577,6 +626,7 @@ impl MemoryService {
             }
             sets.push("content = ?".into());
             values.push(Box::new(c.to_string()));
+            content_changed = true;
         }
         if let Some(s) = selected {
             sets.push("selected = ?".into());
@@ -607,6 +657,9 @@ impl MemoryService {
             if n == 0 {
                 return None;
             }
+            if content_changed {
+                Self::delete_vectors_on_conn(&conn, &[id]);
+            }
         }
         self.get(id)
     }
@@ -615,13 +668,22 @@ impl MemoryService {
         self.try_delete(id).unwrap_or(false)
     }
 
-    /// 严格删除:SQL 失败上抛(`Ok(false)` = 行本来就不存在)。
+    /// 严格删除:SQL 失败上抛(`Ok(false)` = 行本来就不存在),同步清理对应向量行。
     /// 回退等「删除必须被证实」的调用方用它,避免把写库失败当成幂等成功。
     pub fn try_delete(&self, id: i64) -> Result<bool, String> {
-        let conn = self.db.write();
-        conn.execute("DELETE FROM memory_entries WHERE id = ?1", params![id])
-            .map(|n| n > 0)
-            .map_err(|e| format!("删除记忆 #{id} 失败: {e}"))
+        let mut conn = self.db.write();
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("开启删除记忆 #{id} 事务失败: {e}"))?;
+        let removed = tx
+            .execute("DELETE FROM memory_entries WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除记忆 #{id} 失败: {e}"))?;
+        if removed > 0 {
+            Self::delete_vectors_on_conn(&tx, &[id]);
+        }
+        tx.commit()
+            .map_err(|e| format!("提交删除记忆 #{id} 事务失败: {e}"))?;
+        Ok(removed > 0)
     }
 
     /// 注入后衰减回写:批量 usage_count+1 与 last_usage,不改 content 与 selected,

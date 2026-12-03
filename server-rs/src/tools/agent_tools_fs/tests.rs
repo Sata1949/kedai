@@ -486,6 +486,69 @@ async fn edit_uniqueness_branches() {
         .is_err());
 }
 
+/// fs_edit 在 Windows CRLF 文件上收到 LF 多行上下文时应成功匹配并保留 CRLF 行尾
+#[tokio::test]
+async fn edit_matches_lf_against_crlf_and_preserves_eol() {
+    let f = fixture("edit-crlf");
+    std::fs::write(f.ws.join("win.rs"), "fn a() {\r\n    1\r\n}\r\n").unwrap();
+    f.call(READ_TOOL, json!({ "path": "win.rs" }))
+        .await
+        .unwrap();
+    let out = f
+        .call(
+            EDIT_TOOL,
+            json!({
+                "path": "win.rs",
+                "old": "fn a() {\n    1\n}",
+                "new": "fn a() {\n    2\n}"
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(out.contains("替换 1 处"), "应成功替换:{out}");
+    assert_eq!(
+        std::fs::read_to_string(f.ws.join("win.rs")).unwrap(),
+        "fn a() {\r\n    2\r\n}\r\n",
+        "写回后应保留原文件 CRLF 行尾"
+    );
+    // 单行替换成多行新内容时同样保留 CRLF
+    f.call(
+        EDIT_TOOL,
+        json!({
+            "path": "win.rs",
+            "old": "    2",
+            "new": "    2;\n    3"
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.ws.join("win.rs")).unwrap(),
+        "fn a() {\r\n    2;\r\n    3\r\n}\r\n"
+    );
+}
+
+/// fs_glob 的 `**/` 应支持零层目录(如 `**/*.md` 命中根目录 README.md)
+#[tokio::test]
+async fn glob_double_star_slash_matches_zero_depth() {
+    let f = fixture("glob-zero");
+    std::fs::write(f.ws.join("root.rs"), "fn root() {}\n").unwrap();
+    let rs = f
+        .call(GLOB_TOOL, json!({ "pattern": "**/*.rs" }))
+        .await
+        .unwrap();
+    assert!(rs.contains("root.rs"), "根目录 .rs 应命中 **/*.rs: {rs}");
+    assert!(
+        rs.contains("src/main.rs"),
+        "子目录 .rs 仍应命中 **/*.rs: {rs}"
+    );
+    let md = f
+        .call(GLOB_TOOL, json!({ "pattern": "**/*.md" }))
+        .await
+        .unwrap();
+    assert!(md.contains("README.md"), "根目录 .md 应命中 **/*.md: {md}");
+}
+
 /// fs_glob:字典序相对路径 + 排除表生效 + 截断如实说明
 #[tokio::test]
 async fn glob_sorts_and_excludes() {

@@ -160,35 +160,39 @@ fn memory_table_created_on_open() {
     drop(conn);
 }
 
-/// 精选排序:pinned 优先 → usage_count DESC → last_usage DESC(None 最后)
-/// → id DESC(tie-break 确定性);selected=0 过滤;limit 截断
+/// 精选排序(缓存稳定):pinned 优先 → id ASC(严格不依赖 usage_count/last_usage,
+/// 避免每轮 touch() 扰动前部记忆槽顺序击穿 Prompt Cache);selected=0 过滤;limit 截断
 #[test]
 fn select_orders_by_usage_recency_and_limit() {
     let entries = vec![
-        entry(1, 0, None, true), // 从未使用,排最后
+        entry(1, 0, None, true),
         entry(2, 5, Some("2026-08-01T00:00:00Z"), true),
-        entry(3, 5, Some("2026-08-02T00:00:00Z"), true), // 同计数,更近使用在前
-        entry(4, 9, Some("2026-07-01T00:00:00Z"), true), // 计数最高
+        entry(3, 5, Some("2026-08-02T00:00:00Z"), true),
+        entry(4, 9, Some("2026-07-01T00:00:00Z"), true),
         entry(5, 99, Some("2026-08-03T00:00:00Z"), false), // 未选中,不参与
-        entry(6, 5, Some("2026-08-02T00:00:00Z"), true), // 与 3 完全同键,id 大在前
-        entry_pinned(7, 0, None, true, true),            // pinned:即使零使用也置顶
+        entry(6, 5, Some("2026-08-02T00:00:00Z"), true),
+        entry_pinned(7, 0, None, true, true), // pinned:即使零使用也置顶
     ];
     let picked = select_for_injection(&entries, 10);
     let ids: Vec<i64> = picked.iter().map(|e| e.id).collect();
     assert_eq!(
         ids,
-        vec![7, 4, 6, 3, 2, 1],
-        "排序应为 pinned→计数→最近使用→id(新在前): {ids:?}"
+        vec![7, 1, 2, 3, 4, 6],
+        "排序应为 pinned DESC → id ASC(不受 usage_count/last_usage 扰动): {ids:?}"
     );
     // limit 截断
     let top2 = select_for_injection(&entries, 2);
-    assert_eq!(top2.iter().map(|e| e.id).collect::<Vec<_>>(), vec![7, 4]);
-    // 确定性:同集合两次调用输出一致(逐字节稳定前提)
-    let again = select_for_injection(&entries, 10);
-    assert_eq!(picked.len(), again.len());
-    for (a, b) in picked.iter().zip(again.iter()) {
-        assert_eq!(a.id, b.id);
-    }
+    assert_eq!(top2.iter().map(|e| e.id).collect::<Vec<_>>(), vec![7, 1]);
+    // 确定性:touch 变更计数与时间后顺序逐字节稳定(前缀缓存前提)
+    let mut touched = entries.clone();
+    touched[3].usage_count = 999;
+    touched[3].last_usage = Some("2026-12-01T00:00:00Z".into());
+    let again = select_for_injection(&touched, 10);
+    assert_eq!(
+        again.iter().map(|e| e.id).collect::<Vec<_>>(),
+        ids,
+        "touch() 更新 usage_count/last_usage 后记忆槽顺序不得变动"
+    );
 }
 
 /// 蒸馏输出拆分:去空行、剥行首 -/*、上限截断
@@ -365,16 +369,56 @@ fn vector_index_roundtrip_and_hybrid_recall() {
     assert_eq!(memory.get_vectors(&[a.id]).len(), 1, "覆盖写后仍只有一行");
     assert_eq!(memory.vector_status().embedded, 2, "向量总数应为 2");
 
-    // 混合召回:查询向量贴近 a → a 排前(即使词面无交集)
+    // 混合召回:查询向量贴近 a → a 排前;弱余弦噪音(<0.35 阈值)被过滤不召回
     let entries = memory.list("c1");
     let qv = vec![1.0, 0.0, 0.0, 0.0];
     let recalled = select_recall_hybrid(&entries, "完全无关的查询", 2, &[], Some(&qv), &got);
     assert_eq!(
-        recalled.first().map(|e| e.id),
-        Some(a.id),
-        "向量贴近 a 时应召回 a 在前: {:?}",
+        recalled.iter().map(|e| e.id).collect::<Vec<_>>(),
+        vec![a.id],
+        "向量贴近 a 时应召回 a 且过滤正交噪音 b: {:?}",
         recalled.iter().map(|e| e.id).collect::<Vec<_>>()
     );
+    // 低相似度向量(cos=0.2 → score=0.14 < 0.35)不应触发噪音召回
+    let noisy_q = vec![0.2, 0.2, 0.9591663, 0.0];
+    assert!(
+        select_recall_hybrid(&entries, "完全无关的查询", 2, &[], Some(&noisy_q), &got).is_empty(),
+        "低于 0.35 阈值的低余弦噪音不得召回"
+    );
+
+    // 记忆正文更新与删除/清理同步维护 memory_vectors
+    memory
+        .update(a.id, Some("用户改为喜欢红茶"), None, None)
+        .unwrap();
+    assert!(
+        memory.get_vectors(&[a.id]).is_empty(),
+        "更新记忆正文后应清除陈旧向量"
+    );
+    memory.upsert_vector(a.id, &va).unwrap();
+    assert_eq!(memory.vector_status().embedded, 2);
+    // 删除单条同步清理向量
+    assert!(memory.try_delete(b.id).unwrap());
+    assert_eq!(
+        memory.vector_status().embedded,
+        1,
+        "删除记忆应同步删除其向量"
+    );
+    // 归档后 prune 同步清理向量
+    memory.update(a.id, None, Some(false), None).unwrap();
+    assert_eq!(memory.prune("c1").unwrap(), 1);
+    assert_eq!(
+        memory.vector_status().embedded,
+        0,
+        "prune 归档记忆应同步清理其向量"
+    );
+    // 重插两条供后续维漂移与纯 Jaccard 断言使用
+    let a = memory.create_manual("c1", "用户喜欢薄荷茶").unwrap();
+    let b = memory
+        .create_manual("c1", "角色承诺周末带用户看画展")
+        .unwrap();
+    memory.upsert_vector(a.id, &va).unwrap();
+    memory.upsert_vector(b.id, &vb).unwrap();
+    let entries = memory.list("c1");
 
     // 无向量时退化为纯 Jaccard:词面命中 b 的内容
     let recalled2 = select_recall(&entries, "画展", 2, &[]);
