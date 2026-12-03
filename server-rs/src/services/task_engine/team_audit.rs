@@ -73,6 +73,7 @@ pub(crate) async fn generate_with_readonly_tools(
             .capabilities()
             .supports_vision,
         ctx.settings.vision_screenshot_enabled,
+        ctx.settings.task_context_offload_enabled,
     );
     let defs: Vec<_> = policy
         .defs

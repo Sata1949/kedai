@@ -84,6 +84,7 @@ pub(super) fn settings_json(s: &RuntimeSettings) -> Value {
         "loop_guard_semantic_max_distinct": s.loop_guard_semantic_max_distinct,
         // 任务侧两道闸(提交 3 · D3/D7):扁平字段,任务侧消费(步骤墙钟预算 / 空闲看守)
         "task_step_budget_secs": s.task_step_budget_secs,
+        "task_context_offload_enabled": s.task_context_offload_enabled,
         // 任务级总预算(PRODCAP-2):扁平字段,任务侧消费(0 = 关)
         "task_total_budget_secs": s.task_total_budget_secs,
         // 团队任务总预算(TMR3-4;TPROF-1 起默认 0 = 不限),仅 team 执行器消费

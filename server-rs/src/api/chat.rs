@@ -193,12 +193,12 @@ pub async fn send(
     // 不进正文默认列表——它们只服务于多步变量驱动器与显式白名单,泄漏进正文会
     // 诱导模型在正文轮里误用变量补丁通道。
     if mode == "agent" {
-        // 工作区工具族(fs_*)只随任务的工作区绑定下发:聊天没有工作区上下文,
-        // 留在列表里只会让模型看到 5 个注定报「未绑定工作区」的工具。
-        // 截图工具(视觉能力包 D5)随「视觉与截图」总开关过滤(默认关;与任务路径
-        // 同一判据 tool_sets::filter_screenshot,单点维护工具名)。
-        params.tools = crate::tools::tool_sets::exclude_workspace(
-            crate::tools::tool_sets::exclude_meta(state.tool_registry.list_definitions()),
+        // 聊天没有任务身份与工作区，排除工作区族、任务回读与正文元工具。
+        // 截图另按全局开关过滤，与任务侧共用 filter_screenshot 判据。
+        params.tools = crate::tools::tool_sets::exclude_task_context(
+            crate::tools::tool_sets::exclude_workspace(crate::tools::tool_sets::exclude_meta(
+                state.tool_registry.list_definitions(),
+            )),
         );
         params.tools = crate::tools::tool_sets::filter_screenshot(
             params.tools,

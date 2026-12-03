@@ -69,6 +69,7 @@ function makeSettings(overrides: Partial<RuntimeSettings> = {}): RuntimeSettings
     loop_guard_semantic_max_distinct: 2,
     // 提交 3:任务侧两道闸(步骤墙钟预算默认 3600 = 开;空闲看守默认 2400)
     task_step_budget_secs: 3600,
+    task_context_offload_enabled: false,
     // PRODCAP-2:任务级总预算(默认 0 = 关)
     task_total_budget_secs: 0,
     // TMR3-4 / TPROF-1:团队任务执行阶段总预算(默认 0 = 不限;有限档 600-1200)

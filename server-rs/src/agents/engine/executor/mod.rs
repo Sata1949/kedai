@@ -9,6 +9,7 @@ pub(crate) use super::tool_loop::{
     execute_tool_round, run_tool_loop, ToolLoopRequest, ToolRoundContext,
 };
 
+mod context_history;
 mod generation;
 mod guard;
 mod heal;

@@ -416,8 +416,10 @@ pub(crate) fn task_input_token_budget(max_context_tokens: u32, history_budget_to
     }
 }
 
-/// 聊天路径每轮生成前的工具历史裁剪(R3b)：保留最近 K 轮完整、旧轮原地摘要。
-/// 任务路径由 tool_loop::context 的阶段压缩接管，不再调用本函数。
+/// 任务路径每轮生成前的可选无损卸载(CACHE-TRIM-1 + CTXZIP-1 融合)：
+/// 默认(`task_context_offload_enabled = false`)与全部聊天会话一律不做逐轮原地工具历史摘要，
+/// 避免改写历史中段打断模型 prompt 缓存前缀；仅在任务会话显式开启卸载开关时执行
+/// `context_history::trim`（归档原载荷、折叠窗口内重复结果、按 `tool_history_*` 摘要并补回读坐标）。
 pub(crate) fn trim_round_history(
     engine: &AgentEngine,
     session_id: &str,
@@ -427,13 +429,19 @@ pub(crate) fn trim_round_history(
     if !llm_messages.iter().any(|m| m.role == "tool") {
         return;
     }
-    let (keep_rounds, budget_tokens) = {
+    let (keep_rounds, budget_tokens, offload_enabled) = {
         // 设置快照:不留锁跨 await
         let s = engine.settings_snapshot();
         (
             s.tool_history_keep_rounds as usize,
             s.tool_history_budget_tokens,
+            s.task_context_offload_enabled,
         )
+    };
+    let Some(task_id) =
+        crate::services::task_change_service::task_id_of(session_id).filter(|_| offload_enabled)
+    else {
+        return;
     };
     let summarized_count = |msgs: &[LlmMessage]| {
         msgs.iter()
@@ -447,7 +455,17 @@ pub(crate) fn trim_round_history(
             .token_service
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        trim_tool_history(llm_messages, keep_rounds, budget_tokens, &mut ts, &model)
+        super::context_history::trim(
+            &engine.db,
+            &task_id,
+            session_id,
+            round,
+            llm_messages,
+            keep_rounds,
+            budget_tokens,
+            &mut ts,
+            &model,
+        )
     };
     let after = summarized_count(llm_messages);
     if after > before || outcome.reclaimed_argument_rounds > 0 {

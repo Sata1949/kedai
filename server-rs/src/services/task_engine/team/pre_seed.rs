@@ -55,6 +55,7 @@ impl TeamExecutor {
             settings.task_coding_bundle_enabled,
             vision,
             settings.vision_screenshot_enabled,
+            settings.task_context_offload_enabled,
             ctx.tool_authorization,
         );
         let gate = match ctx.tool_authorization {

@@ -237,6 +237,9 @@ pub struct RuntimeSettings {
     /// 不设 60s 之类下限是刻意的:1 秒合法(测试靠它触发预算路径),文档注「建议 ≥300」。
     #[serde(default = "default_task_step_budget_secs")]
     pub task_step_budget_secs: u32,
+    /// CTXZIP-1：任务工具上下文无损卸载与回读，默认关；扁平全局，不进入模式覆盖层。
+    #[serde(default)]
+    pub task_context_offload_enabled: bool,
     /// 任务级总预算秒数(PRODCAP-2;默认 **0 = 关**,否则钳 1..=86400):
     /// 一次任务执行(含多步/多节点/多子目标)的墙钟上限——到点后多步执行器**不再
     /// 启动新步骤/节点/子目标**,在跑步由 `min(步骤预算, 剩余)` 收窄后**带产出收尾**

@@ -197,14 +197,19 @@ async fn task_character_persona_never_injected_after_retirement() {
 /// solo 任务经 mock [[tool_loop:read|6]] 钩子连续 6 轮工具调用(每轮回填
 /// read(character_prompt) 输出,均含 R3B-TOOLOUT-MARK);即使 keep_rounds 调至 1，
 /// 任务仍完整保留六轮。聊天的 keep-recent 语义继续由 messages/trim.rs 单测覆盖。
+/// 共享 `test_app()` 进程级设置的序列化锁，避免并行改写 `task_context_offload_enabled` /
+/// `tool_history_keep_rounds` 造成用例间竞态（TEST-ISO-1）。
+static SETTINGS_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// 断言点 = 调用追踪(task_llm_calls)phase=agent 行的 prompt_summary:
 /// 省略标记和阶段检查点均不得出现，六轮工具结果各留一份。
 #[tokio::test]
 async fn task_solo_preserves_tool_history_below_phase_threshold() {
+    let _guard = SETTINGS_MUTEX.lock().await;
     let app = test_app();
     let cid = upload_tool_marked_character(app).await;
 
-    // keep_rounds = 1 仅影响聊天路径；任务不能因此改写共同前缀。
+    // keep_rounds = 1 在默认关闭卸载时不得改写共同前缀（CACHE-TRIM-1 + 阶段压缩）。
     // **同时关闭语义熔断**:本用例要造「同一工具 6 轮、输出逐字相同」的形态来测裁剪,
     // 而提交 3 起任务侧语义熔断被钳到「>4 次同工具 + 输出无实质变化即熔断」,
     // 会在第 4 轮先把循环收掉，测不到完整六轮历史。
@@ -214,7 +219,11 @@ async fn task_solo_preserves_tool_history_below_phase_threshold() {
         app,
         "PUT",
         "/api/settings",
-        json!({ "tool_history_keep_rounds": 1, "loop_guard_semantic_min_calls": 0 }),
+        json!({
+            "task_context_offload_enabled": false,
+            "tool_history_keep_rounds": 1,
+            "loop_guard_semantic_min_calls": 0
+        }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "写入 keep_rounds 应 200: {json}");
@@ -277,6 +286,89 @@ async fn task_solo_preserves_tool_history_below_phase_threshold() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "还原 keep_rounds 应 200: {json}");
+}
+
+/// CACHE-TRIM-1 + CTXZIP-1 融合回归：
+/// 显式开启 `task_context_offload_enabled = true` 时，任务模式工具循环仍会触发无损卸载，
+/// 把较早工具轮摘要并附带 `context_recall` 回读坐标，同时保留最新轮原文。
+#[tokio::test]
+async fn task_solo_offloads_tool_history_when_ctxzip_enabled() {
+    let _guard = SETTINGS_MUTEX.lock().await;
+    let app = test_app();
+    let cid = upload_tool_marked_character(app).await;
+
+    let (status, json) = send_json(
+        app,
+        "PUT",
+        "/api/settings",
+        json!({
+            "task_context_offload_enabled": true,
+            "tool_history_keep_rounds": 1,
+            "loop_guard_semantic_min_calls": 0
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "开启卸载与 keep_rounds 应 200: {json}"
+    );
+
+    let args = r#"{"queries":[{"type":"character_prompt"}]}"#;
+    let detail =
+        run_solo_task_with_character(app, &format!("[[tool_loop:read|6 {args}]]"), &cid).await;
+
+    // 无论后续断言结果如何，先还原共享 app 设置，避免污染同 binary 其他用例。
+    let (restore_status, restore_json) = send_json(
+        app,
+        "PUT",
+        "/api/settings",
+        json!({
+            "task_context_offload_enabled": false,
+            "tool_history_keep_rounds": 16,
+            "loop_guard_semantic_min_calls": 12
+        }),
+    )
+    .await;
+    assert_eq!(
+        restore_status,
+        StatusCode::OK,
+        "还原设置应 200: {restore_json}"
+    );
+
+    assert_eq!(
+        detail["task"]["status"].as_str(),
+        Some("done"),
+        "开启卸载后 6 轮工具循环 solo 任务应完成: {detail}"
+    );
+
+    let (status, calls) = send_json(
+        app,
+        "GET",
+        &format!(
+            "/api/tasks/{}/calls",
+            detail["task"]["id"].as_str().unwrap()
+        ),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let agent_rows: Vec<&Value> = calls["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["phase"] == "agent")
+        .collect();
+    assert_eq!(agent_rows.len(), 1);
+    let prompt = agent_rows[0]["prompt_summary"].as_str().unwrap_or("");
+    assert!(
+        prompt.contains("(较早工具结果已省略:"),
+        "开启 task_context_offload_enabled 后旧轮应触发卸载摘要: {prompt}"
+    );
+    assert!(
+        prompt.contains("可回读:context_recall record="),
+        "卸载摘要必须携带 context_recall 回读坐标: {prompt}"
+    );
 }
 
 // ==================== 批次 R2a:终态追加输入(followup) ====================

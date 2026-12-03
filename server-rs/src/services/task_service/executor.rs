@@ -858,13 +858,11 @@ impl TaskService {
             &settings.task_tool_allowlist,
             &self.engine.tool_registry(),
             has_scope,
-            // 包专属工具随编码能力包开关(口径同 solo.rs;规划器被告知的工具面
-            // 必须与执行者实际拿到的同源)
+            // 规划与执行共用同一组能力开关，不能向规划器宣称执行者拿不到的工具。
             settings.task_coding_bundle_enabled,
-            // 视觉三件随生效连接的「视觉输入」能力位(口径单一出处;见 tool_policy::vision_gate)
             crate::services::settings_service::vision_enabled(&settings),
-            // 截图工具随「视觉与截图」总开关(默认关)
             settings.vision_screenshot_enabled,
+            settings.task_context_offload_enabled,
         )
         .allowed
     }

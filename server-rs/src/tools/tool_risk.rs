@@ -11,6 +11,7 @@ use crate::models::tool_policy::ToolRisk;
 /// 而后者正是 4.7 要拦的静默降级(历史上 fs_* 与视觉族都因此被误判过一次)。
 pub(crate) fn explicit_risk(tool: &str) -> Option<ToolRisk> {
     let risk = match tool {
+        "context_recall" => ToolRisk::Safe,
         "calculator" | "memory_read" | "read" | "role" | "todo" | "censor_text"
         | "revise_passage" | "exec_log_read" => ToolRisk::Safe,
         // agentend 是子智能体编排收尾(结束任务),不改数据,归敏感级;
