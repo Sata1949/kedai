@@ -39,7 +39,7 @@
 
 /* 左栏:通边建筑主脊梁 */
 .sv-sidebar {
-  width: 280px;
+  width: 292px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -53,7 +53,7 @@
 }
 /* 任务模式加宽:给「下达目标」输入区留出更多空间 */
 .sv-sidebar.wide {
-  width: 316px;
+  width: 320px;
 }
 
 /* 右侧 Agent 面板 */
@@ -76,13 +76,13 @@
   box-shadow: none;
 }
 
-/* ===== 顶栏:52px 通栏建筑坐标标尺 ===== */
+/* ===== 顶栏:58px 通栏建筑坐标标尺 ===== */
 .sv-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 52px;
-  padding: var(--space-2) var(--space-5);
+  min-height: 58px;
+  padding: var(--space-2-5) clamp(var(--space-5), 2.5vw, var(--space-8));
   border-bottom: 1px solid var(--sv-ink);
   box-shadow: none;
   background: var(--sv-paper);
@@ -99,7 +99,7 @@
   pointer-events: none;
 }
 .sv-topbar::after { content: none; }
-.sv-topbar-right { display: flex; align-items: center; gap: var(--space-2-5); }
+.sv-topbar-right { display: flex; align-items: center; gap: var(--space-4); }
 .sv-topbar-title { font-family: var(--font-reading-title); font-size: var(--text-md); font-weight: 800; letter-spacing: 0.03em; line-height: var(--lh-tight); }
 .sv-topbar-sub { font-size: var(--text-xs); color: var(--sv-ink-faint); letter-spacing: 0.05em; }
 
@@ -143,7 +143,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-6) clamp(20px, 4vw, 48px);
+  padding: var(--space-8) clamp(28px, 5vw, 72px);
   background: var(--sv-paper);
   background-image: var(--sv-top-stripe);
   background-repeat: no-repeat;
@@ -414,17 +414,17 @@
 .sv-inputbar {
   border-top: 1px solid var(--sv-ink);
   background: var(--sv-surface-elevated);
-  padding: var(--space-3) calc(var(--space-4) + 48px) var(--space-2-5) var(--space-5); /* UIPOL-1/B3:右侧让位音频浮钮 */
+  padding: var(--space-4) calc(var(--space-4) + 48px) var(--space-3) clamp(var(--space-5), 4vw, var(--space-8)); /* UIPOL-1/B3:右侧让位音频浮钮 */
 }
 .sv-inputbox { display: flex; gap: var(--space-3); align-items: stretch; }
 .sv-inputbox textarea {
   flex: 1;
-  min-height: 54px;
+  min-height: 60px;
   max-height: 160px;
   resize: none;
   border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
-  padding: var(--space-3) var(--space-3-5);
+  padding: var(--space-3-5) var(--space-4);
   font-family: var(--font-body);
   font-size: 14px;
   color: var(--sv-ink);
@@ -438,8 +438,8 @@
 
 /* 发送按钮:精密机械行动块 */
 .sv-btn-send {
-  width: 56px;
-  min-height: 54px;
+  width: 60px;
+  min-height: 60px;
   flex-shrink: 0;
   border: 1px solid var(--sv-ink);
   background: var(--sv-ink);
@@ -537,12 +537,12 @@
 .sv-input-toolbar {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2-5) var(--space-4);
+  gap: var(--space-3-5);
+  padding: var(--space-3) clamp(var(--space-5), 4vw, var(--space-8));
   border-top: 1px solid var(--sv-line);
   background: var(--sv-surface);
   flex-wrap: wrap;
-  row-gap: var(--space-1-5);
+  row-gap: var(--space-2);
 }
 .sv-input-toolbar .sv-mode { flex-shrink: 0; }
 /* 授权档与附件按钮:整组不压缩(压缩会把中文压成竖排) */
@@ -705,7 +705,7 @@
 /* ===== 侧栏内部 ===== */
 
 .sv-side-head {
-  padding: var(--space-3) var(--space-3-5);
+  padding: var(--space-4) var(--space-5) var(--space-3-5);
   border-bottom: 1px solid var(--sv-ink);
   background: var(--sv-surface);
   position: relative;
@@ -739,7 +739,7 @@
 .sv-tokens {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--space-2-5);
+  margin-top: var(--space-3-5);
   border-top: 1px solid var(--sv-line-strong);
   border-left: 1px solid var(--sv-line-strong);
   background: var(--sv-surface-elevated);
@@ -747,7 +747,7 @@
 .sv-tokens.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sv-token-cell {
   position: relative;
-  padding: var(--space-1-5) var(--space-2-5);
+  padding: var(--space-2-5) var(--space-3);
   border-right: 1px solid var(--sv-line-strong);
   border-bottom: 1px solid var(--sv-line-strong);
   background: transparent;
@@ -782,9 +782,9 @@
 .sv-char-item {
   display: flex;
   align-items: center;
-  gap: var(--space-2-5);
+  gap: var(--space-3);
   width: 100%;
-  padding: var(--space-2-5) var(--space-3);
+  padding: var(--space-3-5) var(--space-4);
   border: 0;
   border-bottom: 1px solid var(--sv-line);
   background: transparent;
@@ -821,9 +821,9 @@
 .sv-side-foot {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-1-5);
+  gap: var(--space-2-5);
   border-top: 1px solid var(--sv-ink);
-  padding: var(--space-2-5) var(--space-3);
+  padding: var(--space-3-5) var(--space-4);
   background: var(--sv-surface);
 }
 .sv-side-foot .sv-side-btn:first-of-type,

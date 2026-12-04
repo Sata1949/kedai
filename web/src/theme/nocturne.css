@@ -72,8 +72,17 @@ html[data-theme='nocturne'] .sv-icon-btn {
   color: var(--nc-ink-soft);
 }
 
+/* 横向切槽激活态：水平底边 3px 朱红脊（杜绝竖红条落在双 Tab 中缝） */
 html[data-theme='nocturne'] .sv-appmode button.active,
-html[data-theme='nocturne'] .sv-mode button.active,
+html[data-theme='nocturne'] .sv-mode button.active {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+  border-color: var(--nc-spine);
+  box-shadow: inset 0 -3px 0 var(--nc-red);
+}
+html[data-theme='nocturne'] .sv-appmode button.active .sv-appmode-idx { color: var(--nc-red); }
+
+/* 纵向列表激活态：深石墨面 + 4px 朱红左切口 + 象牙字 */
 html[data-theme='nocturne'] .sv-char-item.active,
 html[data-theme='nocturne'] .sv-task-item.active,
 html[data-theme='nocturne'] .sv-hub-nav-item.active {
@@ -82,6 +91,17 @@ html[data-theme='nocturne'] .sv-hub-nav-item.active {
   border-color: var(--nc-spine);
   box-shadow: inset 4px 0 0 var(--nc-red);
 }
+
+/* 任务模式切换芯片选中态：深石墨底 + 朱红边与底脊，避免暗房出现刺眼白砖 */
+html[data-theme='nocturne'] .sv-task-start-mode.active {
+  background-color: var(--nc-panel);
+  border-color: var(--nc-red);
+  color: var(--nc-ink);
+  box-shadow: inset 0 -2px 0 var(--nc-red);
+}
+html[data-theme='nocturne'] .sv-empty-geo .sq.black { background-color: var(--nc-spine); }
+html[data-theme='nocturne'] .sv-task-start-spec,
+html[data-theme='nocturne'] .sv-start-cast { border-color: var(--nc-grid); }
 
 html[data-theme='nocturne'] .sv-char-item.active .sv-char-name,
 html[data-theme='nocturne'] .sv-char-item:hover .sv-char-name,

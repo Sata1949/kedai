@@ -563,8 +563,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
+  gap: var(--space-3);
+  padding: var(--space-3-5) var(--space-3);
   border-bottom: var(--bw) solid var(--sv-ink);
 }
 .sv-task-yield-copy {
@@ -586,6 +586,6 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sv-task-yield-toggle { flex: none; }
+.sv-task-yield-toggle { flex: none; white-space: nowrap; }
 .sv-task-yield-close { margin-left: auto; }
 </style>

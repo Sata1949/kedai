@@ -714,9 +714,9 @@ function bindRowRef(id: number, target: unknown): void {
    不再堆叠彩块/盒中盒。环境层从背后透出,文字仍在白场实色上。 */
 .sv-start {
   position: relative;
-  max-width: 1060px;
-  margin: clamp(var(--space-8), 8vh, calc(var(--space-8) * 3)) auto 0;
-  padding: 0 0 var(--space-5);
+  max-width: 1220px;
+  margin: clamp(var(--space-8), 7vh, calc(var(--space-8) * 2.5)) auto 0;
+  padding: var(--space-5) 0 var(--space-8);
   border-top: var(--bw) solid var(--sv-ink);
   background: transparent;
   box-shadow: none;
@@ -742,8 +742,8 @@ function bindRowRef(id: number, target: unknown): void {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: clamp(var(--space-6), 4vw, var(--space-8));
+  grid-template-columns: minmax(0, 1.22fr) minmax(340px, 0.88fr);
+  gap: clamp(var(--space-8), 5.5vw, calc(var(--space-8) * 2.5));
   align-items: start;
 }
 .sv-start-copy { min-width: 0; }
@@ -752,7 +752,7 @@ function bindRowRef(id: number, target: unknown): void {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
   font-size: var(--text-2xs);
   letter-spacing: 0.18em;
   color: var(--sv-ink-dim);
@@ -761,14 +761,14 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-start-title {
-  margin: var(--space-4) 0 var(--space-3);
+  margin: var(--space-4) 0 var(--space-3-5);
   font: 620 var(--text-2xl)/var(--lh-tight) var(--font-reading-title);
   overflow-wrap: anywhere;
   line-break: strict;
   text-wrap: balance;
 }
 .sv-start-desc {
-  max-width: 32em;
+  max-width: 38em;
   margin: 0;
   font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
   color: var(--sv-ink-dim);
@@ -777,17 +777,17 @@ function bindRowRef(id: number, target: unknown): void {
 }
 .sv-start-meta {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: var(--space-5) 0 0; border-top: 1px solid var(--sv-line-strong); border-bottom: 1px solid var(--sv-line-strong);
+  margin: var(--space-8) 0 0; border-top: 1px solid var(--sv-line-strong); border-bottom: 1px solid var(--sv-line-strong);
 }
-.sv-start-meta-item { min-width: 0; padding: var(--space-2-5) var(--space-3) var(--space-2-5) 0; border-right: 1px solid var(--sv-line); }
+.sv-start-meta-item { min-width: 0; padding: var(--space-4) var(--space-4) var(--space-4) 0; border-right: 1px solid var(--sv-line); }
 .sv-start-meta-item:last-child { border-right: none; padding-right: 0; }
 .sv-start-meta dt { font-size: var(--text-2xs); letter-spacing: 0.14em; color: var(--sv-ink-faint); text-transform: uppercase; }
-.sv-start-meta dd { margin: var(--space-1) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 700; color: var(--sv-ink); }
-.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
+.sv-start-meta dd { margin: var(--space-1-5) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 700; color: var(--sv-ink); }
+.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
 .sv-start-hint {
   max-width: 52ch;
-  margin: var(--space-4) 0 0;
-  padding-top: var(--space-2-5);
+  margin: var(--space-6) 0 0;
+  padding-top: var(--space-4);
   border-top: 1px solid var(--sv-line);
   font-size: var(--text-xs);
   line-height: var(--lh-body);
@@ -797,16 +797,15 @@ function bindRowRef(id: number, target: unknown): void {
 /* 右栏:建筑版画级角色目录 */
 .sv-start-cast {
   min-width: 0;
-  border-top: var(--rule-strong);
-  border-left: 1px solid var(--sv-line);
-  padding: var(--space-2-5) 0 0 var(--space-5);
+  border-left: 1px solid var(--sv-line-strong);
+  padding: var(--space-4) 0 0 clamp(var(--space-6), 3vw, calc(var(--space-8) + var(--space-3)));
 }
 .sv-start-cast-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-bottom: var(--space-2-5);
+  padding-bottom: var(--space-3-5);
   border-bottom: 1px solid var(--sv-line-strong);
   font-size: var(--text-2xs);
   font-weight: 800;
@@ -956,7 +955,7 @@ function bindRowRef(id: number, target: unknown): void {
 
 @media (max-width: 1099px) {
   .sv-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .sv-start-cast { max-width: 560px; }
+  .sv-start-cast { max-width: 560px; border-left: 0; border-top: var(--rule-strong); padding: var(--space-3) 0 0; }
 }
 @media (max-width: 900px) {
   .sv-start::before { display: none; }

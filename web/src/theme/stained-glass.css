@@ -149,6 +149,7 @@ html[data-theme='stained-glass'] .sv-side-head::before { background: var(--kg-go
 
 /* 合法拼片位 ①：横向沙特尔×圣礼拜堂宝石拼片顶栏窗楣 */
 html[data-theme='stained-glass'] .sv-topbar {
+  min-height: 60px;
   background-color: #070a16;
   background-image:
     linear-gradient(180deg, rgba(255, 250, 236, 0.22) 0%, rgba(255, 250, 236, 0.02) 38%, rgba(4, 6, 16, 0.30) 100%),
@@ -452,20 +453,20 @@ html[data-theme='stained-glass'] .sv-start-name {
 }
 html[data-theme='stained-glass'] .sv-start,
 html[data-theme='stained-glass'] .sv-task-start {
-  max-width: none;
-  margin-top: clamp(16px, 3vh, 36px);
+  max-width: 1240px;
+  margin-top: clamp(20px, 3.5vh, 44px);
   border-top-color: rgba(138, 108, 60, 0.44);
   box-shadow: none;
 }
 html[data-theme='stained-glass'] .sv-start-grid,
 html[data-theme='stained-glass'] .sv-task-start-grid {
-  grid-template-columns: minmax(0, 1.36fr) minmax(260px, 1fr);
-  gap: 88px;
+  grid-template-columns: minmax(0, 1.24fr) minmax(340px, 0.88fr);
+  gap: clamp(48px, 5.5vw, 88px);
   align-items: start;
 }
 html[data-theme='stained-glass'] .sv-start-copy { padding-top: 8px; min-width: 0; display: flex; flex-direction: column; padding-bottom: 8px; }
 html[data-theme='stained-glass'] .sv-task-start,
-html[data-theme='stained-glass'] .sv-task-start-grid { min-height: 100%; }
+html[data-theme='stained-glass'] .sv-task-start-grid { min-height: min(100%, 560px); }
 html[data-theme='stained-glass'] .sv-task-start-grid { align-items: stretch; }
 html[data-theme='stained-glass'] .sv-task-start-copy { display: flex; flex-direction: column; padding-bottom: 8px; }
 html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-modes { margin-top: auto; }
@@ -475,7 +476,17 @@ html[data-theme='stained-glass'] .sv-task-start-spec-foot { margin-top: auto; pa
 html[data-theme='stained-glass'] .sv-start-copy > .sv-start-meta { margin-top: auto; }
 html[data-theme='stained-glass'] .sv-start-copy > .sv-start-actions { margin-top: clamp(16px, 2.4vh, 28px); }
 html[data-theme='stained-glass'] .sv-start { min-height: min(100%, 620px); }
-html[data-theme='stained-glass'] .sv-start-cast { border-left: 1px solid rgba(138, 108, 60, 0.30); padding-left: 36px; margin-top: -4px; }
+html[data-theme='stained-glass'] .sv-start-cast,
+html[data-theme='stained-glass'] .sv-task-start-spec {
+  border-left: 1px solid rgba(138, 108, 60, 0.36);
+  padding-left: clamp(28px, 3.2vw, 44px);
+}
+html[data-theme='stained-glass'] .sv-task-start-mode.active {
+  background-color: var(--kg-sapphire);
+  border-color: var(--kg-lead);
+  color: #fbf4e2;
+  box-shadow: inset 0 -2px 0 var(--kg-gold-lit);
+}
 html[data-theme='stained-glass'] .sv-start-copy,
 html[data-theme='stained-glass'] .sv-start-cast,
 html[data-theme='stained-glass'] .sv-task-start-copy,
@@ -707,7 +718,8 @@ html[data-theme='stained-glass'] .kd-dialog-input {
   html[data-theme='stained-glass'] .sv-main { box-shadow: none; }
   html[data-theme='stained-glass'] .sv-start-grid,
   html[data-theme='stained-glass'] .sv-task-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-  html[data-theme='stained-glass'] .sv-start-cast { border-left: 0; padding-left: 0; margin-top: 0; }
+  html[data-theme='stained-glass'] .sv-start-cast,
+  html[data-theme='stained-glass'] .sv-task-start-spec { border-left: 0; padding-left: 0; margin-top: 0; }
   html[data-theme='stained-glass'] .sv-mobile-nav {
     background-color: #090710;
     border-top: 1px solid rgba(196, 156, 72, 0.48);

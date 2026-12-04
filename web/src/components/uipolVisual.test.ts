@@ -106,8 +106,8 @@ describe('UIPOL-2 布局均衡', () => {
     // 多一倍,auto 在那里才是对的——差异按主题高度决定,不是漏改)。
     expect(taskEmptySource).toMatch(/\.sv-task-start-modes \{[\s\S]*?margin-top: clamp\(/);
     expect(taskEmptySource).toMatch(/\.sv-task-start-spec-foot \{[\s\S]*?margin-top: clamp\(/);
-    // P1-1 起右栏升级为可就地编辑的执行设置表单(.sv-task-spec-body),保持控件纵向节奏
-    expect(taskEmptySource).toMatch(/\.sv-task-spec-body \{[\s\S]*?gap: var\(--space-2\);[\s\S]*?padding-top: var\(--space-3\);/);
+    // V3 收放节奏优化：右栏执行设置表单(.sv-task-spec-body)组间距由 --space-2 舒展至 --space-4、顶距 --space-5
+    expect(taskEmptySource).toMatch(/\.sv-task-spec-body \{[\s\S]*?gap: var\(--space-4\);[\s\S]*?padding-top: var\(--space-5\);/);
     // 窄屏必须还原紧凑节奏(clamp 的下限在手机上仍会撑出空缝)
     const narrow = taskEmptySource.slice(taskEmptySource.indexOf('@media (max-width: 767px)'));
     expect(narrow).toMatch(/\.sv-task-start-modes \{ margin-top: var\(--space-4\); \}/);
