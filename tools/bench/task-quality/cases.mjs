@@ -163,10 +163,11 @@ export async function seedWorkspace(fixture, root) {
     await writeFile(dest, value, { flag: 'wx' });
   }
   if (fixture.git) {
+    // Windows 并发运行工具自测时实时防护偶发将 git init 拖慢至 >5s，放宽夹具初始化超时不弱化断言
     const git = (...args) => execFileSync('git', [
       '-C', root, '-c', 'init.templateDir=', '-c', 'core.hooksPath=', '-c', 'user.name=Task Quality Fixture',
       '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', ...args,
-    ], { env: hostEnv, windowsHide: true, stdio: 'pipe', timeout: 5000 });
+    ], { env: hostEnv, windowsHide: true, stdio: 'pipe', timeout: 15000 });
     git('init', '-q', '--initial-branch=main');
     git('add', '--', ...Object.keys(fixture.seed));
     git('commit', '-qm', 'test: 购物篮缺陷夹具');
