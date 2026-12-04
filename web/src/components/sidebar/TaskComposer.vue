@@ -354,12 +354,16 @@ watch(
   margin-top: var(--space-1-5);
 }
 .sv-ws-recent-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 1px var(--space-1-5);
   font-size: 11px;
+  line-height: 1.2;
   background: transparent;
   border: var(--bw-thin) solid var(--sv-line-strong);
   color: var(--sv-ink-soft);
@@ -424,9 +428,10 @@ watch(
   line-height: var(--lh-body);
   outline: none;
 }
-.sv-task-new-input:focus {
+.sv-task-new-input:focus,
+.sv-task-new-input:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
 }
 .sv-task-new-input.is-dragover {
   border-style: dashed;
@@ -562,8 +567,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
+  gap: var(--space-3);
+  padding: var(--space-3-5) var(--space-3);
   border-bottom: var(--bw) solid var(--sv-ink);
 }
 .sv-task-yield-copy {
@@ -585,6 +590,6 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sv-task-yield-toggle { flex: none; }
+.sv-task-yield-toggle { flex: none; white-space: nowrap; }
 .sv-task-yield-close { margin-left: auto; }
 </style>

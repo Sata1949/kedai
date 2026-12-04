@@ -458,7 +458,7 @@ function bindRowRef(id: number, target: unknown): void {
                 <span class="sq" />角色扮演<span class="sv-start-kicker-en">ROLEPLAY</span>
               </div>
               <h2 class="sv-start-title">
-                {{ currentCharacter ? `和 ${currentCharacterName} 开始对话` : '先选一个角色' }}
+                <template v-if="currentCharacter">和 <span class="sv-start-name">{{ currentCharacterName }}</span> 开始对话</template><template v-else>先选一个角色</template>
               </h2>
               <p class="sv-start-desc">
                 {{ currentCharacter
@@ -714,9 +714,9 @@ function bindRowRef(id: number, target: unknown): void {
    不再堆叠彩块/盒中盒。环境层从背后透出,文字仍在白场实色上。 */
 .sv-start {
   position: relative;
-  max-width: 1060px;
-  margin: clamp(var(--space-8), 8vh, calc(var(--space-8) * 3)) auto 0;
-  padding: 0 0 var(--space-5);
+  max-width: 1220px;
+  margin: clamp(var(--space-8), 7vh, calc(var(--space-8) * 2.5)) auto 0;
+  padding: var(--space-5) 0 var(--space-8);
   border-top: var(--bw) solid var(--sv-ink);
   background: transparent;
   box-shadow: none;
@@ -724,24 +724,35 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start::before {
   content: '';
   position: absolute;
-  right: 6px;
-  top: 26px;
-  width: 18px;
-  height: 18px;
-  background: var(--sv-ink-supreme);
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  width: 152px;
+  height: 132px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--sv-ink), var(--sv-ink)) 100px 30px / 36px 36px no-repeat,
+    linear-gradient(var(--sv-pink), var(--sv-pink)) 64px 10px / 64px 64px no-repeat,
+    linear-gradient(var(--sv-blue), var(--sv-blue)) 44px 74px / 14px 5px no-repeat,
+    linear-gradient(-30deg, transparent 46%, var(--sv-red) 46% 52%, transparent 52%) 52px 54px / 98px 62px no-repeat,
+    linear-gradient(var(--sv-line), var(--sv-line)) 108px 0 / 1px 128px no-repeat,
+    linear-gradient(var(--sv-line), var(--sv-line)) 10px 44px / 140px 1px no-repeat;
 }
 .sv-start-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
-  gap: clamp(var(--space-8), 5vw, calc(var(--space-8) * 2));
+  grid-template-columns: minmax(0, 1.22fr) minmax(340px, 0.88fr);
+  gap: clamp(var(--space-8), 5.5vw, calc(var(--space-8) * 2.5));
   align-items: start;
 }
 .sv-start-copy { min-width: 0; }
+.sv-start-name { display: inline-block; background: linear-gradient(transparent 56%, var(--sv-pink) 56%); padding: 0 var(--space-1); }
 .sv-start-kicker {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
   font-size: var(--text-2xs);
   letter-spacing: 0.18em;
   color: var(--sv-ink-dim);
@@ -750,14 +761,14 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-start-title {
-  margin: var(--space-4) 0 var(--space-3);
+  margin: var(--space-4) 0 var(--space-3-5);
   font: 620 var(--text-2xl)/var(--lh-tight) var(--font-reading-title);
   overflow-wrap: anywhere;
   line-break: strict;
   text-wrap: balance;
 }
 .sv-start-desc {
-  max-width: 32em;
+  max-width: 38em;
   margin: 0;
   font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
   color: var(--sv-ink-dim);
@@ -765,56 +776,36 @@ function bindRowRef(id: number, target: unknown): void {
   text-wrap: pretty;
 }
 .sv-start-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: var(--space-5) 0 0;
-  border-top: 1px solid var(--sv-line-strong);
-  border-bottom: 1px solid var(--sv-line-strong);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--space-8) 0 0; border-top: 1px solid var(--sv-line-strong); border-bottom: 1px solid var(--sv-line-strong);
 }
-.sv-start-meta-item {
-  min-width: 0;
-  padding: var(--space-2-5) var(--space-3) var(--space-2-5) 0;
-  border-right: 1px solid var(--sv-line);
-}
+.sv-start-meta-item { min-width: 0; padding: var(--space-4) var(--space-4) var(--space-4) 0; border-right: 1px solid var(--sv-line); }
 .sv-start-meta-item:last-child { border-right: none; padding-right: 0; }
-.sv-start-meta dt {
-  font-size: var(--text-2xs);
-  letter-spacing: 0.14em;
-  color: var(--sv-ink-faint);
-  text-transform: uppercase;
-}
-.sv-start-meta dd {
-  margin: var(--space-1) 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--sv-ink);
-}
-.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
+.sv-start-meta dt { font-size: var(--text-2xs); letter-spacing: 0.14em; color: var(--sv-ink-faint); text-transform: uppercase; }
+.sv-start-meta dd { margin: var(--space-1-5) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 700; color: var(--sv-ink); }
+.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
 .sv-start-hint {
   max-width: 52ch;
-  margin: var(--space-4) 0 0;
-  padding-top: var(--space-2-5);
+  margin: var(--space-6) 0 0;
+  padding-top: var(--space-4);
   border-top: 1px solid var(--sv-line);
   font-size: var(--text-xs);
   line-height: var(--lh-body);
   color: var(--sv-ink-faint);
 }
 
-/* 右栏:角色索引(列表行,不是三张盒子卡) */
+/* 右栏:建筑版画级角色目录 */
 .sv-start-cast {
   min-width: 0;
-  border-top: var(--bw) solid var(--sv-ink);
-  padding-top: var(--space-2-5);
+  border-left: 1px solid var(--sv-line-strong);
+  padding: var(--space-4) 0 0 clamp(var(--space-6), 3vw, calc(var(--space-8) + var(--space-3)));
 }
 .sv-start-cast-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-bottom: var(--space-2-5);
+  padding-bottom: var(--space-3-5);
   border-bottom: 1px solid var(--sv-line-strong);
   font-size: var(--text-2xs);
   font-weight: 800;
@@ -825,9 +816,7 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-cast-count { color: var(--sv-ink-faint); font-variant-numeric: tabular-nums; }
 .sv-start-chars { list-style: none; margin: 0; padding: 0; }
 .sv-start-chars li { margin: 0; }
-/* UIFIX-8 角色索引:序号提到海报级、头像 40px、箭头仅 hover/选中显示(原序号只有
-   11px,所谓「大号数字」名不副实);选中态由整行淡粉改为白底 + 左黑线,淡粉铺满会
-   像一块色块压过名字本身。 */
+/* 角色索引行 */
 .sv-start-char {
   display: grid;
   grid-template-columns: 30px 40px minmax(0, 1fr) 16px;
@@ -835,7 +824,7 @@ function bindRowRef(id: number, target: unknown): void {
   gap: var(--space-3);
   width: 100%;
   min-height: 68px;
-  padding: var(--space-2-5) 0;
+  padding: var(--space-2-5) var(--space-2-5);
   border: none;
   border-bottom: 1px solid var(--sv-line);
   background: transparent;
@@ -862,10 +851,7 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-char:hover .sv-start-char-idx,
 .sv-start-char.active .sv-start-char-idx { color: var(--sv-ink); }
 .sv-start-char .sv-avatar { width: 40px; height: 40px; font-size: var(--text-md); }
-/* 选中时的头像标识:外扩 2px 黑框 + 粉色外圈光晕,头像本体维持黑底白字。
-   **刻意不复用「反色」**:content.css 对 `.sv-avatar.char` 有 `color: #fff !important`
-   (黑底白字的双保险,5 处之一),而组件 scoped 禁 `!important`(门禁基线 0)——
-   任何改 color 的尝试都不可能生效,首版实测就变成了白底白字的空方框。 */
+/* 选中头像标识(不改 color,避免被 content.css 的 !important 覆盖成白字空框) */
 .sv-start-char.active .sv-avatar.char {
   outline: var(--bw) solid var(--sv-ink);
   outline-offset: 2px;
@@ -969,7 +955,7 @@ function bindRowRef(id: number, target: unknown): void {
 
 @media (max-width: 1099px) {
   .sv-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .sv-start-cast { max-width: 560px; }
+  .sv-start-cast { max-width: 560px; border-left: 0; border-top: var(--rule-strong); padding: var(--space-3) 0 0; }
 }
 @media (max-width: 900px) {
   .sv-start::before { display: none; }
@@ -1016,7 +1002,7 @@ function bindRowRef(id: number, target: unknown): void {
     border-top: 1px solid var(--sv-line-strong);
   }
   .sv-start-cast-head { padding-bottom: var(--space-2); }
-  .sv-start-char { min-height: 64px; padding: var(--space-3) 0; }
+  .sv-start-char { min-height: 64px; padding: var(--space-3) var(--space-2); }
   /* 序号回到「列表编号」:手机不再用海报级 display 数字,改 12px 正文数字,
      在 30px 列内右对齐、与头像中线对齐;模板也已去掉 01 前缀。 */
   .sv-start-char-idx {

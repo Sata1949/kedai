@@ -12,7 +12,6 @@ import { useTaskAttachments } from '../../composables/useTaskAttachments';
 import { formatAttachmentSize, useTaskWorkspace } from '../../composables/useTaskWorkspace';
 import { projectHintTitle, projectKindLabel } from '../../utils/workspaceProfile';
 import { showToast } from '../../composables/useFeedback';
-import TaskModeSelect from '../TaskModeSelect.vue';
 import TaskFlowSelect from '../TaskFlowSelect.vue';
 import TaskConnectionSelect from '../TaskConnectionSelect.vue';
 import TaskAuthorizationSelect from '../TaskAuthorizationSelect.vue';
@@ -242,7 +241,6 @@ watch(
             <span>执行设置</span><span>就地配置</span>
           </div>
           <div class="sv-task-spec-body">
-            <TaskModeSelect />
             <TaskFlowSelect />
             <TaskConnectionSelect />
             <TaskAuthorizationSelect />
@@ -327,37 +325,28 @@ watch(
 
 <style scoped>
 .sv-task-empty.fill {
-  height: 100%;
+  min-height: 100%;
   align-items: stretch;
-  justify-content: center;
-  padding: 0;
+  justify-content: flex-start;
+  padding: var(--space-5) 0;
   text-align: left;
   color: var(--sv-ink);
 }
 .sv-task-start {
   position: relative;
   width: 100%;
-  max-width: 1060px;
-  margin: 0 auto;
-  padding: 0 0 var(--space-5);
+  max-width: 1220px;
+  margin: auto;
+  padding: var(--space-5) 0 var(--space-6);
   border-top: var(--bw) solid var(--sv-ink);
   background: transparent;
   box-shadow: none;
   text-align: left;
 }
-.sv-task-start::before {
-  content: '';
-  position: absolute;
-  right: 6px;
-  top: 26px;
-  width: 18px;
-  height: 18px;
-  background: var(--sv-ink-supreme);
-}
 .sv-task-start-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: clamp(var(--space-8), 5vw, calc(var(--space-8) * 2));
+  grid-template-columns: minmax(0, 1.22fr) minmax(350px, 0.88fr);
+  gap: clamp(var(--space-8), 5.5vw, calc(var(--space-8) * 2.5));
   align-items: start;
 }
 .sv-task-start-copy { min-width: 0; }
@@ -365,7 +354,7 @@ watch(
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
   font-size: var(--text-2xs);
   letter-spacing: 0.18em;
   color: var(--sv-ink-dim);
@@ -374,12 +363,12 @@ watch(
 .sv-task-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-task-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-task-start-title {
-  margin: var(--space-4) 0 var(--space-3);
+  margin: var(--space-4) 0 var(--space-3-5);
   font: 650 var(--text-2xl)/var(--lh-tight) var(--font-reading-body);
   text-wrap: balance;
 }
 .sv-task-start-desc {
-  max-width: 32em;
+  max-width: 38em;
   margin: 0;
   font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
   line-break: strict;
@@ -389,15 +378,21 @@ watch(
 .sv-task-start-modes {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1-5);
-  margin-top: clamp(var(--space-4), 2.5vh, var(--space-8));
+  gap: var(--space-2-5);
+  margin-top: clamp(var(--space-6), 4vh, calc(var(--space-8) * 1.5));
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--sv-line);
 }
-.sv-task-start-modes-label { flex-basis: 100%; font-size: var(--text-xs); color: var(--sv-ink-faint); }
+.sv-task-start-modes-label { flex-basis: 100%; font-size: var(--text-xs); color: var(--sv-ink-faint); margin-bottom: var(--space-1); }
 .sv-task-start-mode {
-  padding: var(--space-1) var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3-5);
   border: var(--bw-thin) solid var(--sv-line-strong);
   background: transparent;
   font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--sv-ink-dim);
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -413,12 +408,13 @@ watch(
   background: var(--sv-ink);
   color: var(--sv-white);
   font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--sv-red);
 }
 .sv-task-hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 .sv-task-start-actions {
   display: flex;
@@ -433,23 +429,24 @@ watch(
   .sv-task-start-actions { display: none; }
 }
 .sv-task-hero-composer {
-  margin-top: var(--space-4);
+  margin-top: var(--space-6);
 }
 .sv-task-hero-input {
   width: 100%;
-  min-height: 112px;
+  min-height: 148px;
   resize: vertical;
   border: var(--bw) solid var(--sv-ink);
   background: var(--sv-white);
-  padding: var(--space-3);
+  padding: var(--space-4) var(--space-5);
   font-family: var(--font-body);
   font-size: var(--text-sm);
-  line-height: var(--lh-body);
+  line-height: var(--lh-prose);
   outline: none;
 }
-.sv-task-hero-input:focus {
+.sv-task-hero-input:focus,
+.sv-task-hero-input:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
 }
 .sv-task-hero-input.is-dragover {
   border-style: dashed;
@@ -505,18 +502,18 @@ watch(
   margin-top: var(--space-2);
 }
 
-/* 右栏:可就地修改的执行设置面板 */
+/* 右栏:可就地修改的执行设置面板（建筑纵线分隔 + 充沛分组呼吸） */
 .sv-task-start-spec {
   min-width: 0;
-  border-top: var(--bw) solid var(--sv-ink);
-  padding-top: var(--space-2-5);
+  border-left: 1px solid var(--sv-line-strong);
+  padding: var(--space-4) 0 0 clamp(var(--space-6), 3vw, calc(var(--space-8) + var(--space-3)));
 }
 .sv-task-start-spec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-bottom: var(--space-2-5);
+  padding-bottom: var(--space-3-5);
   border-bottom: 1px solid var(--sv-line-strong);
   font-size: var(--text-2xs);
   font-weight: 800;
@@ -528,8 +525,8 @@ watch(
 .sv-task-spec-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
+  gap: var(--space-4);
+  padding-top: var(--space-5);
 }
 .sv-task-spec-body > * { flex: none; }
 .sv-task-spec-body .sv-inp-row .sv-btn-sm {
@@ -553,12 +550,17 @@ watch(
   gap: var(--space-1-5);
 }
 .sv-ws-recent-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 var(--space-1-5);
   font-size: var(--text-xs);
+  line-height: 1.2;
   background: transparent;
   border: var(--bw-thin) solid var(--sv-line-strong);
   color: var(--sv-ink-soft);
@@ -578,9 +580,9 @@ watch(
 .sv-task-start-spec-foot {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  margin-top: clamp(var(--space-5), 3.5vh, calc(var(--space-8) + var(--space-4)));
-  padding-top: var(--space-3);
+  gap: var(--space-2-5);
+  margin-top: clamp(var(--space-6), 4vh, calc(var(--space-8) + var(--space-5)));
+  padding-top: var(--space-4);
   border-top: 1px solid var(--sv-line);
   font-size: var(--text-xs);
   line-height: var(--lh-body);
@@ -595,15 +597,14 @@ watch(
 
 @media (max-width: 1099px) {
   .sv-task-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .sv-task-start-spec { max-width: 560px; }
-}
-@media (max-width: 900px) {
-  .sv-task-start::before { display: none; }
+  .sv-task-start-spec { max-width: 560px; border-left: 0; border-top: var(--bw) solid var(--sv-ink); padding: var(--space-4) 0 0; }
 }
 @media (max-width: 767px) {
-  .sv-task-empty.fill { justify-content: flex-start; }
-  .sv-task-start { margin: var(--space-3) 0 0; padding-bottom: var(--space-4); }
+  .sv-task-empty.fill { justify-content: flex-start; padding: var(--space-3) 0; }
+  .sv-task-start { margin: var(--space-3) 0 0; padding-top: 0; padding-bottom: var(--space-4); }
   .sv-task-start-title { font-size: var(--text-xl); }
+  .sv-task-hero-composer { margin-top: var(--space-4); }
+  .sv-task-hero-input { min-height: 112px; padding: var(--space-3); }
   .sv-task-start-modes { margin-top: var(--space-4); }
   .sv-task-start-spec-foot { margin-top: var(--space-3); padding-top: 0; border-top: 0; }
 }

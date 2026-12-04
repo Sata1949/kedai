@@ -526,64 +526,55 @@ async function onModelChange(e: Event): Promise<void> {
    输入区整体仍是粉色平面(surface),但真正的输入面是一张白卡;
    这样文字、光标、发送键都在同一张「纸」上,不再与粉色底混层。 */
 .sv-inputbox {
-  align-items: flex-end;
+  align-items: stretch;
   gap: var(--space-3);
   position: relative;
 }
 .sv-inputbox textarea {
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
   line-height: var(--lh-ui);
-  padding: var(--space-3-5) var(--space-4);
+  padding: var(--space-3) var(--space-4);
   transition: border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 .sv-inputbox textarea:focus,
 .sv-inputbox textarea:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
-  box-shadow: var(--shadow-pink);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
   outline: none;
 }
 .sv-inputbox textarea::placeholder {
   color: var(--sv-ink-faint);
 }
-/* 发送键:黑方块;hover 抬 2px + 硬影,active 压回纸面 */
+/* 发送键:通高精密机械行动块(零位移动画抖动,悬停切构成绯红) */
 .sv-btn-send {
-  box-shadow: var(--shadow-card);
-  transition: transform var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    background var(--dur-fast) var(--ease-standard);
+  box-shadow: none;
+  transition: background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
 }
 .sv-btn-send:hover:not(:disabled) {
-  background: var(--sv-ink);
-  border-color: var(--sv-ink);
-  box-shadow: var(--shadow-hover);
-  transform: translate(-2px, -2px);
+  background: var(--sv-red);
+  border-color: var(--sv-red);
+  box-shadow: none;
+  transform: none;
 }
 .sv-btn-send:active:not(:disabled) {
-  box-shadow: var(--shadow-press);
-  transform: translate(2px, 2px);
+  background: var(--sv-red-deep);
+  box-shadow: none;
+  transform: none;
 }
 
-/* 模型选择:去原生外观 + 自绘直角黑三角下拉箭头。
-   2026-09-27 UIFIX-2:本节 3 条规则原在 styles/task.css(含末尾的 flex/width 工具规则)与
-   styles/mobile.css(窄屏限宽),按 MAINTENANCE D-5「改到谁拆谁」随本次修复一并搬进 scoped
-   —— 该类全仓只此一处使用。
-   background-size 必须显式给像素对:三角是只有 viewBox、没有 width/height 的 SVG,
-   `auto` 会按定位区高度渲染(实测 35×35px,而右侧只预留 22px → 三角压住模型名)。 */
+/* 模型选择:沿用全站 .sv-select 原生下拉箭头,不再叠画第二枚自绘 SVG 三角
+   (2026-12-03 真渲染实测:原 appearance:none + SVG 背景在内置 Chromium/WebView 下
+   出现双三角 ▾▼,且与顶栏/设置/任务台的原生 .sv-select 观感不一)。 */
 .sv-model-select {
   height: calc(var(--control-h-sm) + 2px);
-  -webkit-appearance: none;
-  appearance: none;
+  line-height: var(--control-h-sm);
   border: var(--bw-thin) solid var(--sv-ink);
-  background: var(--sv-white);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpolygon points='0,0 8,0 4,8' fill='%23141414'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 7px center;
-  background-size: 10px 10px;
-  padding: 5px 22px 5px var(--space-2);
-  font-size: 12px;
+  background-color: var(--sv-white);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
   color: var(--sv-ink);
   cursor: pointer;
   /* UIVIS-2/UI-B1:工具栏里唯一可让位的控件——吃掉剩余宽,最小 180px。
@@ -671,6 +662,7 @@ async function onModelChange(e: Event): Promise<void> {
   .sv-model-select {
     height: 30px;
     min-height: 30px;
+    line-height: 30px;
     padding: 0 var(--space-5) 0 var(--space-1);
     border: 0;
     background-color: transparent;

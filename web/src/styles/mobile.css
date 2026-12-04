@@ -41,7 +41,7 @@
   .sv-sidebar.wide { width: 258px; }
   .sv-agent-panel.open { width: 300px; }
   .sv-canvas { padding: var(--space-6) clamp(16px, 3vw, 36px); }
-  .sv-topbar { padding-left: 38px; }
+  .sv-topbar { padding: 0 var(--space-4); }
   .sv-session-select { max-width: 200px; }
   /* UIVIS-3/UI-A5:本档最窄处(768)侧栏只有 220px。底部按钮虽已在 task.css 里 nowrap,
      但两列网格每格只剩约 92px,「导入角色卡」这类五字按钮即使不折行也会溢出。
@@ -160,7 +160,7 @@
     padding-bottom: var(--safe-bottom);
     background: var(--sv-surface);
     border-top: var(--bw) solid var(--sv-ink);
-    box-shadow: 0 -4px 0 0 var(--sv-pink);
+    box-shadow: inset 0 2px 0 0 var(--sv-pink);
   }
   .sv-mobile-nav-item {
     flex: 1;
@@ -187,16 +187,14 @@
     stroke-linecap: square;
     stroke-linejoin: miter;
   }
-  .sv-mobile-nav-item.active { color: var(--sv-ink); box-shadow: inset 0 -3px 0 var(--sv-pink-dark); }
+  .sv-mobile-nav-item.active { color: var(--sv-ink); box-shadow: inset 0 -3px 0 var(--sv-red); }
   .sv-mobile-nav-item:active { background: var(--sv-paper); }
 
   /* --- 顶栏:压缩内边距,右侧控件横向可滚 --- */
   .sv-topbar {
-    padding: var(--space-2) var(--space-3) var(--space-2) 34px;
+    padding: var(--space-2) var(--space-3);
     gap: var(--space-2);
   }
-  /* 窄屏只留单个红方块,避免叠印装饰压住角色名 */
-  .sv-topbar::before { left: 16px; width: 8px; height: 8px; box-shadow: none; }
   .sv-topbar::after { display: none; }
   .sv-topbar-title { font-size: var(--text-sm); }
   /* 型号名与「会话」标签在手机上让位给可操作控件 */
@@ -348,8 +346,7 @@
      min-width:60px 是关键——它让「流程名称+说明」这类同行双控件自动折成两行,无需改模板。 */
   .sv-inp-row { flex-wrap: wrap; row-gap: var(--space-1-5); align-items: center; }
   /* 标签列宽由全局 .sv-inp-tag 的 96px 定宽承担(UIPOL-1/A2),不再在此写 flex:0 0 auto */
-  .sv-inp-row > .sv-input,
-  .sv-inp-row > .sv-select {
+  .sv-inp-row > .sv-input, .sv-inp-row > .sv-select {
     flex: 1 1 0;
     width: auto; /* 中和 .inject-num 的 width:110px(basis:0 已使其失效,此处写清意图) */
     /* min-width 兜底:绝不收缩到 0 导致数值不可见;120px 同时是折行阈值——
@@ -359,6 +356,7 @@
     min-width: 120px;
     min-height: 44px; /* 项目既有触摸目标下限 */
   }
+  .sv-inp-row > .sv-select { line-height: 42px; }
   /* 说明文字换到下一行:既保证完整可读,也消除与控件抢空间的竞争本身 */
   .sv-inp-row > .sv-note { flex: 1 1 100%; }
   .sv-inp-row > .sv-btn:not(.sv-btn-fill) { flex: 0 0 auto; white-space: nowrap; }

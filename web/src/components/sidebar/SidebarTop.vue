@@ -167,4 +167,8 @@ const globalTaskTotalTokens = computed(() => {
   font-weight: 800;
   line-height: 1;
 }
+@media (max-width: 1099px) and (min-width: 768px) {
+  .sv-brand { gap: var(--space-1-5); }
+  .sv-brand .sv-supreme.sm { display: none; }
+}
 </style>
