@@ -570,6 +570,7 @@ async function onModelChange(e: Event): Promise<void> {
    出现双三角 ▾▼,且与顶栏/设置/任务台的原生 .sv-select 观感不一)。 */
 .sv-model-select {
   height: calc(var(--control-h-sm) + 2px);
+  line-height: var(--control-h-sm);
   border: var(--bw-thin) solid var(--sv-ink);
   background-color: var(--sv-white);
   padding: 0 var(--space-2);
@@ -661,6 +662,7 @@ async function onModelChange(e: Event): Promise<void> {
   .sv-model-select {
     height: 30px;
     min-height: 30px;
+    line-height: 30px;
     padding: 0 var(--space-5) 0 var(--space-1);
     border: 0;
     background-color: transparent;

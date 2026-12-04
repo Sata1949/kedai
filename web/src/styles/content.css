@@ -43,15 +43,17 @@
 .sv-plugin-name-en { font-size: 12px; font-weight: 400; color: var(--sv-ink-faint); }
 .sv-plugin-desc { font-size: 12.5px; color: var(--sv-ink-dim); margin-top: var(--space-1); line-height: 1.6; }
 .sv-plugin-badge {
+  display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 11px; line-height: 1.2;
   padding: 2px var(--space-2);
   color: var(--sv-green-deep);
   border: var(--bw-thin) solid var(--sv-green);
 }
 .sv-plugin-features { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-top: var(--space-2-5); }
 .sv-chip {
-  font-size: 11.5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; line-height: 1.2;
   padding: 3px var(--space-2);
   border: var(--bw-thin) solid var(--sv-line);
   color: var(--sv-ink-dim);
@@ -132,15 +134,15 @@
   border: var(--bw-thin) solid var(--sv-ink);
   background: var(--sv-white);
   padding: 5px var(--space-2);
-  font-size: 11.5px;
+  font-size: 11.5px; line-height: 1.3;
   color: var(--sv-ink);
   outline: none;
 }
 .sv-session-current { border-color: var(--sv-pink-deep); background: var(--sv-pink-light); }
 .sv-tag {
-  display: inline-block;
+  display: inline-flex; align-items: center; justify-content: center;
   padding: 2px var(--space-2);
-  font-size: 10.5px;
+  font-size: 10.5px; line-height: 1.2;
   font-weight: 600;
   color: var(--sv-ink-soft);
   border: var(--bw-thin) solid var(--sv-line);
@@ -746,13 +748,11 @@
   border-bottom: 1px solid var(--sv-line, rgba(128, 128, 128, 0.2));
 }
 .sv-audio-tab {
-  flex: 1;
-  padding: var(--space-1-5) 0;
-  border: none;
-  background: transparent;
-  font-size: 12px;
-  cursor: pointer;
-  color: var(--sv-ink);
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 1; padding: var(--space-1-5) 0;
+  border: none; background: transparent;
+  font-size: 12px; line-height: 1.2;
+  cursor: pointer; color: var(--sv-ink);
   opacity: 0.65;
   border-bottom: var(--bw-thin) solid transparent;
 }
@@ -781,13 +781,11 @@
   cursor: pointer;
 }
 .sv-audio-btn {
+  display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--sv-line, rgba(128, 128, 128, 0.3));
-  background: transparent;
-  color: var(--sv-ink);
-  font-size: 12px;
-  padding: 3px var(--space-2);
-  cursor: pointer;
-  line-height: 1.4;
+  background: transparent; color: var(--sv-ink);
+  font-size: 12px; padding: 3px var(--space-2);
+  cursor: pointer; line-height: 1.2;
 }
 .sv-audio-btn:hover {
   background: var(--sv-pink);
@@ -805,7 +803,7 @@
   border: 1px solid var(--sv-line, rgba(128, 128, 128, 0.3));
   background: var(--sv-bg-elev, #fff);
   color: var(--sv-ink);
-  font-size: 12px;
+  font-size: 12px; line-height: 1.3;
   padding: 3px var(--space-1);
 }
 .sv-audio-range {

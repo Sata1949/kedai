@@ -196,6 +196,9 @@ html[data-theme='stained-glass'] .sv-side-head .sv-supreme {
 }
 html[data-theme='stained-glass'] .sv-side-head .sv-supreme.red { background-color: var(--kg-ruby-lit); }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
   color: #f6ebd2;
   background-color: rgba(9, 14, 32, 0.78);
   border: 1px solid rgba(224, 186, 110, 0.38);

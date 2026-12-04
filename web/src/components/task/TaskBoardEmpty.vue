@@ -385,10 +385,14 @@ watch(
 }
 .sv-task-start-modes-label { flex-basis: 100%; font-size: var(--text-xs); color: var(--sv-ink-faint); margin-bottom: var(--space-1); }
 .sv-task-start-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: var(--space-2) var(--space-3-5);
   border: var(--bw-thin) solid var(--sv-line-strong);
   background: transparent;
   font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--sv-ink-dim);
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -546,12 +550,17 @@ watch(
   gap: var(--space-1-5);
 }
 .sv-ws-recent-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 var(--space-1-5);
   font-size: var(--text-xs);
+  line-height: 1.2;
   background: transparent;
   border: var(--bw-thin) solid var(--sv-line-strong);
   color: var(--sv-ink-soft);

@@ -346,8 +346,7 @@
      min-width:60px 是关键——它让「流程名称+说明」这类同行双控件自动折成两行,无需改模板。 */
   .sv-inp-row { flex-wrap: wrap; row-gap: var(--space-1-5); align-items: center; }
   /* 标签列宽由全局 .sv-inp-tag 的 96px 定宽承担(UIPOL-1/A2),不再在此写 flex:0 0 auto */
-  .sv-inp-row > .sv-input,
-  .sv-inp-row > .sv-select {
+  .sv-inp-row > .sv-input, .sv-inp-row > .sv-select {
     flex: 1 1 0;
     width: auto; /* 中和 .inject-num 的 width:110px(basis:0 已使其失效,此处写清意图) */
     /* min-width 兜底:绝不收缩到 0 导致数值不可见;120px 同时是折行阈值——
@@ -357,6 +356,7 @@
     min-width: 120px;
     min-height: 44px; /* 项目既有触摸目标下限 */
   }
+  .sv-inp-row > .sv-select { line-height: 42px; }
   /* 说明文字换到下一行:既保证完整可读,也消除与控件抢空间的竞争本身 */
   .sv-inp-row > .sv-note { flex: 1 1 100%; }
   .sv-inp-row > .sv-btn:not(.sv-btn-fill) { flex: 0 0 auto; white-space: nowrap; }

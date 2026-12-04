@@ -354,12 +354,16 @@ watch(
   margin-top: var(--space-1-5);
 }
 .sv-ws-recent-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 1px var(--space-1-5);
   font-size: 11px;
+  line-height: 1.2;
   background: transparent;
   border: var(--bw-thin) solid var(--sv-line-strong);
   color: var(--sv-ink-soft);
