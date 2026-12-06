@@ -64,10 +64,15 @@ describe('UIREFINE 视觉层级与入口', () => {
   it('移动端任务面板与模式切换具有不同名称且显式标出当前模式(P1-4)', () => {
     const source = read('../App.vue');
     const nav = source.slice(source.indexOf('<nav class="sv-mobile-nav"'), source.indexOf('</nav>'));
-    expect(nav).toContain('v-if="store.appMode === \'roleplay\'">角色库</span>');
-    expect(nav).toContain('<span v-else>任务面板</span>');
-    expect(nav).toContain("store.appMode === 'roleplay' ? '角色中 ⇄' : '任务中 ⇄'");
-    expect(nav).toContain('@click="toggleAppMode"');
+    // V4 4 槽机械底栏:双顶层模式拆为独立平级槽位(01 对话 / 02 任务),无伪选中态
+    expect(nav).toContain("selectMobileMode('roleplay')");
+    expect(nav).toContain("selectMobileMode('task')");
+    expect(nav).toContain('<em class="sv-mnav-idx sv-tnum">01</em>对话');
+    expect(nav).toContain('<em class="sv-mnav-idx sv-tnum">02</em>任务');
+    expect(nav).toContain('<em class="sv-mnav-idx sv-tnum">03</em>追踪');
+    expect(nav).toContain('<em class="sv-mnav-idx sv-tnum">04</em>设置');
+    expect(nav).toContain(':aria-current="store.appMode === \'roleplay\' ? \'page\' : undefined"');
+    expect(nav).toContain(':aria-current="store.appMode === \'task\' ? \'page\' : undefined"');
     expect(nav).not.toContain(':class="{ active: true }"');
   });
 

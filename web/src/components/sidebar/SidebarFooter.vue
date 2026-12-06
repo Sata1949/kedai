@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
       {{ taskPickerLabel }}
     </button>
     <button
-      class="sv-btn primary sv-side-btn"
+      class="sv-btn primary sv-side-btn sidebar-settings"
       @click="store.settingsOpen = true"
     >
       <span class="sv-side-btn-ico">
@@ -197,5 +197,10 @@ onBeforeUnmount(() => {
 .sidebar-exit:hover {
   border-color: var(--sv-red);
   color: var(--sv-red);
+}
+/* V4 移动端抽屉精简:底栏「04 设置」已有唯一入口,抽屉内隐藏重复的综合设置键 */
+@media (max-width: 767px) {
+  .sidebar-settings { display: none; }
+  .sv-side-foot .sv-side-btn:first-of-type { grid-column: auto; }
 }
 </style>

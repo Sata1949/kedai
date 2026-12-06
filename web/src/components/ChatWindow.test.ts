@@ -40,6 +40,7 @@ vi.mock('../chatMessageScriptScheduler', () => ({
 
 import { useAppStore } from '../store';
 import ChatWindow from './ChatWindow.vue';
+import SuprematistProunArt from './SuprematistProunArt.vue';
 
 function mountWindow() {
   setActivePinia(createPinia());
@@ -106,9 +107,13 @@ describe('ChatWindow 组件(阶段 A 补测)', () => {
     wrapper.unmount();
   });
 
-  it('渲染输入栏与顶栏(主交互链路常驻)', () => {
+  it('渲染输入栏与顶栏(主交互链路常驻)及 V4 普朗内联矢量画幅', () => {
     const { wrapper } = mountWindow();
     // ChatInput / ChatTopbar 均在画布内
     expect(wrapper.find('.sv-inputbar').exists()).toBe(true);
+    expect(wrapper.findComponent(SuprematistProunArt).exists()).toBe(true);
+    const darkArt = mount(SuprematistProunArt, { props: { variant: 'dark', compact: true } });
+    expect(darkArt.find('svg.sv-proun-compact').exists()).toBe(true);
+    darkArt.unmount();
   });
 });

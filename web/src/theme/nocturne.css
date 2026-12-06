@@ -1,0 +1,307 @@
+/* ============================================================================
+   nocturne.css —— 暗房构成 · 夜境（Nocturne Constructivism，2026-12-03 新增内置暗色主题）
+   ----------------------------------------------------------------------------
+   美学定位：胶片暗房炭黑(#0E0E0F) × 象牙墨(#F2EFE9) × 利西茨基朱红信号灯(#E8382F)
+   铁律：零圆角、零霓虹渐变、零大面板 backdrop-filter；
+   所有黑底/象牙字与深石墨选中态均显式覆写，避免 --sv-white 双义反转陷阱。
+   ============================================================================ */
+
+html[data-theme='nocturne'] {
+  color-scheme: dark;
+  --nc-bg: #121215;
+  --nc-rail: #17171b;
+  --nc-elev: #1d1d23;
+  --nc-panel: #23232c;
+  --nc-grid: #282831;
+  --nc-spine: #464654;
+  --nc-ink: #e6e0d5;
+  --nc-ink-soft: #bfb8ac;
+  --nc-muted: #938d84;
+  --nc-red: #d92d26;
+  --nc-red-lit: #e5322b;
+  --nc-cobalt: #3a68c8;
+  --nc-green: #38b97b;
+  --nc-ochre: #e3a82b;
+}
+
+html[data-theme='nocturne'] body,
+html[data-theme='nocturne'] .sv-frame-col,
+html[data-theme='nocturne'] .sv-main,
+html[data-theme='nocturne'] .sv-canvas,
+html[data-theme='nocturne'] .sv-taskboard,
+html[data-theme='nocturne'] .sv-task-detail {
+  background-color: var(--nc-bg);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-sidebar,
+html[data-theme='nocturne'] .sv-side-head,
+html[data-theme='nocturne'] .sv-side-foot,
+html[data-theme='nocturne'] .sv-agent-panel,
+html[data-theme='nocturne'] .sv-hub-nav {
+  background-color: var(--nc-rail);
+  border-color: var(--nc-spine);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-topbar {
+  background-color: var(--nc-bg);
+  border-bottom-color: var(--nc-spine);
+  color: var(--nc-ink);
+  box-shadow: none;
+}
+
+/* V4 罗德琴科暗房身份块 + 左侧构成结构脊梁 */
+html[data-theme='nocturne'] .sv-topbar-plate {
+  background-color: #1d1d25;
+  color: var(--nc-ink);
+  border-right: 2px solid var(--nc-red-lit);
+}
+html[data-theme='nocturne'] .sv-topbar-plate::after { display: none; }
+html[data-theme='nocturne'] .sv-sidebar::after {
+  background: linear-gradient(180deg, var(--nc-red-lit) 0 56px, var(--nc-ochre) 56px 94px, var(--nc-ink) 94px 104px, transparent 104px);
+}
+html[data-theme='nocturne'] .sv-start-name {
+  background: linear-gradient(transparent 62%, rgba(229, 50, 43, 0.42) 62%);
+}
+html[data-theme='nocturne'] .sv-input-console {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-spine);
+  box-shadow: 5px 5px 0 #09090b;
+}
+html[data-theme='nocturne'] .sv-msg.user .sv-chat-reply {
+  background-color: #1b1b21;
+  border: 1px solid var(--nc-grid);
+  border-inline-end: 4px solid var(--nc-ink);
+  box-shadow: 4px 4px 0 #09090b;
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-inputbar,
+html[data-theme='nocturne'] .sv-input-toolbar,
+html[data-theme='nocturne'] .sv-modal,
+html[data-theme='nocturne'] .sv-hub-content,
+html[data-theme='nocturne'] .kd-dialog-card,
+html[data-theme='nocturne'] .sv-audio-panel,
+html[data-theme='nocturne'] .kd-toast-item {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-spine);
+  color: var(--nc-ink);
+}
+
+/* 暗色模式下避免刺眼整块白：选中行/切换项采用深石墨面 + 4px 朱红左切口 + 象牙字 */
+html[data-theme='nocturne'] .sv-appmode button,
+html[data-theme='nocturne'] .sv-mode button,
+html[data-theme='nocturne'] .sv-auth-toggle button,
+html[data-theme='nocturne'] .sv-btn.ghost,
+html[data-theme='nocturne'] .sv-btn-attach,
+html[data-theme='nocturne'] .sv-icon-btn {
+  background-color: transparent;
+  border-color: var(--nc-grid);
+  color: var(--nc-ink-soft);
+}
+
+/* 横向切槽激活态：水平底边 3px 朱红脊（杜绝竖红条落在双 Tab 中缝） */
+html[data-theme='nocturne'] .sv-appmode button.active,
+html[data-theme='nocturne'] .sv-mode button.active {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+  border-color: var(--nc-spine);
+  box-shadow: inset 0 -3px 0 var(--nc-red);
+}
+html[data-theme='nocturne'] .sv-appmode button.active .sv-appmode-idx { color: var(--nc-red); }
+
+/* 纵向列表激活态：深石墨面 + 4px 朱红左切口 + 象牙字 */
+html[data-theme='nocturne'] .sv-char-item.active,
+html[data-theme='nocturne'] .sv-task-item.active,
+html[data-theme='nocturne'] .sv-hub-nav-item.active {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+  border-color: var(--nc-spine);
+  box-shadow: inset 4px 0 0 var(--nc-red);
+}
+
+/* 任务模式切换芯片选中态：深石墨底 + 朱红边与底脊，避免暗房出现刺眼白砖 */
+html[data-theme='nocturne'] .sv-task-start-mode.active {
+  background-color: var(--nc-panel);
+  border-color: var(--nc-red);
+  color: var(--nc-ink);
+  box-shadow: inset 0 -2px 0 var(--nc-red);
+}
+html[data-theme='nocturne'] .sv-empty-geo .sq.black { background-color: var(--nc-spine); }
+html[data-theme='nocturne'] .sv-task-start-spec,
+html[data-theme='nocturne'] .sv-start-cast { border-color: var(--nc-grid); }
+
+html[data-theme='nocturne'] .sv-char-item.active .sv-char-name,
+html[data-theme='nocturne'] .sv-char-item:hover .sv-char-name,
+html[data-theme='nocturne'] .sv-task-item.active .sv-task-item-title {
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-char-item.active .sv-char-desc,
+html[data-theme='nocturne'] .sv-topbar-sub,
+html[data-theme='nocturne'] .sv-note {
+  color: var(--nc-muted);
+}
+
+html[data-theme='nocturne'] .sv-char-item:hover,
+html[data-theme='nocturne'] .sv-task-item:hover,
+html[data-theme='nocturne'] .sv-start-char:hover,
+html[data-theme='nocturne'] .sv-start-char.active,
+html[data-theme='nocturne'] .sv-slash-item:hover,
+html[data-theme='nocturne'] .sv-slash-item.active {
+  background-color: var(--nc-panel);
+  border-color: var(--nc-spine);
+}
+
+/* 主按钮与发送键：暗房中用利西茨基朱红作高对比行动锚点，白字清晰锐利 */
+html[data-theme='nocturne'] .sv-btn.primary,
+html[data-theme='nocturne'] .sv-btn-send:not(:disabled),
+html[data-theme='nocturne'] .sv-auth-toggle button.active,
+html[data-theme='nocturne'] .sv-hub-mode-switch .sv-btn-on {
+  background-color: var(--nc-red);
+  border-color: var(--nc-red);
+  color: #ffffff;
+}
+
+html[data-theme='nocturne'] .sv-btn.primary:hover:not(:disabled),
+html[data-theme='nocturne'] .sv-btn-send:hover:not(:disabled) {
+  background-color: #ff4a40;
+  border-color: #ff4a40;
+  color: #ffffff;
+}
+
+/* 输入框、下拉与代码槽 */
+html[data-theme='nocturne'] .sv-input,
+html[data-theme='nocturne'] .sv-select,
+html[data-theme='nocturne'] .sv-search,
+html[data-theme='nocturne'] .sv-session-select,
+html[data-theme='nocturne'] .sv-model-select,
+html[data-theme='nocturne'] .sv-inputbox textarea,
+html[data-theme='nocturne'] .sv-range-row output,
+html[data-theme='nocturne'] .sv-topbar-stats,
+html[data-theme='nocturne'] .sv-topbar-more-menu,
+html[data-theme='nocturne'] .sv-slash-menu,
+html[data-theme='nocturne'] .sv-ctx-menu {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-grid);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] option {
+  background-color: var(--nc-elev);
+  color: var(--nc-ink);
+}
+
+/* 对话气泡与长文阅读面 */
+html[data-theme='nocturne'] .sv-msg.user .sv-msg-bubble {
+  background-color: var(--nc-panel);
+  border: 1px solid var(--nc-grid);
+  border-right: 3px solid var(--nc-ink);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-msg.assistant .sv-msg-bubble {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-grid);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-msg.assistant .sv-msg-bubble.sv-chat-prose {
+  background-color: transparent;
+  border: 0;
+}
+
+html[data-theme='nocturne'] .sv-msg-bubble.sv-msg-md blockquote {
+  background-color: var(--nc-elev);
+  border-left-color: var(--nc-red);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-msg-bubble.sv-msg-md th {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-msg-bubble.sv-msg-md pre,
+html[data-theme='nocturne'] .sv-code {
+  background-color: #08080a;
+  border-color: var(--nc-grid);
+  color: #e6e2da;
+}
+
+/* 模态头与面板头：炭黑压顶 + 象牙标题 + 朱红底线 */
+html[data-theme='nocturne'] .sv-modal-head,
+html[data-theme='nocturne'] .sv-agent-panel-head,
+html[data-theme='nocturne'] .kd-dialog-head,
+html[data-theme='nocturne'] .sv-audio-head {
+  background-color: #08080a;
+  border-bottom: 1px solid var(--nc-red);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-modal-head h2,
+html[data-theme='nocturne'] .sv-modal-title,
+html[data-theme='nocturne'] .kd-dialog-title {
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-modal-foot,
+html[data-theme='nocturne'] .sv-hub-context-bar,
+html[data-theme='nocturne'] .sv-task-sticky {
+  background-color: var(--nc-rail);
+  border-color: var(--nc-grid);
+  color: var(--nc-ink);
+}
+
+html[data-theme='nocturne'] .sv-task-step,
+html[data-theme='nocturne'] .sv-task-item,
+html[data-theme='nocturne'] .sv-hub-action-card,
+html[data-theme='nocturne'] .sv-theme-card,
+html[data-theme='nocturne'] .sv-data-row {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-grid);
+  color: var(--nc-ink);
+}
+
+/* 角色头像保持深石墨底 + 3px 朱红顶切口（绕开 content.css 的 #fff !important 兜底，对比度 >14:1） */
+html[data-theme='nocturne'] .sv-avatar.char {
+  background-color: #262630;
+  border: 1px solid var(--nc-spine);
+  border-top: 3px solid var(--nc-red);
+  color: #ffffff;
+}
+html[data-theme='nocturne'] .sv-start-char.active .sv-avatar.char {
+  outline-color: var(--nc-red);
+  box-shadow: 0 0 0 3px rgba(217, 45, 38, 0.28);
+}
+html[data-theme='nocturne'] ::-webkit-scrollbar-corner {
+  background: var(--nc-bg);
+}
+
+html[data-theme='nocturne'] .sv-mobile-nav {
+  background-color: #151519;
+  border-top: 2px solid var(--nc-spine);
+  box-shadow: none;
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item {
+  color: var(--nc-muted);
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item.active {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+  box-shadow: inset 0 2px 0 var(--nc-red-lit);
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item.active .sv-mnav-idx {
+  color: var(--nc-ochre);
+}
+
+html[data-theme='nocturne'] :focus-visible {
+  outline-color: var(--nc-ink);
+}
+@media (max-width: 767px) {
+  html[data-theme='nocturne'] .sv-topbar-plate,
+  html[data-theme='nocturne'] .sv-task-plate { background: transparent; }
+  html[data-theme='nocturne'] .sv-topbar-plate::after,
+  html[data-theme='nocturne'] .sv-task-plate::after { display: none; }
+}

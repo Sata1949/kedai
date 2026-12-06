@@ -391,7 +391,7 @@ watch(currentSessionId, () => {
       <!-- CU-1 急停:置位后截图/读屏类工具一律拒绝执行(与 Agent 的 stop_computer_control 同一状态) -->
       <button
         class="sv-cu-stop"
-        :class="{ stopping: cuStopped }"
+        :class="{ stopping: cuStopped, 'sv-cu-stop-idle': !cuStopped && !generating }"
         :disabled="cuBusy"
         :title="
           cuStopped
@@ -606,9 +606,9 @@ watch(currentSessionId, () => {
             <p class="sv-note-mini sv-mt6">{{ t.reason }}</p>
             <div v-if="!isGranted(t)" class="tool-auth-btns">
               <button class="sv-btn primary sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'once')">仅允许本次</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'session')">允许当前会话</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'role')">允许当前角色</button>
-              <button class="sv-btn ghost" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'deny')">拒绝</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'session')">允许当前会话</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'role')">允许当前角色</button>
+              <button class="sv-btn ghost sv-btn-sm" :disabled="!currentSessionId || authorizing !== null" @click="grant(t.name, t, 'deny')">拒绝</button>
             </div>
             <div v-else class="tool-auth-btns">
               <span class="sv-tag sv-tag-on">已授权</span>

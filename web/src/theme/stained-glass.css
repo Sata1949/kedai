@@ -1,162 +1,126 @@
 /* ============================================================================
-   stained-glass.css —— 教堂拼接玻璃主题（2026-11-02 重做：石室与光）
+   stained-glass.css —— 教堂拼接玻璃主题（2026-12-03 V3 重铸：沙特尔与圣礼拜堂实景光学）
    ----------------------------------------------------------------------------
-   设计模型（三层，对应真实彩窗的物理结构）：
-     层 0 石室：近黑微暖，四角暗角，只负责承载对比
-     层 1 窗：一整块从背后发光的乳白玻璃（透射光，不是反射光）
-     层 2 石梁/窗台：近黑，被窗光照到的边缘有条暖金线
-   彩色玻璃是稀缺资源：只出现在窗楣窄带、选中态、主按钮三处。
-   玻璃的贵气来自「材质的物理感」而非花纹：厚度、内缘聚光、边缘渗光。
-
-   拼接玻璃（2026-11-02 GLASS-PANE-1）：
-     真实彩窗由铅条把玻璃切成大小悬殊、不规则、永不重复的拼片。这条观感
-     不能靠「往面板上铺拼片」实现——只要拼片是背景，文字就必然跨越铅条，
-     可读性直接崩（七轮原型里第 3、4 轮就是这么失败的）。
-     因此拼片只允许用在**装饰层**（顶栏窗楣、空态装饰带）与
-     **强调层**（角色卡选中态、主按钮，需先压柔光垫）；**内容层**
-     （主面板/侧栏/消息气泡/输入框/模态）必须保持素玻璃。
-     这条边界由 stainedGlassCss.test.ts 机检，别绕过它。
-
-   长时间阅读的三个约束（本版的设计前提）：
-     1. 玻璃不用纯白，用暖象牙（#ece5d6 一族）——屏幕白是眩光的来源
-     2. 正文用宋体族 + 1.92 行高，中文长读的舒适区
-     3. 对比度全部 ≥3:1（实测 0 项不达标），降亮但不降可读性
-
-   本文件带根属性选择器，不触碰默认主题，也不用 !important 这类侵入手段。
+   参照真实沙特尔主教堂（Belle Verrière / 南玫瑰窗）与巴黎圣礼拜堂摄影重铸三层结构：
+     层 0 石室：极深石灰岩暗场(#07050c) + 四束窗口彩光漫射 + 18px 立体石制竖梃
+     层 1 窗  ：暖象牙背光素玻璃（顶部天光透射 + 斜射圣光束 + 边缘棱镜渗光；内容层零拼片）
+     层 2 拼片：全新 640×80 四开间沙特尔×圣礼拜堂宝石拼片（75% 电钴蓝 / 15% 绯红宝石 /
+               10% 琥珀金与珍珠白珠点 + 锻铁竖梃/横档），严守三处合法结构位白名单：
+               ① .sv-topbar 横向彩窗楣  ② .sv-char-item.active 蓝宝石晶面
+               ③ .sv-btn.primary / .sv-btn-send 红宝石晶面
+   全守 stainedGlassCss.test.ts 13 项契约、零 !important、零大面板 backdrop-filter。
    ============================================================================ */
 
 html[data-theme='stained-glass'] {
   --kg-lead: #05040a;
-  --kg-gold: #b08a34;
-  --kg-gold-lit: #e3bd77;
-  --kg-ruby: #7a1a30;
-  --kg-ruby-lit: #a82642;
-  --kg-sapphire: #14305f;
-  --kg-stone: #0b0910;
-  /* 玻璃表面：暖象牙（比纯白低 8% 亮度，长时间不刺眼） */
-  --kg-glass: #ece5d6;
+  --kg-gold: #b68d38;
+  --kg-gold-lit: #e6c174;
+  --kg-ruby: #841a33;
+  --kg-ruby-lit: #b52647;
+  --kg-sapphire: #14366e;
+  --kg-stone: #07050c;
+  --kg-glass: #ece5d5;
   --kg-glass-warm: #fdf8ec;
-  --kg-glass-deep: #ddd5c2;
-  /* 印刷墨：不用纯黑，比 #000 柔和但对比仍充足 */
-  --kg-ink: #221b27;
-  --kg-ink-soft: #4c4249;
-  --kg-ink-faint: #6f6159;
-  /* 玫瑰窗的整张密窗 SVG（空态视觉焦点；资源本身沿用 2026-10-17 版） */
+  --kg-glass-deep: #ddd4c0;
+  --kg-ink: #201926;
+  --kg-ink-soft: #4b4048;
+  --kg-ink-faint: #655850;
   --kg-rose: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cdefs%3E%3CradialGradient id='bg' cx='.45' cy='.38' r='.72'%3E%3Cstop offset='0' stop-color='%232f65b4'/%3E%3Cstop offset='.55' stop-color='%23153c7e'/%3E%3Cstop offset='1' stop-color='%230a1f4d'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='110' cy='110' r='104' fill='url(%23bg)' stroke='%2307050a' stroke-width='5'/%3E%3Cg stroke='%2307050a' stroke-width='2' stroke-linejoin='round' fill-opacity='0.94'%3E%3Cpath d='M212 110 A102 102 0 0 1 209 136 L185 130 A78 78 0 0 0 188 110 Z' fill='%236d1429'/%3E%3Cpath d='M209 136 A102 102 0 0 1 198 161 L178 149 A78 78 0 0 0 185 130 Z' fill='%23143a7c'/%3E%3Cpath d='M198 161 A102 102 0 0 1 182 182 L165 165 A78 78 0 0 0 178 149 Z' fill='%231c4a9c'/%3E%3Cpath d='M182 182 A102 102 0 0 1 161 198 L149 178 A78 78 0 0 0 165 165 Z' fill='%23173a6b'/%3E%3Cpath d='M161 198 A102 102 0 0 1 136 209 L130 185 A78 78 0 0 0 149 178 Z' fill='%231f4f66'/%3E%3Cpath d='M136 209 A102 102 0 0 1 110 212 L110 188 A78 78 0 0 0 130 185 Z' fill='%23123a7c'/%3E%3Cpath d='M110 212 A102 102 0 0 1 84 209 L90 185 A78 78 0 0 0 110 188 Z' fill='%236d1429'/%3E%3Cpath d='M84 209 A102 102 0 0 1 59 198 L71 178 A78 78 0 0 0 90 185 Z' fill='%231b4a8a'/%3E%3Cpath d='M59 198 A102 102 0 0 1 38 182 L55 165 A78 78 0 0 0 71 178 Z' fill='%230d2a63'/%3E%3Cpath d='M38 182 A102 102 0 0 1 22 161 L42 149 A78 78 0 0 0 55 165 Z' fill='%23143a7c'/%3E%3Cpath d='M22 161 A102 102 0 0 1 11 136 L35 130 A78 78 0 0 0 42 149 Z' fill='%231c4a9c'/%3E%3Cpath d='M11 136 A102 102 0 0 1 8 110 L32 110 A78 78 0 0 0 35 130 Z' fill='%23173a6b'/%3E%3Cpath d='M8 110 A102 102 0 0 1 11 84 L35 90 A78 78 0 0 0 32 110 Z' fill='%236d1429'/%3E%3Cpath d='M11 84 A102 102 0 0 1 22 59 L42 71 A78 78 0 0 0 35 90 Z' fill='%23123a7c'/%3E%3Cpath d='M22 59 A102 102 0 0 1 38 38 L55 55 A78 78 0 0 0 42 71 Z' fill='%23153c7e'/%3E%3Cpath d='M38 38 A102 102 0 0 1 59 22 L71 42 A78 78 0 0 0 55 55 Z' fill='%231b4a8a'/%3E%3Cpath d='M59 22 A102 102 0 0 1 84 11 L90 35 A78 78 0 0 0 71 42 Z' fill='%230d2a63'/%3E%3Cpath d='M84 11 A102 102 0 0 1 110 8 L110 32 A78 78 0 0 0 90 35 Z' fill='%23143a7c'/%3E%3Cpath d='M110 8 A102 102 0 0 1 136 11 L130 35 A78 78 0 0 0 110 32 Z' fill='%236d1429'/%3E%3Cpath d='M136 11 A102 102 0 0 1 161 22 L149 42 A78 78 0 0 0 130 35 Z' fill='%23173a6b'/%3E%3Cpath d='M161 22 A102 102 0 0 1 182 38 L165 55 A78 78 0 0 0 149 42 Z' fill='%231f4f66'/%3E%3Cpath d='M182 38 A102 102 0 0 1 198 59 L178 71 A78 78 0 0 0 165 55 Z' fill='%23123a7c'/%3E%3Cpath d='M198 59 A102 102 0 0 1 209 84 L185 90 A78 78 0 0 0 178 71 Z' fill='%23153c7e'/%3E%3Cpath d='M209 84 A102 102 0 0 1 212 110 L188 110 A78 78 0 0 0 185 90 Z' fill='%231b4a8a'/%3E%3Cpath d='M188 110 A78 78 0 0 1 182 140 L158 130 A52 52 0 0 0 162 110 Z' fill='%236d1429'/%3E%3Cpath d='M182 140 A78 78 0 0 1 165 165 L147 147 A52 52 0 0 0 158 130 Z' fill='%231f4f66'/%3E%3Cpath d='M165 165 A78 78 0 0 1 140 182 L130 158 A52 52 0 0 0 147 147 Z' fill='%23123a7c'/%3E%3Cpath d='M140 182 A78 78 0 0 1 110 188 L110 162 A52 52 0 0 0 130 158 Z' fill='%23153c7e'/%3E%3Cpath d='M110 188 A78 78 0 0 1 80 182 L90 158 A52 52 0 0 0 110 162 Z' fill='%236d1429'/%3E%3Cpath d='M80 182 A78 78 0 0 1 55 165 L73 147 A52 52 0 0 0 90 158 Z' fill='%230d2a63'/%3E%3Cpath d='M55 165 A78 78 0 0 1 38 140 L62 130 A52 52 0 0 0 73 147 Z' fill='%23143a7c'/%3E%3Cpath d='M38 140 A78 78 0 0 1 32 110 L58 110 A52 52 0 0 0 62 130 Z' fill='%231c4a9c'/%3E%3Cpath d='M32 110 A78 78 0 0 1 38 80 L62 90 A52 52 0 0 0 58 110 Z' fill='%236d1429'/%3E%3Cpath d='M38 80 A78 78 0 0 1 55 55 L73 73 A52 52 0 0 0 62 90 Z' fill='%231f4f66'/%3E%3Cpath d='M55 55 A78 78 0 0 1 80 38 L90 62 A52 52 0 0 0 73 73 Z' fill='%23123a7c'/%3E%3Cpath d='M80 38 A78 78 0 0 1 110 32 L110 58 A52 52 0 0 0 90 62 Z' fill='%23153c7e'/%3E%3Cpath d='M110 32 A78 78 0 0 1 140 38 L130 62 A52 52 0 0 0 110 58 Z' fill='%236d1429'/%3E%3Cpath d='M140 38 A78 78 0 0 1 165 55 L147 73 A52 52 0 0 0 130 62 Z' fill='%230d2a63'/%3E%3Cpath d='M165 55 A78 78 0 0 1 182 80 L158 90 A52 52 0 0 0 147 73 Z' fill='%23143a7c'/%3E%3Cpath d='M182 80 A78 78 0 0 1 188 110 L162 110 A52 52 0 0 0 158 90 Z' fill='%231c4a9c'/%3E%3Cpath d='M162 110 A52 52 0 0 1 155 136 L134 124 A28 28 0 0 0 138 110 Z' fill='%238a6420'/%3E%3Cpath d='M155 136 A52 52 0 0 1 136 155 L124 134 A28 28 0 0 0 134 124 Z' fill='%23153c7e'/%3E%3Cpath d='M136 155 A52 52 0 0 1 110 162 L110 138 A28 28 0 0 0 124 134 Z' fill='%231b4a8a'/%3E%3Cpath d='M110 162 A52 52 0 0 1 84 155 L96 134 A28 28 0 0 0 110 138 Z' fill='%230d2a63'/%3E%3Cpath d='M84 155 A52 52 0 0 1 65 136 L86 124 A28 28 0 0 0 96 134 Z' fill='%238a6420'/%3E%3Cpath d='M65 136 A52 52 0 0 1 58 110 L82 110 A28 28 0 0 0 86 124 Z' fill='%231c4a9c'/%3E%3Cpath d='M58 110 A52 52 0 0 1 65 84 L86 96 A28 28 0 0 0 82 110 Z' fill='%23173a6b'/%3E%3Cpath d='M65 84 A52 52 0 0 1 84 65 L96 86 A28 28 0 0 0 86 96 Z' fill='%231f4f66'/%3E%3Cpath d='M84 65 A52 52 0 0 1 110 58 L110 82 A28 28 0 0 0 96 86 Z' fill='%238a6420'/%3E%3Cpath d='M110 58 A52 52 0 0 1 136 65 L124 86 A28 28 0 0 0 110 82 Z' fill='%23153c7e'/%3E%3Cpath d='M136 65 A52 52 0 0 1 155 84 L134 96 A28 28 0 0 0 124 86 Z' fill='%231b4a8a'/%3E%3Cpath d='M155 84 A52 52 0 0 1 162 110 L138 110 A28 28 0 0 0 134 96 Z' fill='%230d2a63'/%3E%3C/g%3E%3Cg fill='none' stroke='%2307050a' stroke-width='5'%3E%3Ccircle cx='110' cy='110' r='102'/%3E%3Ccircle cx='110' cy='110' r='78'/%3E%3Ccircle cx='110' cy='110' r='52'/%3E%3Ccircle cx='110' cy='110' r='28'/%3E%3C/g%3E%3Ccircle cx='110' cy='110' r='99' fill='none' stroke='%23c99a3b' stroke-width='1.4'/%3E%3Cg stroke='%2307050a' stroke-width='3.4'%3E%3Cline x1='188' y1='110' x2='212' y2='110'/%3E%3Cline x1='185' y1='130' x2='209' y2='136'/%3E%3Cline x1='178' y1='149' x2='198' y2='161'/%3E%3Cline x1='165' y1='165' x2='182' y2='182'/%3E%3Cline x1='149' y1='178' x2='161' y2='198'/%3E%3Cline x1='130' y1='185' x2='136' y2='209'/%3E%3Cline x1='110' y1='188' x2='110' y2='212'/%3E%3Cline x1='90' y1='185' x2='84' y2='209'/%3E%3Cline x1='71' y1='178' x2='59' y2='198'/%3E%3Cline x1='55' y1='165' x2='38' y2='182'/%3E%3Cline x1='42' y1='149' x2='22' y2='161'/%3E%3Cline x1='35' y1='130' x2='11' y2='136'/%3E%3Cline x1='32' y1='110' x2='8' y2='110'/%3E%3Cline x1='35' y1='90' x2='11' y2='84'/%3E%3Cline x1='42' y1='71' x2='22' y2='59'/%3E%3Cline x1='55' y1='55' x2='38' y2='38'/%3E%3Cline x1='71' y1='42' x2='59' y2='22'/%3E%3Cline x1='90' y1='35' x2='84' y2='11'/%3E%3Cline x1='110' y1='32' x2='110' y2='8'/%3E%3Cline x1='130' y1='35' x2='136' y2='11'/%3E%3Cline x1='149' y1='42' x2='161' y2='22'/%3E%3Cline x1='165' y1='55' x2='182' y2='38'/%3E%3Cline x1='178' y1='71' x2='198' y2='59'/%3E%3Cline x1='185' y1='90' x2='209' y2='84'/%3E%3Cline x1='161' y1='120' x2='187' y2='125'/%3E%3Cline x1='153' y1='139' x2='175' y2='153'/%3E%3Cline x1='139' y1='153' x2='153' y2='175'/%3E%3Cline x1='120' y1='161' x2='125' y2='187'/%3E%3Cline x1='100' y1='161' x2='95' y2='187'/%3E%3Cline x1='81' y1='153' x2='67' y2='175'/%3E%3Cline x1='67' y1='139' x2='45' y2='153'/%3E%3Cline x1='59' y1='120' x2='33' y2='125'/%3E%3Cline x1='59' y1='100' x2='33' y2='95'/%3E%3Cline x1='67' y1='81' x2='45' y2='67'/%3E%3Cline x1='81' y1='67' x2='67' y2='45'/%3E%3Cline x1='100' y1='59' x2='95' y2='33'/%3E%3Cline x1='120' y1='59' x2='125' y2='33'/%3E%3Cline x1='139' y1='67' x2='153' y2='45'/%3E%3Cline x1='153' y1='81' x2='175' y2='67'/%3E%3Cline x1='161' y1='100' x2='187' y2='95'/%3E%3Cline x1='137' y1='117' x2='160' y2='123'/%3E%3Cline x1='130' y1='130' x2='147' y2='147'/%3E%3Cline x1='117' y1='137' x2='123' y2='160'/%3E%3Cline x1='103' y1='137' x2='97' y2='160'/%3E%3Cline x1='90' y1='130' x2='73' y2='147'/%3E%3Cline x1='83' y1='117' x2='60' y2='123'/%3E%3Cline x1='83' y1='103' x2='60' y2='97'/%3E%3Cline x1='90' y1='90' x2='73' y2='73'/%3E%3Cline x1='103' y1='83' x2='97' y2='60'/%3E%3Cline x1='117' y1='83' x2='123' y2='60'/%3E%3Cline x1='130' y1='90' x2='147' y2='73'/%3E%3Cline x1='137' y1='103' x2='160' y2='97'/%3E%3C/g%3E%3Cg stroke='%2307050a' stroke-width='2'%3E%3Ccircle cx='200' cy='110' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='200' cy='110' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='200' cy='110' r='4' fill='%23143a7c'/%3E%3Ccircle cx='188' cy='155' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='188' cy='155' r='9' fill='%23a51f39'/%3E%3Ccircle cx='188' cy='155' r='4' fill='%236d1429'/%3E%3Ccircle cx='155' cy='188' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='188' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='188' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='110' cy='200' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='200' r='9' fill='%232a5cab'/%3E%3Ccircle cx='110' cy='200' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='188' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='65' cy='188' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='188' r='4' fill='%23143a7c'/%3E%3Ccircle cx='32' cy='155' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='32' cy='155' r='9' fill='%23a51f39'/%3E%3Ccircle cx='32' cy='155' r='4' fill='%236d1429'/%3E%3Ccircle cx='20' cy='110' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='20' cy='110' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='20' cy='110' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='32' cy='65' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='32' cy='65' r='9' fill='%232a5cab'/%3E%3Ccircle cx='32' cy='65' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='32' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='65' cy='32' r='9' fill='%23c99a3b'/%3E%3Ccircle cx='65' cy='32' r='4' fill='%23143a7c'/%3E%3Ccircle cx='110' cy='20' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='20' r='9' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='20' r='4' fill='%236d1429'/%3E%3Ccircle cx='155' cy='32' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='32' r='9' fill='%23efe3c4'/%3E%3Ccircle cx='155' cy='32' r='4' fill='%231f6b4a'/%3E%3Ccircle cx='188' cy='65' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='188' cy='65' r='9' fill='%232a5cab'/%3E%3Ccircle cx='188' cy='65' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='170' cy='135' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='170' cy='135' r='9' fill='%23a51f39'/%3E%3Ccircle cx='170' cy='135' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='135' cy='170' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='135' cy='170' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='135' cy='170' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='85' cy='170' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='85' cy='170' r='9' fill='%23a51f39'/%3E%3Ccircle cx='85' cy='170' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='50' cy='135' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='50' cy='135' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='50' cy='135' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='50' cy='85' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='50' cy='85' r='9' fill='%23a51f39'/%3E%3Ccircle cx='50' cy='85' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='85' cy='50' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='85' cy='50' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='85' cy='50' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='135' cy='50' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='135' cy='50' r='9' fill='%23a51f39'/%3E%3Ccircle cx='135' cy='50' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='170' cy='85' r='11.5' fill='%23efe3c4'/%3E%3Ccircle cx='170' cy='85' r='9' fill='%231c4a9c'/%3E%3Ccircle cx='170' cy='85' r='4' fill='%23c99a3b'/%3E%3Ccircle cx='145' cy='130' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='145' cy='130' r='7' fill='%23145037'/%3E%3Ccircle cx='145' cy='130' r='3' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='150' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='150' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='110' cy='150' r='3' fill='%23a51f39'/%3E%3Ccircle cx='75' cy='130' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='75' cy='130' r='7' fill='%23145037'/%3E%3Ccircle cx='75' cy='130' r='3' fill='%23a51f39'/%3E%3Ccircle cx='75' cy='90' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='75' cy='90' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='75' cy='90' r='3' fill='%23a51f39'/%3E%3Ccircle cx='110' cy='70' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='110' cy='70' r='7' fill='%23145037'/%3E%3Ccircle cx='110' cy='70' r='3' fill='%23a51f39'/%3E%3Ccircle cx='145' cy='90' r='9.5' fill='%23efe3c4'/%3E%3Ccircle cx='145' cy='90' r='7' fill='%23c99a3b'/%3E%3Ccircle cx='145' cy='90' r='3' fill='%23a51f39'/%3E%3C/g%3E%3Ccircle cx='110' cy='110' r='20' fill='%23efe3c4' stroke='%2307050a' stroke-width='3'/%3E%3Ccircle cx='110' cy='110' r='16' fill='%23a51f39' stroke='%2307050a' stroke-width='2.4'/%3E%3Ccircle cx='110' cy='110' r='12' fill='none' stroke='%23c99a3b' stroke-width='1.6'/%3E%3Ccircle cx='117' cy='110' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='115' cy='115' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='117' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='105' cy='115' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='103' cy='110' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='105' cy='105' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='103' r='2.8' fill='%23f7f2e4' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='115' cy='105' r='2.8' fill='%23e6c072' stroke='%2307050a' stroke-width='1'/%3E%3Ccircle cx='110' cy='110' r='4' fill='%23e6c072' stroke='%2307050a' stroke-width='1.2'/%3E%3C/svg%3E");
-  /* 顶栏专用横向窗楣条带（560×80，按「一档高 + 两个光窗宽」为周期）。
-     见 .sv-topbar 的说明：竖窗图不能拿来铺横带。 */
-  --kg-panes-band: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='80' viewBox='0 0 560 80'%3E%3Crect width='560' height='80' fill='%230d1526'/%3E%3Cpolygon points='-17,-34 0,-17 -17,0 -34,-17' fill='%23e9e3d5' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-34,-17 -17,-34 0,-17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='0,-17 -17,0 -34,-17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='17,-34 34,-17 17,0 0,-17' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='0,-17 17,-34 34,-17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='34,-17 17,0 0,-17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='51,-34 68,-17 51,0 34,-17' fill='%23143a7c' fill-opacity='0.42' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='34,-17 51,-34 68,-17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='68,-17 51,0 34,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='85,-34 102,-17 85,0 68,-17' fill='%23ded7c8' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='68,-17 85,-34 102,-17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='102,-17 85,0 68,-17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='119,-34 136,-17 119,0 102,-17' fill='%23c2d2e7' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='102,-17 119,-34 136,-17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='136,-17 119,0 102,-17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='153,-34 170,-17 153,0 136,-17' fill='%23ded7c8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='136,-17 153,-34 170,-17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='170,-17 153,0 136,-17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='187,-34 204,-17 187,0 170,-17' fill='%23e3eaf4' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='170,-17 187,-34 204,-17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='204,-17 187,0 170,-17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='221,-34 238,-17 221,0 204,-17' fill='%23e3eaf4' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='204,-17 221,-34 238,-17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='238,-17 221,0 204,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='255,-34 272,-17 255,0 238,-17' fill='%23eef2f8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='238,-17 255,-34 272,-17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='272,-17 255,0 238,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='289,-34 306,-17 289,0 272,-17' fill='%23ded7c8' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='272,-17 289,-34 306,-17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='306,-17 289,0 272,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='323,-34 340,-17 323,0 306,-17' fill='%231f6b4a' fill-opacity='0.40' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='306,-17 323,-34 340,-17' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='340,-17 323,0 306,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='357,-34 374,-17 357,0 340,-17' fill='%23d8e2ef' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='340,-17 357,-34 374,-17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='374,-17 357,0 340,-17' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='391,-34 408,-17 391,0 374,-17' fill='%23b7c9e3' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='374,-17 391,-34 408,-17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='408,-17 391,0 374,-17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='425,-34 442,-17 425,0 408,-17' fill='%23e3eaf4' fill-opacity='0.58' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='408,-17 425,-34 442,-17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='442,-17 425,0 408,-17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='459,-34 476,-17 459,0 442,-17' fill='%23e9e3d5' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='442,-17 459,-34 476,-17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='476,-17 459,0 442,-17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='493,-34 510,-17 493,0 476,-17' fill='%23e3eaf4' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='476,-17 493,-34 510,-17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='510,-17 493,0 476,-17' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='527,-34 544,-17 527,0 510,-17' fill='%23c2d2e7' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='510,-17 527,-34 544,-17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='544,-17 527,0 510,-17' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='561,-34 578,-17 561,0 544,-17' fill='%23cddaea' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='544,-17 561,-34 578,-17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='578,-17 561,0 544,-17' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='595,-34 612,-17 595,0 578,-17' fill='%23c2d2e7' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='578,-17 595,-34 612,-17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='612,-17 595,0 578,-17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='629,-34 646,-17 629,0 612,-17' fill='%23b7c9e3' fill-opacity='0.72' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='612,-17 629,-34 646,-17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='646,-17 629,0 612,-17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='0,-17 17,0 0,17 -17,0' fill='%23e3eaf4' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-17,0 0,-17 17,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='17,0 0,17 -17,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='34,-17 51,0 34,17 17,0' fill='%23eef2f8' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='17,0 34,-17 51,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='51,0 34,17 17,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='68,-17 85,0 68,17 51,0' fill='%23cddaea' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='51,0 68,-17 85,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='85,0 68,17 51,0' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='102,-17 119,0 102,17 85,0' fill='%23d8e2ef' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='85,0 102,-17 119,0' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='119,0 102,17 85,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='136,-17 153,0 136,17 119,0' fill='%23b7c9e3' fill-opacity='0.73' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='119,0 136,-17 153,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='153,0 136,17 119,0' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='170,-17 187,0 170,17 153,0' fill='%23e3eaf4' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='153,0 170,-17 187,0' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='187,0 170,17 153,0' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='204,-17 221,0 204,17 187,0' fill='%23143a7c' fill-opacity='0.42' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='187,0 204,-17 221,0' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='221,0 204,17 187,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='238,-17 255,0 238,17 221,0' fill='%23c2d2e7' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='221,0 238,-17 255,0' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='255,0 238,17 221,0' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='272,-17 289,0 272,17 255,0' fill='%23b7c9e3' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='255,0 272,-17 289,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='289,0 272,17 255,0' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='306,-17 323,0 306,17 289,0' fill='%23eef2f8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='289,0 306,-17 323,0' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='323,0 306,17 289,0' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='340,-17 357,0 340,17 323,0' fill='%23c2d2e7' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='323,0 340,-17 357,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='357,0 340,17 323,0' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='374,-17 391,0 374,17 357,0' fill='%23ded7c8' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='357,0 374,-17 391,0' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='391,0 374,17 357,0' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='408,-17 425,0 408,17 391,0' fill='%23c2d2e7' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='391,0 408,-17 425,0' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='425,0 408,17 391,0' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='442,-17 459,0 442,17 425,0' fill='%23d8e2ef' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='425,0 442,-17 459,0' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='459,0 442,17 425,0' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='476,-17 493,0 476,17 459,0' fill='%23c2d2e7' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='459,0 476,-17 493,0' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='493,0 476,17 459,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='510,-17 527,0 510,17 493,0' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='493,0 510,-17 527,0' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='527,0 510,17 493,0' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='544,-17 561,0 544,17 527,0' fill='%23b7c9e3' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='527,0 544,-17 561,0' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='561,0 544,17 527,0' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='578,-17 595,0 578,17 561,0' fill='%23e3eaf4' fill-opacity='0.57' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='561,0 578,-17 595,0' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='595,0 578,17 561,0' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='612,-17 629,0 612,17 595,0' fill='%23e9e3d5' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='595,0 612,-17 629,0' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='629,0 612,17 595,0' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='646,-17 663,0 646,17 629,0' fill='%23b7c9e3' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='629,0 646,-17 663,0' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='663,0 646,17 629,0' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='-17,0 0,17 -17,34 -34,17' fill='%23e9e3d5' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-34,17 -17,0 0,17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='0,17 -17,34 -34,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='17,0 34,17 17,34 0,17' fill='%23b7c9e3' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='0,17 17,0 34,17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='34,17 17,34 0,17' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='51,0 68,17 51,34 34,17' fill='%23b7c9e3' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='34,17 51,0 68,17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='68,17 51,34 34,17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='85,0 102,17 85,34 68,17' fill='%23e3eaf4' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='68,17 85,0 102,17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='102,17 85,34 68,17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='119,0 136,17 119,34 102,17' fill='%23eef2f8' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='102,17 119,0 136,17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='136,17 119,34 102,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='153,0 170,17 153,34 136,17' fill='%23c2d2e7' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='136,17 153,0 170,17' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='170,17 153,34 136,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='187,0 204,17 187,34 170,17' fill='%23ded7c8' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='170,17 187,0 204,17' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='204,17 187,34 170,17' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='221,0 238,17 221,34 204,17' fill='%23d8e2ef' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='204,17 221,0 238,17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='238,17 221,34 204,17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='255,0 272,17 255,34 238,17' fill='%23eef2f8' fill-opacity='0.58' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='238,17 255,0 272,17' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='272,17 255,34 238,17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='289,0 306,17 289,34 272,17' fill='%23e9e3d5' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='272,17 289,0 306,17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='306,17 289,34 272,17' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='323,0 340,17 323,34 306,17' fill='%23cddaea' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='306,17 323,0 340,17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='340,17 323,34 306,17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='357,0 374,17 357,34 340,17' fill='%23d8e2ef' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='340,17 357,0 374,17' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='374,17 357,34 340,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='391,0 408,17 391,34 374,17' fill='%23eef2f8' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='374,17 391,0 408,17' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='408,17 391,34 374,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='425,0 442,17 425,34 408,17' fill='%23eef2f8' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='408,17 425,0 442,17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='442,17 425,34 408,17' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='459,0 476,17 459,34 442,17' fill='%23ded7c8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='442,17 459,0 476,17' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='476,17 459,34 442,17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='493,0 510,17 493,34 476,17' fill='%23d8e2ef' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='476,17 493,0 510,17' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='510,17 493,34 476,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='527,0 544,17 527,34 510,17' fill='%23ded7c8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='510,17 527,0 544,17' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='544,17 527,34 510,17' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='561,0 578,17 561,34 544,17' fill='%23b7c9e3' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='544,17 561,0 578,17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='578,17 561,34 544,17' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='595,0 612,17 595,34 578,17' fill='%23eef2f8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='578,17 595,0 612,17' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='612,17 595,34 578,17' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='629,0 646,17 629,34 612,17' fill='%23ded7c8' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='612,17 629,0 646,17' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='646,17 629,34 612,17' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='0,17 17,34 0,51 -17,34' fill='%23b7c9e3' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-17,34 0,17 17,34' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='17,34 0,51 -17,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='34,17 51,34 34,51 17,34' fill='%238e1b33' fill-opacity='0.36' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='17,34 34,17 51,34' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='51,34 34,51 17,34' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='68,17 85,34 68,51 51,34' fill='%23e3eaf4' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='51,34 68,17 85,34' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='85,34 68,51 51,34' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='102,17 119,34 102,51 85,34' fill='%23eef2f8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='85,34 102,17 119,34' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='119,34 102,51 85,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='136,17 153,34 136,51 119,34' fill='%23e3eaf4' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='119,34 136,17 153,34' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='153,34 136,51 119,34' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='170,17 187,34 170,51 153,34' fill='%23e3eaf4' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='153,34 170,17 187,34' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='187,34 170,51 153,34' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='204,17 221,34 204,51 187,34' fill='%23cddaea' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='187,34 204,17 221,34' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='221,34 204,51 187,34' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='238,17 255,34 238,51 221,34' fill='%23143a7c' fill-opacity='0.42' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='221,34 238,17 255,34' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='255,34 238,51 221,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='272,17 289,34 272,51 255,34' fill='%23cddaea' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='255,34 272,17 289,34' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='289,34 272,51 255,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='306,17 323,34 306,51 289,34' fill='%23ded7c8' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='289,34 306,17 323,34' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='323,34 306,51 289,34' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='340,17 357,34 340,51 323,34' fill='%23e3eaf4' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='323,34 340,17 357,34' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='357,34 340,51 323,34' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='374,17 391,34 374,51 357,34' fill='%23e9e3d5' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='357,34 374,17 391,34' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='391,34 374,51 357,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='408,17 425,34 408,51 391,34' fill='%23c2d2e7' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='391,34 408,17 425,34' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='425,34 408,51 391,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='442,17 459,34 442,51 425,34' fill='%23ded7c8' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='425,34 442,17 459,34' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='459,34 442,51 425,34' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='476,17 493,34 476,51 459,34' fill='%23e3eaf4' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='459,34 476,17 493,34' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='493,34 476,51 459,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='510,17 527,34 510,51 493,34' fill='%23e9e3d5' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='493,34 510,17 527,34' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='527,34 510,51 493,34' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='544,17 561,34 544,51 527,34' fill='%23b08a34' fill-opacity='0.46' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='527,34 544,17 561,34' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='561,34 544,51 527,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='578,17 595,34 578,51 561,34' fill='%23b7c9e3' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='561,34 578,17 595,34' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='595,34 578,51 561,34' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='612,17 629,34 612,51 595,34' fill='%23c2d2e7' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='595,34 612,17 629,34' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='629,34 612,51 595,34' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='646,17 663,34 646,51 629,34' fill='%23cddaea' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='629,34 646,17 663,34' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='663,34 646,51 629,34' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='-17,34 0,51 -17,68 -34,51' fill='%23cddaea' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-34,51 -17,34 0,51' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='0,51 -17,68 -34,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='17,34 34,51 17,68 0,51' fill='%23ded7c8' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='0,51 17,34 34,51' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='34,51 17,68 0,51' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='51,34 68,51 51,68 34,51' fill='%23ded7c8' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='34,51 51,34 68,51' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='68,51 51,68 34,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='85,34 102,51 85,68 68,51' fill='%23c2d2e7' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='68,51 85,34 102,51' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='102,51 85,68 68,51' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='119,34 136,51 119,68 102,51' fill='%23b7c9e3' fill-opacity='0.72' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='102,51 119,34 136,51' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='136,51 119,68 102,51' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='153,34 170,51 153,68 136,51' fill='%23cddaea' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='136,51 153,34 170,51' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='170,51 153,68 136,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='187,34 204,51 187,68 170,51' fill='%23eef2f8' fill-opacity='0.56' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='170,51 187,34 204,51' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='204,51 187,68 170,51' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='221,34 238,51 221,68 204,51' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='204,51 221,34 238,51' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='238,51 221,68 204,51' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='255,34 272,51 255,68 238,51' fill='%23cddaea' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='238,51 255,34 272,51' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='272,51 255,68 238,51' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='289,34 306,51 289,68 272,51' fill='%23cddaea' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='272,51 289,34 306,51' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='306,51 289,68 272,51' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='323,34 340,51 323,68 306,51' fill='%23d8e2ef' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='306,51 323,34 340,51' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='340,51 323,68 306,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='357,34 374,51 357,68 340,51' fill='%23eef2f8' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='340,51 357,34 374,51' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='374,51 357,68 340,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='391,34 408,51 391,68 374,51' fill='%23c2d2e7' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='374,51 391,34 408,51' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='408,51 391,68 374,51' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='425,34 442,51 425,68 408,51' fill='%234c2a6e' fill-opacity='0.41' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='408,51 425,34 442,51' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='442,51 425,68 408,51' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='459,34 476,51 459,68 442,51' fill='%23cddaea' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='442,51 459,34 476,51' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='476,51 459,68 442,51' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='493,34 510,51 493,68 476,51' fill='%23eef2f8' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='476,51 493,34 510,51' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='510,51 493,68 476,51' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='527,34 544,51 527,68 510,51' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='510,51 527,34 544,51' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='544,51 527,68 510,51' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='561,34 578,51 561,68 544,51' fill='%23b08a34' fill-opacity='0.42' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='544,51 561,34 578,51' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='578,51 561,68 544,51' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='595,34 612,51 595,68 578,51' fill='%23b7c9e3' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='578,51 595,34 612,51' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='612,51 595,68 578,51' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='629,34 646,51 629,68 612,51' fill='%23cddaea' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='612,51 629,34 646,51' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='646,51 629,68 612,51' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='0,51 17,68 0,85 -17,68' fill='%23b7c9e3' fill-opacity='0.72' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-17,68 0,51 17,68' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='17,68 0,85 -17,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='34,51 51,68 34,85 17,68' fill='%23b7c9e3' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='17,68 34,51 51,68' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='51,68 34,85 17,68' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='68,51 85,68 68,85 51,68' fill='%23d8e2ef' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='51,68 68,51 85,68' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='85,68 68,85 51,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='102,51 119,68 102,85 85,68' fill='%23cddaea' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='85,68 102,51 119,68' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='119,68 102,85 85,68' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='136,51 153,68 136,85 119,68' fill='%23cddaea' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='119,68 136,51 153,68' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='153,68 136,85 119,68' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='170,51 187,68 170,85 153,68' fill='%23e3eaf4' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='153,68 170,51 187,68' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='187,68 170,85 153,68' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='204,51 221,68 204,85 187,68' fill='%23ded7c8' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='187,68 204,51 221,68' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='221,68 204,85 187,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='238,51 255,68 238,85 221,68' fill='%23c2d2e7' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='221,68 238,51 255,68' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='255,68 238,85 221,68' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='272,51 289,68 272,85 255,68' fill='%23b7c9e3' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='255,68 272,51 289,68' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='289,68 272,85 255,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='306,51 323,68 306,85 289,68' fill='%23c2d2e7' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='289,68 306,51 323,68' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='323,68 306,85 289,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='340,51 357,68 340,85 323,68' fill='%23e3eaf4' fill-opacity='0.58' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='323,68 340,51 357,68' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='357,68 340,85 323,68' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='374,51 391,68 374,85 357,68' fill='%23ded7c8' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='357,68 374,51 391,68' fill='%23ffffff' fill-opacity='0.10'/%3E%3Cpolygon points='391,68 374,85 357,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='408,51 425,68 408,85 391,68' fill='%23cddaea' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='391,68 408,51 425,68' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='425,68 408,85 391,68' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='442,51 459,68 442,85 425,68' fill='%23e9e3d5' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='425,68 442,51 459,68' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='459,68 442,85 425,68' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='476,51 493,68 476,85 459,68' fill='%23e3eaf4' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='459,68 476,51 493,68' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='493,68 476,85 459,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='510,51 527,68 510,85 493,68' fill='%23b7c9e3' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='493,68 510,51 527,68' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='527,68 510,85 493,68' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='544,51 561,68 544,85 527,68' fill='%23b7c9e3' fill-opacity='0.73' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='527,68 544,51 561,68' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='561,68 544,85 527,68' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='578,51 595,68 578,85 561,68' fill='%23e3eaf4' fill-opacity='0.58' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='561,68 578,51 595,68' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='595,68 578,85 561,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='612,51 629,68 612,85 595,68' fill='%23b7c9e3' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='595,68 612,51 629,68' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='629,68 612,85 595,68' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='646,51 663,68 646,85 629,68' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='629,68 646,51 663,68' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='663,68 646,85 629,68' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='-17,68 0,85 -17,102 -34,85' fill='%23e9e3d5' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-34,85 -17,68 0,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='0,85 -17,102 -34,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='17,68 34,85 17,102 0,85' fill='%23cddaea' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='0,85 17,68 34,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='34,85 17,102 0,85' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='51,68 68,85 51,102 34,85' fill='%23b7c9e3' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='34,85 51,68 68,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='68,85 51,102 34,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='85,68 102,85 85,102 68,85' fill='%23d8e2ef' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='68,85 85,68 102,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='102,85 85,102 68,85' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='119,68 136,85 119,102 102,85' fill='%23e3eaf4' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='102,85 119,68 136,85' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='136,85 119,102 102,85' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='153,68 170,85 153,102 136,85' fill='%23ded7c8' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='136,85 153,68 170,85' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='170,85 153,102 136,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='187,68 204,85 187,102 170,85' fill='%23d8e2ef' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='170,85 187,68 204,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='204,85 187,102 170,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='221,68 238,85 221,102 204,85' fill='%23eef2f8' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='204,85 221,68 238,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='238,85 221,102 204,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='255,68 272,85 255,102 238,85' fill='%23c2d2e7' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='238,85 255,68 272,85' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='272,85 255,102 238,85' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='289,68 306,85 289,102 272,85' fill='%23e3eaf4' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='272,85 289,68 306,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='306,85 289,102 272,85' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='323,68 340,85 323,102 306,85' fill='%23b7c9e3' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='306,85 323,68 340,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='340,85 323,102 306,85' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='357,68 374,85 357,102 340,85' fill='%23cddaea' fill-opacity='0.66' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='340,85 357,68 374,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='374,85 357,102 340,85' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='391,68 408,85 391,102 374,85' fill='%23ded7c8' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='374,85 391,68 408,85' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='408,85 391,102 374,85' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='425,68 442,85 425,102 408,85' fill='%23ded7c8' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='408,85 425,68 442,85' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='442,85 425,102 408,85' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='459,68 476,85 459,102 442,85' fill='%23b7c9e3' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='442,85 459,68 476,85' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='476,85 459,102 442,85' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='493,68 510,85 493,102 476,85' fill='%23c2d2e7' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='476,85 493,68 510,85' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='510,85 493,102 476,85' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='527,68 544,85 527,102 510,85' fill='%23e9e3d5' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='510,85 527,68 544,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='544,85 527,102 510,85' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='561,68 578,85 561,102 544,85' fill='%23ded7c8' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='544,85 561,68 578,85' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='578,85 561,102 544,85' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='595,68 612,85 595,102 578,85' fill='%23c2d2e7' fill-opacity='0.71' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='578,85 595,68 612,85' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='612,85 595,102 578,85' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='629,68 646,85 629,102 612,85' fill='%23b08a34' fill-opacity='0.38' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='612,85 629,68 646,85' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='646,85 629,102 612,85' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='0,85 17,102 0,119 -17,102' fill='%23d8e2ef' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-17,102 0,85 17,102' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='17,102 0,119 -17,102' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='34,85 51,102 34,119 17,102' fill='%23e9e3d5' fill-opacity='0.58' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='17,102 34,85 51,102' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='51,102 34,119 17,102' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='68,85 85,102 68,119 51,102' fill='%23cddaea' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='51,102 68,85 85,102' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='85,102 68,119 51,102' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='102,85 119,102 102,119 85,102' fill='%231f6b4a' fill-opacity='0.40' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='85,102 102,85 119,102' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='119,102 102,119 85,102' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='136,85 153,102 136,119 119,102' fill='%23b7c9e3' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='119,102 136,85 153,102' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='153,102 136,119 119,102' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='170,85 187,102 170,119 153,102' fill='%23cddaea' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='153,102 170,85 187,102' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='187,102 170,119 153,102' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='204,85 221,102 204,119 187,102' fill='%23cddaea' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='187,102 204,85 221,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='221,102 204,119 187,102' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='238,85 255,102 238,119 221,102' fill='%23c2d2e7' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='221,102 238,85 255,102' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='255,102 238,119 221,102' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='272,85 289,102 272,119 255,102' fill='%23e9e3d5' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='255,102 272,85 289,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='289,102 272,119 255,102' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='306,85 323,102 306,119 289,102' fill='%23ded7c8' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='289,102 306,85 323,102' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='323,102 306,119 289,102' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='340,85 357,102 340,119 323,102' fill='%23b7c9e3' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='323,102 340,85 357,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='357,102 340,119 323,102' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='374,85 391,102 374,119 357,102' fill='%23eef2f8' fill-opacity='0.57' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='357,102 374,85 391,102' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='391,102 374,119 357,102' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='408,85 425,102 408,119 391,102' fill='%23c2d2e7' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='391,102 408,85 425,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='425,102 408,119 391,102' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='442,85 459,102 442,119 425,102' fill='%23eef2f8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='425,102 442,85 459,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='459,102 442,119 425,102' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='476,85 493,102 476,119 459,102' fill='%23eef2f8' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='459,102 476,85 493,102' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='493,102 476,119 459,102' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='510,85 527,102 510,119 493,102' fill='%23cddaea' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='493,102 510,85 527,102' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='527,102 510,119 493,102' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='544,85 561,102 544,119 527,102' fill='%23d8e2ef' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='527,102 544,85 561,102' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='561,102 544,119 527,102' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='578,85 595,102 578,119 561,102' fill='%238e1b33' fill-opacity='0.37' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='561,102 578,85 595,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='595,102 578,119 561,102' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='612,85 629,102 612,119 595,102' fill='%23c2d2e7' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='595,102 612,85 629,102' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='629,102 612,119 595,102' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='646,85 663,102 646,119 629,102' fill='%23c2d2e7' fill-opacity='0.70' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='629,102 646,85 663,102' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='663,102 646,119 629,102' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='-17,102 0,119 -17,136 -34,119' fill='%23e9e3d5' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='-34,119 -17,102 0,119' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='0,119 -17,136 -34,119' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='17,102 34,119 17,136 0,119' fill='%23d8e2ef' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='0,119 17,102 34,119' fill='%23ffffff' fill-opacity='0.13'/%3E%3Cpolygon points='34,119 17,136 0,119' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='51,102 68,119 51,136 34,119' fill='%23e3eaf4' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='34,119 51,102 68,119' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='68,119 51,136 34,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='85,102 102,119 85,136 68,119' fill='%23d8e2ef' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='68,119 85,102 102,119' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='102,119 85,136 68,119' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='119,102 136,119 119,136 102,119' fill='%23e3eaf4' fill-opacity='0.60' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='102,119 119,102 136,119' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='136,119 119,136 102,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='153,102 170,119 153,136 136,119' fill='%23ded7c8' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='136,119 153,102 170,119' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='170,119 153,136 136,119' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='187,102 204,119 187,136 170,119' fill='%23d8e2ef' fill-opacity='0.62' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='170,119 187,102 204,119' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='204,119 187,136 170,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='221,102 238,119 221,136 204,119' fill='%23ded7c8' fill-opacity='0.67' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='204,119 221,102 238,119' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='238,119 221,136 204,119' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='255,102 272,119 255,136 238,119' fill='%23c2d2e7' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='238,119 255,102 272,119' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='272,119 255,136 238,119' fill='%23000000' fill-opacity='0.13'/%3E%3Cpolygon points='289,102 306,119 289,136 272,119' fill='%23ded7c8' fill-opacity='0.69' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='272,119 289,102 306,119' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='306,119 289,136 272,119' fill='%23000000' fill-opacity='0.12'/%3E%3Cpolygon points='323,102 340,119 323,136 306,119' fill='%23c2d2e7' fill-opacity='0.68' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='306,119 323,102 340,119' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='340,119 323,136 306,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='357,102 374,119 357,136 340,119' fill='%23eef2f8' fill-opacity='0.59' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='340,119 357,102 374,119' fill='%23ffffff' fill-opacity='0.17'/%3E%3Cpolygon points='374,119 357,136 340,119' fill='%23000000' fill-opacity='0.10'/%3E%3Cpolygon points='391,102 408,119 391,136 374,119' fill='%23d8e2ef' fill-opacity='0.61' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='374,119 391,102 408,119' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='408,119 391,136 374,119' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='425,102 442,119 425,136 408,119' fill='%234c2a6e' fill-opacity='0.37' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='408,119 425,102 442,119' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='442,119 425,136 408,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='459,102 476,119 459,136 442,119' fill='%23e3eaf4' fill-opacity='0.64' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='442,119 459,102 476,119' fill='%23ffffff' fill-opacity='0.11'/%3E%3Cpolygon points='476,119 459,136 442,119' fill='%23000000' fill-opacity='0.11'/%3E%3Cpolygon points='493,102 510,119 493,136 476,119' fill='%23e9e3d5' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='476,119 493,102 510,119' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='510,119 493,136 476,119' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='527,102 544,119 527,136 510,119' fill='%238e1b33' fill-opacity='0.43' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='510,119 527,102 544,119' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='544,119 527,136 510,119' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='561,102 578,119 561,136 544,119' fill='%23e3eaf4' fill-opacity='0.65' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='544,119 561,102 578,119' fill='%23ffffff' fill-opacity='0.12'/%3E%3Cpolygon points='578,119 561,136 544,119' fill='%23000000' fill-opacity='0.14'/%3E%3Cpolygon points='595,102 612,119 595,136 578,119' fill='%23cddaea' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='578,119 595,102 612,119' fill='%23ffffff' fill-opacity='0.15'/%3E%3Cpolygon points='612,119 595,136 578,119' fill='%23000000' fill-opacity='0.15'/%3E%3Cpolygon points='629,102 646,119 629,136 612,119' fill='%23cddaea' fill-opacity='0.63' stroke='%230a0812' stroke-width='1.4'/%3E%3Cpolygon points='612,119 629,102 646,119' fill='%23ffffff' fill-opacity='0.16'/%3E%3Cpolygon points='646,119 629,136 612,119' fill='%23000000' fill-opacity='0.12'/%3E%3Crect x='-4.5' y='-4' width='9' height='88' fill='%230a0812'/%3E%3Crect x='-3.2' y='-4' width='2' height='88' fill='%239fb0d0' fill-opacity='0.34'/%3E%3Crect x='2.5' y='-4' width='1.2' height='88' fill='%23ffffff' fill-opacity='0.12'/%3E%3Crect x='275.5' y='-4' width='9' height='88' fill='%230a0812'/%3E%3Crect x='276.8' y='-4' width='2' height='88' fill='%239fb0d0' fill-opacity='0.34'/%3E%3Crect x='282.5' y='-4' width='1.2' height='88' fill='%23ffffff' fill-opacity='0.12'/%3E%3Crect x='555.5' y='-4' width='9' height='88' fill='%230a0812'/%3E%3Crect x='556.8' y='-4' width='2' height='88' fill='%239fb0d0' fill-opacity='0.34'/%3E%3Crect x='562.5' y='-4' width='1.2' height='88' fill='%23ffffff' fill-opacity='0.12'/%3E%3Crect x='-4' y='0' width='568' height='3' fill='%230a0812'/%3E%3Crect x='-4' y='77' width='568' height='3' fill='%230a0812'/%3E%3Crect x='-4' y='3' width='568' height='1.2' fill='%23b9c8e2' fill-opacity='0.30'/%3E%3Crect x='-4' y='75.8' width='568' height='1.2' fill='%23b9c8e2' fill-opacity='0.18'/%3E%3Cpolygon points='-40,80 140,-4 250,-4 70,80' fill='%23ffffff' fill-opacity='0.055'/%3E%3Cpolygon points='300,80 470,-4 508,-4 338,80' fill='%23ffffff' fill-opacity='0.035'/%3E%3C/svg%3E");
+  --kg-panes-band: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='80' viewBox='0 0 640 80'%3E%3Cdefs%3E%3CradialGradient id='sA' cx='50%25' cy='36%25' r='62%25'%3E%3Cstop offset='0' stop-color='%23d8eeff' stop-opacity='.36'/%3E%3Cstop offset='.54' stop-color='%232a74f0' stop-opacity='.09'/%3E%3Cstop offset='1' stop-color='%2303050d' stop-opacity='.44'/%3E%3C/radialGradient%3E%3CradialGradient id='sB' cx='50%25' cy='36%25' r='62%25'%3E%3Cstop offset='0' stop-color='%23fff0c8' stop-opacity='.32'/%3E%3Cstop offset='.54' stop-color='%23d6264a' stop-opacity='.08'/%3E%3Cstop offset='1' stop-color='%2303050d' stop-opacity='.42'/%3E%3C/radialGradient%3E%3ClinearGradient id='gSh' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff' stop-opacity='.25'/%3E%3Cstop offset='.34' stop-color='%23ffffff' stop-opacity='.03'/%3E%3Cstop offset='.76' stop-color='%23000000' stop-opacity='.08'/%3E%3Cstop offset='1' stop-color='%23000000' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='80' fill='%23040712'/%3E%3Crect x='0' y='0' width='26' height='24' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='0.9' y='0.9' width='24.2' height='22.2' fill='url(%23gSh)'/%3E%3Crect x='0' y='24' width='26' height='34' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='0.9' y='24.9' width='24.2' height='32.2' fill='url(%23gSh)'/%3E%3Crect x='0' y='58' width='26' height='22' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='0.9' y='58.9' width='24.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='26' y='0' width='18' height='14' fill='%23AA1432' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='26.9' y='0.9' width='16.2' height='12.2' fill='url(%23gSh)'/%3E%3Crect x='26' y='14' width='18' height='44' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='26.9' y='14.9' width='16.2' height='42.2' fill='url(%23gSh)'/%3E%3Crect x='26' y='58' width='18' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='26.9' y='58.9' width='16.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='44' y='0' width='50' height='16' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='44.9' y='0.9' width='48.2' height='14.2' fill='url(%23gSh)'/%3E%3Crect x='44' y='16' width='50' height='48' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='44.9' y='16.9' width='48.2' height='46.2' fill='url(%23gSh)'/%3E%3Crect x='44' y='64' width='50' height='16' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='44.9' y='64.9' width='48.2' height='14.2' fill='url(%23gSh)'/%3E%3Cpolygon points='69,18 91,36.16 91,62 47,62 47,36.16' fill='%23549BF4' stroke='%23040308' stroke-width='2' stroke-linejoin='round'/%3E%3Cpolygon points='69,18 91,36.16 91,62 47,62 47,36.16' fill='url(%23gSh)'/%3E%3Cpolygon points='69,25 83,40 69,55 55,40' fill='%23DA2648' stroke='%23040308' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='69,25 83,40 69,55 55,40' fill='url(%23gSh)'/%3E%3Cpolygon points='69,34 76,40 69,46 62,40' fill='%23FAD978' stroke='%23040308' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpolygon points='69,34 76,40 69,46 62,40' fill='url(%23gSh)'/%3E%3Crect x='94' y='0' width='22' height='28' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='94.9' y='0.9' width='20.2' height='26.2' fill='url(%23gSh)'/%3E%3Crect x='94' y='28' width='22' height='26' fill='%231A7458' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='94.9' y='28.9' width='20.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='94' y='54' width='22' height='26' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='94.9' y='54.9' width='20.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='116' y='0' width='44' height='22' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='116.9' y='0.9' width='42.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='116' y='22' width='44' height='36' fill='%23549BF4' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='116.9' y='22.9' width='42.2' height='34.2' fill='url(%23gSh)'/%3E%3Crect x='116' y='58' width='44' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='116.9' y='58.9' width='42.2' height='20.2' fill='url(%23gSh)'/%3E%3Cpolygon points='116,22 160,22 116,58' fill='%23266AE0' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='116,22 160,22 116,58' fill='url(%23gSh)'/%3E%3Cpolygon points='160,22 160,58 116,58' fill='%230D2F86' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='160,22 160,58 116,58' fill='url(%23gSh)'/%3E%3Ccircle cx='35' cy='7' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='35' cy='69' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='105' cy='14' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='0' y='0' width='160' height='80' fill='url(%23sA)'/%3E%3Crect x='160' y='0' width='32' height='20' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='160.9' y='0.9' width='30.2' height='18.2' fill='url(%23gSh)'/%3E%3Crect x='160' y='20' width='32' height='38' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='160.9' y='20.9' width='30.2' height='36.2' fill='url(%23gSh)'/%3E%3Crect x='160' y='58' width='32' height='22' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='160.9' y='58.9' width='30.2' height='20.2' fill='url(%23gSh)'/%3E%3Cpolygon points='160,20 192,20 160,58' fill='%23266AE0' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='160,20 192,20 160,58' fill='url(%23gSh)'/%3E%3Cpolygon points='192,20 192,58 160,58' fill='%230D2F86' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='192,20 192,58 160,58' fill='url(%23gSh)'/%3E%3Crect x='192' y='0' width='22' height='26' fill='%23549BF4' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='192.9' y='0.9' width='20.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='192' y='26' width='22' height='28' fill='%23AA1432' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='192.9' y='26.9' width='20.2' height='26.2' fill='url(%23gSh)'/%3E%3Crect x='192' y='54' width='22' height='26' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='192.9' y='54.9' width='20.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='214' y='0' width='52' height='14' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='214.9' y='0.9' width='50.2' height='12.2' fill='url(%23gSh)'/%3E%3Crect x='214' y='14' width='52' height='52' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='214.9' y='14.9' width='50.2' height='50.2' fill='url(%23gSh)'/%3E%3Crect x='214' y='66' width='52' height='14' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='214.9' y='66.9' width='50.2' height='12.2' fill='url(%23gSh)'/%3E%3Cpolygon points='240,16 263,40 240,64 217,40' fill='%23DA2648' stroke='%23040308' stroke-width='2' stroke-linejoin='round'/%3E%3Cpolygon points='240,16 263,40 240,64 217,40' fill='url(%23gSh)'/%3E%3Cpolygon points='240,24 254,40 240,56 226,40' fill='%23E4AC36' stroke='%23040308' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='240,24 254,40 240,56 226,40' fill='url(%23gSh)'/%3E%3Cpolygon points='240,34 248,40 240,46 232,40' fill='%2394C5FC' stroke='%23040308' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpolygon points='240,34 248,40 240,46 232,40' fill='url(%23gSh)'/%3E%3Ccircle cx='222' cy='22' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='258' cy='22' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='222' cy='58' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='258' cy='58' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='266' y='0' width='16' height='22' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='266.9' y='0.9' width='14.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='266' y='22' width='16' height='34' fill='%23FAD978' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='266.9' y='22.9' width='14.2' height='32.2' fill='url(%23gSh)'/%3E%3Crect x='266' y='56' width='16' height='24' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='266.9' y='56.9' width='14.2' height='22.2' fill='url(%23gSh)'/%3E%3Crect x='282' y='0' width='38' height='34' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='282.9' y='0.9' width='36.2' height='32.2' fill='url(%23gSh)'/%3E%3Crect x='282' y='34' width='38' height='26' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='282.9' y='34.9' width='36.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='282' y='60' width='38' height='20' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='282.9' y='60.9' width='36.2' height='18.2' fill='url(%23gSh)'/%3E%3Ccircle cx='203' cy='13' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='274' cy='39' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='301' cy='17' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='160' y='0' width='160' height='80' fill='url(%23sB)'/%3E%3Crect x='320' y='0' width='22' height='18' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='320.9' y='0.9' width='20.2' height='16.2' fill='url(%23gSh)'/%3E%3Crect x='320' y='18' width='22' height='40' fill='%230D4E3B' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='320.9' y='18.9' width='20.2' height='38.2' fill='url(%23gSh)'/%3E%3Crect x='320' y='58' width='22' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='320.9' y='58.9' width='20.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='342' y='0' width='42' height='26' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='342.9' y='0.9' width='40.2' height='24.2' fill='url(%23gSh)'/%3E%3Crect x='342' y='26' width='42' height='32' fill='%23549BF4' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='342.9' y='26.9' width='40.2' height='30.2' fill='url(%23gSh)'/%3E%3Crect x='342' y='58' width='42' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='342.9' y='58.9' width='40.2' height='20.2' fill='url(%23gSh)'/%3E%3Cpolygon points='342,26 384,26 342,58' fill='%2394C5FC' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='342,26 384,26 342,58' fill='url(%23gSh)'/%3E%3Cpolygon points='384,26 384,58 342,58' fill='%231649BE' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='384,26 384,58 342,58' fill='url(%23gSh)'/%3E%3Crect x='384' y='0' width='16' height='16' fill='%23DA2648' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='384.9' y='0.9' width='14.2' height='14.2' fill='url(%23gSh)'/%3E%3Crect x='384' y='16' width='16' height='48' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='384.9' y='16.9' width='14.2' height='46.2' fill='url(%23gSh)'/%3E%3Crect x='384' y='64' width='16' height='16' fill='%23E4AC36' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='384.9' y='64.9' width='14.2' height='14.2' fill='url(%23gSh)'/%3E%3Crect x='400' y='0' width='48' height='16' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='400.9' y='0.9' width='46.2' height='14.2' fill='url(%23gSh)'/%3E%3Crect x='400' y='16' width='48' height='48' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='400.9' y='16.9' width='46.2' height='46.2' fill='url(%23gSh)'/%3E%3Crect x='400' y='64' width='48' height='16' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='400.9' y='64.9' width='46.2' height='14.2' fill='url(%23gSh)'/%3E%3Cpolygon points='424,18 445,36.16 445,62 403,62 403,36.16' fill='%2394C5FC' stroke='%23040308' stroke-width='2' stroke-linejoin='round'/%3E%3Cpolygon points='424,18 445,36.16 445,62 403,62 403,36.16' fill='url(%23gSh)'/%3E%3Cpolygon points='424,25 437,40 424,55 411,40' fill='%231649BE' stroke='%23040308' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='424,25 437,40 424,55 411,40' fill='url(%23gSh)'/%3E%3Cpolygon points='424,34 431,40 424,46 417,40' fill='%23DA2648' stroke='%23040308' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpolygon points='424,34 431,40 424,46 417,40' fill='url(%23gSh)'/%3E%3Crect x='448' y='0' width='32' height='24' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='448.9' y='0.9' width='30.2' height='22.2' fill='url(%23gSh)'/%3E%3Crect x='448' y='24' width='32' height='32' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='448.9' y='24.9' width='30.2' height='30.2' fill='url(%23gSh)'/%3E%3Crect x='448' y='56' width='32' height='24' fill='%231A7458' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='448.9' y='56.9' width='30.2' height='22.2' fill='url(%23gSh)'/%3E%3Ccircle cx='392' cy='40' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='331' cy='9' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='464' cy='68' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='320' y='0' width='160' height='80' fill='url(%23sA)'/%3E%3Crect x='480' y='0' width='34' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='480.9' y='0.9' width='32.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='480' y='22' width='34' height='36' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='480.9' y='22.9' width='32.2' height='34.2' fill='url(%23gSh)'/%3E%3Crect x='480' y='58' width='34' height='22' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='480.9' y='58.9' width='32.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='514' y='0' width='18' height='30' fill='%23549BF4' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='514.9' y='0.9' width='16.2' height='28.2' fill='url(%23gSh)'/%3E%3Crect x='514' y='30' width='18' height='20' fill='%23E4AC36' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='514.9' y='30.9' width='16.2' height='18.2' fill='url(%23gSh)'/%3E%3Crect x='514' y='50' width='18' height='30' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='514.9' y='50.9' width='16.2' height='28.2' fill='url(%23gSh)'/%3E%3Crect x='532' y='0' width='56' height='14' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='532.9' y='0.9' width='54.2' height='12.2' fill='url(%23gSh)'/%3E%3Crect x='532' y='14' width='56' height='52' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='532.9' y='14.9' width='54.2' height='50.2' fill='url(%23gSh)'/%3E%3Crect x='532' y='66' width='56' height='14' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='532.9' y='66.9' width='54.2' height='12.2' fill='url(%23gSh)'/%3E%3Cpolygon points='560,16 585,40 560,64 535,40' fill='%23549BF4' stroke='%23040308' stroke-width='2' stroke-linejoin='round'/%3E%3Cpolygon points='560,16 585,40 560,64 535,40' fill='url(%23gSh)'/%3E%3Cpolygon points='560,24 576,40 560,56 544,40' fill='%23DA2648' stroke='%23040308' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='560,24 576,40 560,56 544,40' fill='url(%23gSh)'/%3E%3Cpolygon points='560,34 568,40 560,46 552,40' fill='%23FAD978' stroke='%23040308' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpolygon points='560,34 568,40 560,46 552,40' fill='url(%23gSh)'/%3E%3Ccircle cx='540' cy='22' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='580' cy='22' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='540' cy='58' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='580' cy='58' r='1.8' fill='%23EFE6D2' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='588' y='0' width='20' height='20' fill='%231A7458' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='588.9' y='0.9' width='18.2' height='18.2' fill='url(%23gSh)'/%3E%3Crect x='588' y='20' width='20' height='38' fill='%23266AE0' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='588.9' y='20.9' width='18.2' height='36.2' fill='url(%23gSh)'/%3E%3Crect x='588' y='58' width='20' height='22' fill='%230D2F86' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='588.9' y='58.9' width='18.2' height='20.2' fill='url(%23gSh)'/%3E%3Crect x='608' y='0' width='32' height='28' fill='%231649BE' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='608.9' y='0.9' width='30.2' height='26.2' fill='url(%23gSh)'/%3E%3Crect x='608' y='28' width='32' height='28' fill='%23AA1432' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='608.9' y='28.9' width='30.2' height='26.2' fill='url(%23gSh)'/%3E%3Crect x='608' y='56' width='32' height='24' fill='%23071D58' stroke='%23040308' stroke-width='1.7'/%3E%3Crect x='608.9' y='56.9' width='30.2' height='22.2' fill='url(%23gSh)'/%3E%3Cpolygon points='608,0 640,0 608,28' fill='%23549BF4' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='608,0 640,0 608,28' fill='url(%23gSh)'/%3E%3Cpolygon points='640,0 640,28 608,28' fill='%231649BE' stroke='%23040308' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpolygon points='640,0 640,28 608,28' fill='url(%23gSh)'/%3E%3Ccircle cx='523' cy='40' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='598' cy='10' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Ccircle cx='624' cy='42' r='2' fill='%23FAD978' stroke='%23040308' stroke-width='0.9'/%3E%3Crect x='480' y='0' width='160' height='80' fill='url(%23sB)'/%3E%3Cpolygon points='72,0 138,0 82,80 16,80' fill='%23ffffff' fill-opacity='.11'/%3E%3Cpolygon points='392,0 442,0 388,80 338,80' fill='%23ffffff' fill-opacity='.09'/%3E%3Crect x='0' y='38.8' width='640' height='2.4' fill='%23040308' fill-opacity='.90'/%3E%3Cline x1='0' y1='41.4' x2='640' y2='41.4' stroke='%23e6c174' stroke-opacity='.22' stroke-width='.6'/%3E%3Crect x='-2.3' y='0' width='4.6' height='80' fill='%23040308'/%3E%3Cline x1='2.7' y1='0' x2='2.7' y2='80' stroke='%23e6c174' stroke-opacity='.28' stroke-width='.8'/%3E%3Crect x='157.7' y='0' width='4.6' height='80' fill='%23040308'/%3E%3Cline x1='162.7' y1='0' x2='162.7' y2='80' stroke='%23e6c174' stroke-opacity='.28' stroke-width='.8'/%3E%3Crect x='317.7' y='0' width='4.6' height='80' fill='%23040308'/%3E%3Cline x1='322.7' y1='0' x2='322.7' y2='80' stroke='%23e6c174' stroke-opacity='.28' stroke-width='.8'/%3E%3Crect x='477.7' y='0' width='4.6' height='80' fill='%23040308'/%3E%3Cline x1='482.7' y1='0' x2='482.7' y2='80' stroke='%23e6c174' stroke-opacity='.28' stroke-width='.8'/%3E%3Crect x='637.7' y='0' width='4.6' height='80' fill='%23040308'/%3E%3Cline x1='642.7' y1='0' x2='642.7' y2='80' stroke='%23e6c174' stroke-opacity='.28' stroke-width='.8'/%3E%3C/svg%3E");
 }
 
-/* ============ 层 0：石室 ============ */
+/* ============ 层 0：教堂石室暗场 + 彩光漫射 ============ */
 html[data-theme='stained-glass'] body,
 html[data-theme='stained-glass'] .sv-frame-col {
   background-color: var(--kg-stone);
   background-image:
-    /* 从窗口漫出的三束彩光，极淡，只负责让暗部不死 */
-    radial-gradient(46% 34% at 50% -4%, rgba(72, 112, 186, 0.20), transparent 68%),
-    radial-gradient(34% 30% at 96% 22%, rgba(158, 58, 84, 0.13), transparent 72%),
-    radial-gradient(38% 32% at 2% 74%, rgba(38, 104, 86, 0.11), transparent 74%),
-    /* 暗角：四角压深，把视线收到中间 */
-    radial-gradient(120% 100% at 50% 50%, transparent 42%, rgba(0, 0, 0, 0.42) 100%);
+    radial-gradient(50% 34% at 54% -4%, rgba(56, 112, 214, 0.28), transparent 64%),
+    radial-gradient(36% 32% at 96% 18%, rgba(176, 42, 74, 0.20), transparent 70%),
+    radial-gradient(38% 34% at 4% 82%, rgba(28, 118, 86, 0.15), transparent 72%),
+    radial-gradient(24% 22% at 94% 94%, rgba(164, 34, 62, 0.20), transparent 70%),
+    radial-gradient(118% 100% at 50% 50%, transparent 42%, rgba(0, 0, 0, 0.62) 100%);
   background-size: auto;
   background-repeat: no-repeat;
 }
 
-/* 面板之间留出石柱的宽度 */
-html[data-theme='stained-glass'] .sv-body {
-  gap: 15px;
-}
-
+/* 面板之间留出立体石柱竖梃的宽度 */
+html[data-theme='stained-glass'] .sv-body { gap: 18px; }
 @media (min-width: 768px) {
-  html[data-theme='stained-glass'] .sv-body { padding: 26px; }
-}
-
-/* ============ 层 1：窗 ============ */
-/* 侧窗：比主窗暗一档，建立主次关系。
-   position 只在桌面态声明：移动端 .sv-sidebar 是 position:fixed 的覆盖式抽屉
-   （mobile.css:81），而本文件带 html[data-theme] 前缀特异性更高，若无条件写
-   position:relative 会把抽屉拽回文档流、占掉 320px，主区被挤到 55px 宽并竖向断字
-   （2026-11-02 实测 390×844：main.width=55）。因为只写在媒体查询里，
-   移动端自然不继承，无需额外的复位块。 */
-@media (min-width: 768px) {
+  html[data-theme='stained-glass'] .sv-body { padding: 20px; }
   html[data-theme='stained-glass'] .sv-sidebar { position: relative; }
 }
+
+/* ============ 层 1：双发光暖象牙素玻璃窗（内容层零拼片） ============ */
 html[data-theme='stained-glass'] .sv-sidebar {
   background-color: var(--kg-glass-deep);
   background-image:
-    radial-gradient(160% 110% at 50% -40%,
-      rgba(244, 238, 224, 0.95) 0%, rgba(228, 220, 202, 0.97) 44%, rgba(206, 196, 176, 0.98) 100%),
-    linear-gradient(90deg, rgba(60, 100, 172, 0.07) 0%, transparent 16%, transparent 84%, rgba(146, 52, 76, 0.05) 100%);
+    radial-gradient(155% 110% at 50% -34%,
+      rgba(248, 242, 228, 0.96) 0%, rgba(230, 221, 202, 0.98) 46%, rgba(208, 198, 178, 0.99) 100%),
+    linear-gradient(90deg, rgba(48, 96, 184, 0.10) 0%, transparent 16%, transparent 86%, rgba(182, 134, 52, 0.08) 100%);
   background-size: 100% 100%, 100% 100%;
   background-repeat: no-repeat;
   border: 0;
   box-shadow:
-    /* 石框厚度 */
     0 0 0 1px var(--kg-lead),
-    0 0 0 2px rgba(130, 104, 64, 0.34),
-    0 0 0 4px #131019,
-    0 0 0 5px #040309,
-    /* 落影 */
-    0 26px 60px rgba(0, 0, 0, 0.78),
-    /* 玻璃外辉光 */
-    0 0 34px rgba(70, 110, 176, 0.09),
-    /* 内缘：被框住的玻璃那点厚度暗边 */
-    inset 0 0 44px rgba(86, 68, 42, 0.10),
-    inset 0 2px 0 rgba(255, 253, 246, 0.55);
+    0 0 0 2px rgba(188, 148, 66, 0.50),
+    0 0 0 5px #15111e,
+    0 0 0 6px #040308,
+    0 26px 58px rgba(0, 0, 0, 0.84),
+    0 0 38px rgba(64, 114, 198, 0.14),
+    inset 0 0 42px rgba(84, 66, 38, 0.12),
+    inset 0 2px 0 rgba(255, 253, 246, 0.65);
 }
 
-/* 主窗：最亮，有最强的内辉光 */
 html[data-theme='stained-glass'] .sv-main {
   position: relative;
   background-color: var(--kg-glass);
   background-image:
-    /* 顶部透进来的天光（主光源） */
-    radial-gradient(175% 125% at 50% -52%,
-      var(--kg-glass-warm) 0%, rgba(250, 244, 232, 0.98) 26%,
-      rgba(238, 231, 215, 0.985) 62%, rgba(224, 216, 197, 0.99) 100%),
-    /* 窗内光：一道从左上方斜切进来的光柱 */
-    linear-gradient(112deg, transparent 0%, rgba(255, 255, 255, 0.20) 20%,
-      rgba(255, 255, 255, 0.06) 32%, transparent 48%),
-    /* 边缘彩光渗入：左蓝右红 */
-    linear-gradient(90deg, rgba(64, 104, 174, 0.055) 0%, transparent 12%,
-      transparent 88%, rgba(152, 54, 78, 0.050) 100%);
+    radial-gradient(170% 120% at 50% -46%,
+      var(--kg-glass-warm) 0%, rgba(250, 244, 231, 0.985) 26%, rgba(237, 230, 213, 0.99) 62%, rgba(222, 213, 194, 0.995) 100%),
+    linear-gradient(116deg, transparent 0%, rgba(255, 252, 240, 0.26) 16%, rgba(255, 252, 240, 0.07) 28%, transparent 40%, rgba(255, 248, 228, 0.13) 56%, transparent 72%),
+    linear-gradient(90deg, rgba(46, 98, 192, 0.08) 0%, transparent 9%, transparent 91%, rgba(164, 44, 72, 0.07) 100%);
   background-size: 100% 100%, 100% 100%, 100% 100%;
   background-repeat: no-repeat;
   border: 0;
   box-shadow:
     0 0 0 1px var(--kg-lead),
-    0 0 0 2px rgba(150, 122, 76, 0.46),
-    0 0 0 4px #15111c,
-    0 0 0 5px #040309,
-    0 36px 86px rgba(0, 0, 0, 0.86),
-    0 10px 28px rgba(0, 0, 0, 0.48),
-    0 0 54px rgba(86, 130, 198, 0.16),
-    0 0 160px rgba(74, 118, 186, 0.17),
-    inset 0 0 52px rgba(94, 74, 46, 0.07),
-    inset 0 2px 0 rgba(255, 254, 250, 0.95),
-    inset 0 4px 7px rgba(255, 253, 246, 0.40);
+    0 0 0 2px rgba(196, 156, 72, 0.62),
+    0 0 0 5px #171221,
+    0 0 0 6px #040308,
+    0 34px 82px rgba(0, 0, 0, 0.88),
+    0 0 74px rgba(72, 124, 212, 0.20),
+    inset 0 0 56px rgba(92, 72, 42, 0.09),
+    inset 0 2px 0 rgba(255, 254, 250, 0.92);
 }
 
-/* 窗楣：唯一的彩色玻璃横带 */
-html[data-theme='stained-glass'] .sv-sidebar::before,
-html[data-theme='stained-glass'] .sv-main::before {
+/* 侧窗顶部 4px 实铅节彩窗楣；主窗顶为精细鎏金檐让位沙特尔彩窗顶栏 */
+html[data-theme='stained-glass'] .sv-sidebar::before {
   content: '';
   position: absolute;
   left: -1px;
   right: -1px;
   top: -1px;
-  height: 3px;
-  z-index: 5;
+  height: 4px;
+  z-index: 6;
   pointer-events: none;
   background: repeating-linear-gradient(90deg,
-    #7a1a30 0 13px, #0f2f63 13px 27px, #b08a34 27px 31px,
-    #12503a 31px 43px, #0f2f63 43px 57px, #6d2233 57px 68px);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
-  opacity: 0.95;
+    #06050b 0 1px, #9b1e3b 1px 16px,
+    #06050b 16px 17px, #1649be 17px 38px,
+    #06050b 38px 39px, #e4ac36 39px 46px,
+    #06050b 46px 47px, #1a7458 47px 62px);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
-
-/* 窗台：一道极细金线收底 */
+html[data-theme='stained-glass'] .sv-main::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(212, 174, 96, 0.30), rgba(236, 198, 120, 0.85) 22%, rgba(236, 198, 120, 0.85) 78%, rgba(212, 174, 96, 0.30));
+}
 html[data-theme='stained-glass'] .sv-sidebar::after,
 html[data-theme='stained-glass'] .sv-main::after {
   content: '';
@@ -164,127 +128,109 @@ html[data-theme='stained-glass'] .sv-main::after {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 1px;
-  z-index: 5;
+  height: 2px;
+  z-index: 6;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent,
-    rgba(158, 124, 70, 0.55) 18%, rgba(158, 124, 70, 0.55) 82%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(212, 174, 96, 0.72) 15%, rgba(212, 174, 96, 0.72) 85%, transparent);
 }
 
-/* ============ 层 2：石梁与窗台 ============ */
+/* ============ 层 2：石梁、沙特尔彩窗顶栏与石窗台 ============ */
 html[data-theme='stained-glass'] .sv-side-head {
   background-color: #08060f;
-  background-image: linear-gradient(180deg, rgba(255, 240, 214, 0.075) 0%, transparent 42%);
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  border-bottom: 1px solid rgba(150, 120, 72, 0.38);
-  box-shadow: inset 0 -1px 0 rgba(150, 120, 72, 0.16), 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-/* 顶栏 = 横向拼片窗楣：整条石梁上嵌一排彩窗，是界面里「多块玻璃拼接」的主识别点。
-   ---------------------------------------------------------------------------
-   这里四条都是实测调出来的，改之前先读：
-
-   1) 用 **multiply 染色**，不是「盖半透明暗罩」。
-      拼片本身是「浅象牙底 + 近黑铅条」，直接铺在近黑石梁上会读作灰白纸片；
-      盖暗罩只能把它压成一片均匀的灰。与深钴蓝相乘后，浅底变成「透光的暗蓝玻璃」，
-      铅条仍是黑 —— 这才是暗室里看彩窗的样子。
-      实测三档：纯 0.50 暗罩 = 灰白纸片；multiply + #1d3a70 = 玻璃发乌；
-      multiply + #4a68a8 = ✓ 暗蓝透光、铅条清晰。
-
-   2) 必须有**石棂网格**，否则读作迷彩/碎玻璃。
-      第一版用的是几十个完全随机的多边形，观感是「碎玻璃拼贴」。真实彩窗的
-      规整感来自刚性石棂：等距竖棂(lancet) + 横档(saddle bar) 把窗切成规则的
-      格子，格内才是小片玻璃。所以 --kg-panes-band 自己画了竖棂与上下窗框，
-      不靠 CSS 叠网格（叠网格会与菱形斜线打架）。
-
-   3) 横向条带要**单独设计**，不能拿竖窗图去铺。
-      顶栏只有 68px 高，拿 820×560 的竖窗图做极端缩放取样，采到的永远是某一块
-      局部，比例和亮度都不对。--kg-panes-band 是按「一档高 + 两个光窗宽」的
-      周期单独生成的，用 repeat-x 平铺，尺寸 auto 100% 自适应。
-
-   4) 透明感与光泽靠**分层叠加**，不靠加白：
-      - 玻璃片本身 fill-opacity 0.6~0.7，底下的石室色能透上来（这是"透"的来源）
-      - 每片内部有沿斜边的高光 + 右下暗部（厚度反光）
-      - 条带里嵌了两条贯穿的斜向反光（窗面整体镜面反射）
-      - CSS 再补三层：顶部天光、底部内阴影、顶/底 1px 亮边 */
-html[data-theme='stained-glass'] .sv-topbar {
-  background-color: #08060f;
   background-image:
-    /* 顶部天光：窗楣上缘被石梁反下来的光 */
-    linear-gradient(180deg, rgba(255, 248, 232, 0.10) 0%, rgba(255, 248, 232, 0.02) 38%, transparent 60%),
-    /* 染色层 */
-    linear-gradient(#4a68a8, #4a68a8),
-    /* 拼接玻璃本体 */
+    linear-gradient(180deg, rgba(255, 242, 212, 0.10) 0%, transparent 50%),
+    radial-gradient(80% 120% at 15% 0%, rgba(42, 92, 186, 0.22), transparent 65%);
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  border-bottom: 1px solid rgba(196, 156, 72, 0.50);
+  box-shadow: inset 0 -1px 0 rgba(196, 156, 72, 0.18), 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+html[data-theme='stained-glass'] .sv-side-head::before { background: var(--kg-gold-lit); }
+
+/* 合法拼片位 ①：横向沙特尔×圣礼拜堂宝石拼片顶栏窗楣 */
+html[data-theme='stained-glass'] .sv-topbar {
+  min-height: 60px;
+  background-color: #070a16;
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 236, 0.22) 0%, rgba(255, 250, 236, 0.02) 38%, rgba(4, 6, 16, 0.30) 100%),
+    linear-gradient(90deg, rgba(6, 10, 24, 0.66) 0%, rgba(6, 10, 24, 0.34) 34%, rgba(6, 10, 24, 0.14) 60%, rgba(6, 10, 24, 0.34) 100%),
     var(--kg-panes-band);
   background-size: 100% 100%, 100% 100%, auto 100%;
-  background-position: center, center, center;
+  background-position: center, center, left center;
   background-repeat: no-repeat, no-repeat, repeat-x;
-  background-blend-mode: normal, multiply, normal;
-  border-bottom: 2px solid #07060c;
+  border-bottom: 2px solid #06050b;
   box-shadow:
-    /* 玻璃上缘的一道镜面亮边 + 下缘被窗台压住的暗边 */
-    inset 0 1px 0 rgba(255, 252, 242, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
-    inset 0 -8px 14px rgba(0, 0, 0, 0.34),
-    0 1px 0 rgba(0, 0, 0, 0.6);
+    inset 0 1px 0 rgba(255, 252, 242, 0.44),
+    inset 0 -1px 0 rgba(212, 174, 96, 0.38),
+    0 2px 10px rgba(0, 0, 0, 0.28);
 }
+html[data-theme='stained-glass'] .sv-topbar::before { background: var(--kg-gold-lit); }
 
-/* 窗楣上的控件必须从拼片上「浮起来」。
-   第 ⑦ 轮原型实测：拼片满铺后 AGENT / CTX / 本轮 落在高亮块上，控件边缘与背景
-   分不清。做法是给每个控件垫一层近黑玻璃（0.72）——比提高整条覆盖层浓度更好，
-   因为后者会把彩色感一起抹掉。 */
+/* 窗楣上的控件沉入左右 2 枚鎏金暗琉璃胶囊，释放 65% 完整沙特尔彩窗（严守第 7 条暗底契约） */
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate,
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group,
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats,
 html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn.sv-topbar-more-btn {
-  background-color: rgba(9, 14, 32, 0.72);
-  border: 1px solid rgba(200, 168, 106, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 246, 226, 0.12),
-    0 1px 3px rgba(0, 0, 0, 0.45);
+  background-color: rgba(9, 14, 32, 0.88);
+  border: 1px solid rgba(224, 186, 110, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16), 0 2px 6px rgba(0, 0, 0, 0.56);
 }
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group {
-  padding: 3px 8px;
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate {
+  height: auto;
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: var(--space-3);
+  padding: var(--space-1) var(--space-2-5);
 }
-/* 统计格原本是 1×4 发丝格，垫底后要维持格线可见 */
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat {
-  border-right-color: rgba(200, 168, 106, 0.24);
-}
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dt {
-  color: rgba(240, 232, 214, 0.62);
-}
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dd {
-  color: #fbf4e2;
-}
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate::after { display: none; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group { padding: 3px 8px; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat { border-right-color: rgba(224, 186, 110, 0.30); }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dt { color: #e8dbb8; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dd { color: #fffdf5; }
 
 html[data-theme='stained-glass'] .sv-topbar-title,
 html[data-theme='stained-glass'] .sv-brand h1 {
-  color: #f2e9d4;
-  letter-spacing: 0.10em;
+  color: #fff9ea;
+  font-family: var(--font-display);
+  letter-spacing: 0.14em;
 }
-/* 顶栏标题直接压在拼片上，加一层暗光晕保证可读；身份区不加底板，免得抢窗楣 */
+html[data-theme='stained-glass'] .sv-topbar > span:first-child,
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-identity {
-  text-shadow: 0 1px 3px rgba(4, 6, 14, 0.95), 0 0 10px rgba(4, 6, 14, 0.75);
+  text-shadow: 0 1px 3px rgba(4, 6, 14, 0.98), 0 0 12px rgba(4, 6, 14, 0.90);
 }
-html[data-theme='stained-glass'] .sv-topbar-sub,
-html[data-theme='stained-glass'] .sv-conn { color: rgba(226, 214, 190, 0.50); }
+html[data-theme='stained-glass'] .sv-topbar .sv-supreme,
+html[data-theme='stained-glass'] .sv-side-head .sv-supreme {
+  background-color: var(--kg-gold-lit);
+  box-shadow: 0 0 0 1px var(--kg-lead);
+}
+html[data-theme='stained-glass'] .sv-side-head .sv-supreme.red { background-color: var(--kg-ruby-lit); }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
+  color: #f6ebd2;
+  background-color: rgba(9, 14, 32, 0.78);
+  border: 1px solid rgba(224, 186, 110, 0.38);
+  padding: 2px 7px;
+  text-shadow: none;
+}
 
-/* 输入区 = 窗下的石台 */
+/* 输入区 = 窗下暖石台 */
 html[data-theme='stained-glass'] .sv-inputbar,
 html[data-theme='stained-glass'] .sv-input-toolbar {
-  background-color: rgba(226, 218, 201, 0.985);
-  background-image: linear-gradient(180deg, rgba(255, 252, 242, 0.55) 0%, transparent 22%);
+  background-color: rgba(230, 222, 204, 0.985);
+  background-image: linear-gradient(180deg, rgba(255, 252, 242, 0.60) 0%, transparent 24%);
   background-size: 100% 100%;
-  border-top: 1px solid rgba(140, 112, 68, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.75);
+  border-top: 1px solid rgba(150, 120, 72, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.78);
 }
 html[data-theme='stained-glass'] .sv-inputbox textarea {
-  background: #f7f1e2;
-  border-color: rgba(40, 32, 26, 0.34);
+  background: #faf5e8;
+  border-color: rgba(120, 96, 58, 0.48);
   color: var(--kg-ink);
 }
 
-/* 画布让出给玻璃层 */
+/* 画布透出主窗素玻璃 */
 html[data-theme='stained-glass'] .sv-canvas,
 html[data-theme='stained-glass'] .sv-canvas.sv-canvas--ambient {
   background-color: transparent;
@@ -294,39 +240,35 @@ html[data-theme='stained-glass'] .sv-taskboard,
 html[data-theme='stained-glass'] .sv-stage,
 html[data-theme='stained-glass'] .sv-task-stage { background: transparent; }
 
-/* ============ 任务台（ATTACH-1 观感批，2026-11-03） ============
-   此前任务台在彩窗主题里几乎没有主题化：详情区的顶段带仍是**默认主题的红黑条**
-   （--sv-top-stripe 在彩窗令牌里沿用了默认值），sticky 表头与侧栏底部三按钮也全部
-   沿用默认令牌。这三处与周围「石室与光」不同源，是实测能一眼看出的不一致。
-
-   段带为什么不能用拼片：.sv-task-detail 属**内容层**，拼片铺上去文字必跨铅条
-   （stainedGlassCss.test.ts 第 3 条机检）。这里只用纯色 + 渐变。 */
+/* ============ 任务台（三色段带 + 实色玻璃表头 + 暗石斜纹审批门控） ============ */
 html[data-theme='stained-glass'] .sv-task-detail {
-  /* 红宝石 → 金 → 蓝宝石：与侧栏窗楣同一套三色，长度按内容层的克制尺度缩短 */
   background-image: linear-gradient(90deg,
-    var(--kg-ruby) 0 44px,
-    var(--kg-gold) 44px 58px,
-    var(--kg-sapphire) 58px 76px,
-    transparent 76px);
+    var(--kg-ruby) 0 54px,
+    var(--kg-gold) 54px 76px,
+    var(--kg-sapphire) 76px 112px,
+    transparent 112px);
 }
-
-/* 常驻表头：实色玻璃 + 底部金线（与侧栏「窗台」同族）。
-   背景必须是实色——sticky 元素透出下面是内容层的可读性问题，不是审美问题。 */
 html[data-theme='stained-glass'] .sv-task-sticky {
   background-color: var(--kg-glass);
-  border-bottom-color: rgba(150, 120, 72, 0.42);
+  border-bottom-color: rgba(150, 120, 72, 0.44);
 }
-
-/* 侧栏底部三按钮：与「窗台」同族。
-   注意「综合设置」是 .sv-btn.primary——它的底色来自 panels.css 的**简写**
-   `background: var(--sv-ink)`，主题这里若只写 background-color 会被简写覆盖
-   （实测仍是纯黑 rgb(34,27,39)）。故用 background-color + background-image: none
-   把简写的两层分别钉住，而不是靠提特异性。 */
+html[data-theme='stained-glass'] .sv-task-approve {
+  border-color: var(--kg-lead);
+  background:
+    linear-gradient(rgba(253, 249, 239, 0.90), rgba(253, 249, 239, 0.90)) padding-box,
+    repeating-linear-gradient(-45deg, #16111d 0 5px, #dda534 5px 10px) border-box;
+}
+html[data-theme='stained-glass'] .sv-task-step {
+  background-color: rgba(253, 249, 239, 0.80);
+  border-color: rgba(138, 108, 60, 0.34);
+}
 html[data-theme='stained-glass'] .sv-side-foot {
-  border-top-color: rgba(150, 120, 72, 0.42);
+  border-top-color: rgba(150, 120, 72, 0.48);
+  background-color: rgba(218, 209, 190, 0.96);
 }
 html[data-theme='stained-glass'] .sv-side-foot .sv-btn:not(.primary) {
-  border-color: rgba(120, 100, 72, 0.42);
+  border-color: rgba(120, 100, 72, 0.44);
+  background-color: #f6f0e0;
   color: var(--kg-ink-soft);
 }
 html[data-theme='stained-glass'] .sv-side-foot .sv-btn:not(.primary):hover {
@@ -334,166 +276,159 @@ html[data-theme='stained-glass'] .sv-side-foot .sv-btn:not(.primary):hover {
   color: var(--kg-ink);
 }
 
-/* ============ 石梁上的文字：顶栏/侧栏头是近黑，里面的深色文字必须翻成暖白 ============
-   这条不能省：顶栏从「半透明深蓝」改为「近黑石梁」后，token 卡片、开关标签等
-   原本落在浅底上的深色文字会直接压成 1.2~2.9:1（2026-11-02 实测抓到 6 处）。 */
+/* ============ 石梁文字反白与顶栏/提示条对比守恒 ============ */
 html[data-theme='stained-glass'] .sv-topbar,
 html[data-theme='stained-glass'] .sv-topbar *,
 html[data-theme='stained-glass'] .sv-side-head,
 html[data-theme='stained-glass'] .sv-side-head * {
-  color: #f0e8d6;
+  color: #f2ead8;
 }
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub,
-html[data-theme='stained-glass'] .sv-side-head .sv-conn { color: rgba(240, 232, 214, 0.62); }
-/* token 卡片：改成「暗玻璃内嵌格」，数字用暖白、标签用半透明暖白。
-   只在侧栏头出现——顶栏用的是 .sv-topbar-stat，历史那条 .sv-topbar .sv-token-cell
-   是死选择器（该类只在 SidebarTop 里），已于 GLASS-PANE-1 删除。 */
+html[data-theme='stained-glass'] .sv-side-head .sv-conn { color: rgba(242, 234, 216, 0.84); }
+html[data-theme='stained-glass'] .sv-side-head .sv-conn-action { color: #f6b8c4; }
+html[data-theme='stained-glass'] .sv-side-head .sv-conn-action:hover { color: var(--kg-gold-lit); }
+html[data-theme='stained-glass'] .sv-topbar .sv-task-sse-badge {
+  background-color: rgba(132, 26, 51, 0.92);
+  border-color: var(--kg-gold);
+  color: #fbf4e2;
+}
+html[data-theme='stained-glass'] .sv-side-head .sv-tokens { background-color: rgba(255, 248, 232, 0.04); border-color: rgba(208, 174, 108, 0.30); }
 html[data-theme='stained-glass'] .sv-side-head .sv-token-cell {
   background-color: rgba(255, 248, 232, 0.06);
-  border-color: rgba(200, 168, 106, 0.30);
+  border-color: rgba(208, 174, 108, 0.30);
 }
 html[data-theme='stained-glass'] .sv-side-head .sv-token-cell b { color: #fbf4e2; }
-html[data-theme='stained-glass'] .sv-side-head .sv-token-cell span { color: rgba(240, 232, 214, 0.66); }
-/* 顶栏开关标签与 toggle 轨道 */
-html[data-theme='stained-glass'] .sv-topbar .toggle-label { color: rgba(240, 232, 214, 0.82); }
-html[data-theme='stained-glass'] .sv-topbar .toggle-track { background: rgba(240, 232, 214, 0.20); }
-html[data-theme='stained-glass'] .sv-topbar .toggle-track.on { background: var(--kg-gold); }
-html[data-theme='stained-glass'] .sv-topbar .toggle-thumb { background: #f6efdd; }
-/* 顶栏按钮统一翻成暖白描边 */
-html[data-theme='stained-glass'] .sv-topbar .sv-btn.ghost,
-html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn {
-  color: #efe7d5;
-  border-color: rgba(240, 232, 214, 0.36);
-  background: transparent;
+html[data-theme='stained-glass'] .sv-side-head .sv-token-cell span { color: rgba(242, 234, 216, 0.76); }
+html[data-theme='stained-glass'] .sv-topbar .sv-render-toggle-v2 .toggle-label,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-render .sv-topbar-js { color: #fff8e6; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-render .sv-topbar-js:hover:not(:disabled) { color: var(--kg-gold-lit); }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-render .sv-topbar-js-dot {
+  background: rgba(242, 234, 216, 0.45);
+  border: 1px solid rgba(224, 186, 110, 0.62);
 }
-html[data-theme='stained-glass'] .sv-topbar .sv-btn.ghost:hover:not(:disabled),
-html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn:hover {
-  background: rgba(240, 232, 214, 0.12);
-  border-color: var(--kg-gold);
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-render .sv-topbar-js-dot.on { background: var(--kg-gold-lit); }
+html[data-theme='stained-glass'] .sv-topbar .sv-render-toggle-v2 .toggle-track {
+  background: rgba(7, 11, 26, 0.72);
+  border: 1px solid rgba(224, 186, 110, 0.56);
 }
-/* 顶栏里的浅底控件（会话选择/模型下拉）保持浅底深字，别被上面的暖白规则带走 */
+html[data-theme='stained-glass'] .sv-topbar .sv-render-toggle-v2 .toggle-track.on {
+  background: var(--kg-ruby-lit);
+  border-color: var(--kg-gold-lit);
+}
+html[data-theme='stained-glass'] .sv-topbar .sv-render-toggle-v2 .toggle-thumb {
+  top: 1px;
+  left: 1px;
+  background: rgba(244, 232, 204, 0.86);
+}
+html[data-theme='stained-glass'] .sv-topbar .sv-render-toggle-v2 .toggle-track.on .toggle-thumb { background: #fffcf2; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-btn.ghost,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-icon-btn,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-btn {
+  color: #fff8e6;
+  border: 1px solid rgba(224, 186, 110, 0.52);
+  background-color: rgba(9, 14, 32, 0.86);
+}
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-btn.ghost:hover:not(:disabled),
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-icon-btn:hover,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-btn:hover {
+  background-color: rgba(240, 232, 214, 0.16);
+  border-color: var(--kg-gold-lit);
+  color: #fffdf5;
+}
 html[data-theme='stained-glass'] .sv-topbar .sv-session-select,
 html[data-theme='stained-glass'] .sv-topbar select,
 html[data-theme='stained-glass'] .sv-topbar option {
   background-color: #f8f2e2;
   color: var(--kg-ink);
 }
-/* 窄屏溢出菜单：基础样式给的是白底(--sv-white #fdf8ec)，而上面那条 `.sv-topbar *`
-   已经把文字刷成暖白 #f0e8d6 —— 落在一起只有 1.15:1。这是 GLASS-PANE-1 修掉的
-   真实缺陷（<1280px 时统计与渲染开关全收进这个常驻入口，风险面不小）。
-   改成浮起的暗玻璃卡片，与石梁同族。 */
+html[data-theme='stained-glass'] .sv-topbar .sv-session-select { max-width: 196px; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-menu {
-  background-color: rgba(14, 11, 20, 0.98);
-  border: 1px solid rgba(150, 120, 72, 0.42);
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 246, 226, 0.10);
+  background-color: rgba(12, 10, 20, 0.98);
+  border: 1px solid rgba(196, 156, 72, 0.48);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 246, 226, 0.12);
 }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-title {
-  color: rgba(240, 232, 214, 0.58);
-  border-bottom-color: rgba(200, 168, 106, 0.24);
+  color: rgba(240, 232, 214, 0.66);
+  border-bottom-color: rgba(208, 174, 108, 0.24);
 }
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item {
-  color: #f0e8d6;
-}
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item b {
-  color: var(--kg-gold-lit);
-}
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item:hover {
-  background: rgba(240, 232, 214, 0.10);
-}
-/* 菜单里的统计格是 2 列网格，垫底会变成「盒中盒」，这里回退成裸格 */
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats-menu {
-  background-color: transparent;
-  border: 0;
-  box-shadow: none;
-}
-html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats-menu .sv-topbar-stat {
-  border-color: rgba(200, 168, 106, 0.20);
-}
-/* 提示条（渲染引导 / 数据目录分叉）：基础样式是「浅蓝底 + 深蓝字」，
-   在默认纸面主题下成立；但彩窗主题的层 0 是近黑石室，而提示条底色只有
-   0.06 的蓝，合成后仍是近黑 —— 深蓝字压上去只有 1.87:1（GLASS-PANE-1 实测）。
-   改成「暗玻璃底 + 暖白金线」，与石梁同族。 */
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item { color: #f2ead8; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item b { color: var(--kg-gold-lit); }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-item:hover { background: rgba(240, 232, 214, 0.10); }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats-menu { background-color: transparent; border: 0; box-shadow: none; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats-menu .sv-topbar-stat { border-color: rgba(208, 174, 108, 0.20); }
+
 html[data-theme='stained-glass'] .sv-render-hint {
-  color: #f0e8d6;
-  background-color: rgba(9, 14, 32, 0.72);
+  color: #f2ead8;
+  background-color: rgba(9, 14, 32, 0.78);
   border-bottom-color: var(--kg-gold);
 }
-html[data-theme='stained-glass'] .sv-render-hint .sv-render-hint-text { color: #f0e8d6; }
-html[data-theme='stained-glass'] .sv-render-hint .sv-btn.ghost {
-  color: #efe7d5;
-  border-color: rgba(240, 232, 214, 0.36);
+html[data-theme='stained-glass'] .sv-global-error {
+  color: #f8efe2;
+  background-color: rgba(54, 12, 22, 0.94);
+  border-bottom-color: var(--kg-ruby-lit);
 }
-html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn {
-  /* 基础样式给的是白底(--sv-white)，配上面翻成的暖白字只有 1.16:1。
-     提示条现在是暗玻璃，关闭键也必须是透明的暗底。 */
-  color: #f0e8d6;
-  background: transparent;
-  border-color: rgba(240, 232, 214, 0.36);
-}
-html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn:hover {
-  background: rgba(240, 232, 214, 0.14);
-  border-color: var(--kg-gold);
-}
-
-/* 移动端抽屉的关闭键也在侧栏头里（暗底），必须同色系；
-   旧版有这条、重写时漏掉，2026-11-02 移动端实测 1.15:1。 */
+html[data-theme='stained-glass'] .sv-render-hint .sv-render-hint-text { color: #f2ead8; }
+html[data-theme='stained-glass'] .sv-render-hint .sv-btn.ghost,
+html[data-theme='stained-glass'] .sv-global-error .sv-btn.ghost { color: #f2ead8; border-color: rgba(240, 232, 214, 0.42); }
+html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn,
+html[data-theme='stained-glass'] .sv-global-error .sv-icon-btn { color: #f2ead8; background: transparent; border-color: rgba(240, 232, 214, 0.36); }
+html[data-theme='stained-glass'] .sv-render-hint .sv-icon-btn:hover,
+html[data-theme='stained-glass'] .sv-global-error .sv-icon-btn:hover { background: rgba(240, 232, 214, 0.14); border-color: var(--kg-gold); }
 html[data-theme='stained-glass'] .sv-side-head .sv-sidebar-close,
-html[data-theme='stained-glass'] .sv-sidebar-close {
-  color: #f0e8d6;
-  border-color: rgba(240, 232, 214, 0.36);
-  /* 背景必须一起改：mobile.css 给的是 `background: var(--sv-white)`，在彩窗令牌下是
-     近白 #fdf8ec。只翻 color 会让暖白字压在近白底上——2026-11-03 窄视口实测 1.15:1。
-     用简写 `background` 与基础样式同构（长写会留下 background-image 未清）。 */
-  background: transparent;
-}
+html[data-theme='stained-glass'] .sv-sidebar-close { color: #f2ead8; border-color: rgba(240, 232, 214, 0.38); background: transparent; }
 html[data-theme='stained-glass'] .sv-sidebar-close:hover { background: rgba(240, 232, 214, 0.12); }
 html[data-theme='stained-glass'] .sv-topbar :focus-visible,
 html[data-theme='stained-glass'] .sv-side-head :focus-visible { outline-color: var(--kg-gold-lit); }
 
-/* ============ 消息气泡：长读的核心区 ============ */
-/* 自定义内容和任务记录保留玻璃面；普通角色台词直接排在纸面上。 */
+/* ============ 消息与长读区（背光暖象牙素玻璃 + 钴蓝琉璃签） ============ */
 html[data-theme='stained-glass'] .sv-msg.assistant .sv-msg-bubble:not(.sv-chat-prose) {
-  border: 1px solid rgba(120, 100, 72, 0.30);
-  border-top-color: rgba(140, 44, 66, 0.55);
-  background-color: rgba(252, 248, 238, 0.90);
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.42), transparent 14%),
-    linear-gradient(180deg, rgba(255, 253, 246, 0.50) 0%, rgba(248, 243, 231, 0.35) 100%);
-  background-size: 100% 100%, 100% 100%;
-  background-repeat: no-repeat;
-  box-shadow:
-    0 1px 2px rgba(90, 72, 48, 0.06),
-    0 4px 14px rgba(90, 72, 48, 0.05),
-    inset 0 1px 0 rgba(255, 255, 252, 0.85);
+  border: 1px solid rgba(138, 108, 60, 0.32);
+  border-top: 2px solid var(--kg-ruby);
+  background-color: rgba(253, 249, 239, 0.90);
+  box-shadow: 0 2px 12px rgba(90, 72, 48, 0.06), inset 0 1px 0 rgba(255, 255, 252, 0.85);
   color: var(--kg-ink);
 }
-html[data-theme='stained-glass'] .sv-msg.user .sv-chat-reply { --chat-reply-accent: var(--sv-blue); }
-/* 任务指令：继续使用钴蓝玻璃。 */
+html[data-theme='stained-glass'] .sv-msg.user .sv-chat-reply {
+  --chat-reply-accent: var(--kg-gold);
+  background-color: #143266;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 46%),
+    radial-gradient(120% 150% at 50% -40%, rgba(146, 190, 255, 0.28), transparent 64%);
+  border: 1px solid var(--kg-lead);
+  border-inline-end: 3px solid var(--kg-gold-lit);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(216, 180, 108, 0.36);
+  color: #fbf4e2;
+}
 html[data-theme='stained-glass'] .sv-task-msg-row .sv-msg.user .sv-msg-bubble {
   border: 1px solid var(--kg-lead);
-  background-color: #17356b;
+  background-color: #143266;
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.13), transparent 42%),
-    radial-gradient(120% 150% at 50% -40%, rgba(150, 190, 255, 0.30), transparent 62%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 44%),
+    radial-gradient(120% 150% at 50% -40%, rgba(146, 190, 255, 0.28), transparent 62%);
   background-size: 100% 100%, 100% 100%;
   background-repeat: no-repeat;
-  color: #f5f0e2;
-  box-shadow:
-    0 2px 10px rgba(0, 0, 0, 0.28),
-    inset 0 0 0 1px rgba(200, 162, 100, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #fbf4e2;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(216, 180, 108, 0.30);
 }
-
 html[data-theme='stained-glass'] .sv-msg.system .sv-msg-bubble {
-  border: 1px solid rgba(120, 100, 72, 0.28);
-  border-left: 2px solid var(--kg-gold);
+  border: 1px solid rgba(138, 108, 60, 0.30);
+  border-left: 3px solid var(--kg-gold);
   background-color: rgba(248, 242, 228, 0.92);
   background-image: none;
 }
-
-/* 任务记录与自定义内容沿用彩窗原有字面；两种角色消息的阅读字阶归组件。 */
+html[data-theme='stained-glass'] .sv-avatar.char {
+  background-color: var(--kg-sapphire);
+  border-top-color: var(--kg-gold-lit);
+  box-shadow: inset 0 0 0 1px rgba(224, 184, 102, 0.52);
+}
+html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md blockquote {
+  border-left-color: var(--kg-ruby);
+  background-color: rgba(253, 249, 239, 0.84);
+}
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md:where(:not(.sv-chat-prose, .sv-chat-reply)) {
   font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
   font-size: 14.5px;
@@ -503,154 +438,116 @@ html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md:where(:not(.sv-chat-pr
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md h1,
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md h2,
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md h3,
-html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md strong {
-  color: #1a1420;
-  font-weight: 700;
-}
-/* 代码块：嵌在窗上的小暗窗 */
+html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md strong { color: #1a1420; font-weight: 700; }
 html[data-theme='stained-glass'] .sv-msg-bubble.sv-msg-md pre {
-  background-color: #12182c;
-  border: 1px solid rgba(120, 100, 72, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  color: #d8e2f0;
+  background-color: #10172b;
+  border: 1px solid var(--kg-lead);
+  box-shadow: inset 0 0 0 1px rgba(196, 156, 72, 0.30);
+  color: #dce6f5;
 }
 
-/* ============ 空态：排版是「惊艳」的真正基础 ============ */
+/* ============ 空态排版与玫瑰窗石雕圆龛 ============ */
 html[data-theme='stained-glass'] .sv-start-kicker {
-  letter-spacing: 0.26em;
+  letter-spacing: 0.24em;
   font-size: var(--text-xs);
   font-weight: 700;
   color: var(--kg-ink-faint);
   text-transform: uppercase;
 }
-/* 菱形标记：真正的红宝石色，且大到能被看见 */
 html[data-theme='stained-glass'] .sv-start-kicker .sq,
 html[data-theme='stained-glass'] .sv-task-start-kicker .sq {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   background: var(--kg-ruby-lit);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 2px rgba(120, 26, 48, 0.4);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.60);
   transform: rotate(45deg);
   margin-right: 10px;
 }
-/* 两栏构图：拉宽以消除右侧空洞。
-   ⚠ 列定义必须写在 .sv-start-grid / .sv-task-start-grid 上——.sv-start 本身不是
-   grid 容器，2026-11-02 的写法把 grid-template-columns 与 gap 打在 .sv-start 上，
-   4 处声明全部空转（GLASS-PANE-1 修）。
-   间距与左右边距都放大一档：内容贴着画布中缝时，两侧的留白就读作「挤在一起」；
-   拉开之后，留白是内容周围的呼吸区，不是边角废料。 */
+html[data-theme='stained-glass'] .sv-start-name {
+  background: none;
+  color: var(--kg-ruby);
+  border-bottom: 2px solid var(--kg-gold);
+  padding: 0;
+}
 html[data-theme='stained-glass'] .sv-start,
 html[data-theme='stained-glass'] .sv-task-start {
-  max-width: none;
-  margin-top: clamp(16px, 3.2vh, 40px);
-  border-top-color: rgba(40, 32, 26, 0.20);
+  max-width: 1240px;
+  margin-top: clamp(20px, 3.5vh, 44px);
+  border-top-color: rgba(138, 108, 60, 0.44);
   box-shadow: none;
 }
 html[data-theme='stained-glass'] .sv-start-grid,
 html[data-theme='stained-glass'] .sv-task-start-grid {
-  grid-template-columns: minmax(0, 1.38fr) minmax(250px, 1fr);
-  gap: 108px;
+  grid-template-columns: minmax(0, 1.24fr) minmax(340px, 0.88fr);
+  gap: clamp(48px, 5.5vw, 88px);
   align-items: start;
 }
-html[data-theme='stained-glass'] .sv-start-copy { padding-top: 8px; min-width: 0; }
-
-/* 留白治理：内容只占画布上半部、下方空一大片，是「没做完」的观感。
-   解法不是塞装饰条，而是让版式**纵向撑满、按阅读节奏分散**。
-
-   **2026-11-03（UIPOL-4）**：基础节奏（步骤表→模式清单、清单→页脚的间隔）已下沉到
-   组件 scoped，两个主题共用。彩窗**额外**保留两条：本主题的版心是满幅画布、
-   可用高度比默认主题多约一倍，故两栏在容器内撑满并把模式清单/页脚压到两端
-   （`margin-top: auto`）。默认主题不能用 auto——内容只占容器一半，
-   推到两端会出现 440px 空缝（实测，见 TaskBoardEmpty.vue 注释）。 */
+html[data-theme='stained-glass'] .sv-start-copy { padding-top: 8px; min-width: 0; display: flex; flex-direction: column; padding-bottom: 8px; }
 html[data-theme='stained-glass'] .sv-task-start,
-html[data-theme='stained-glass'] .sv-task-start-grid {
-  height: 100%;
-}
+html[data-theme='stained-glass'] .sv-task-start-grid { min-height: min(100%, 560px); }
 html[data-theme='stained-glass'] .sv-task-start-grid { align-items: stretch; }
-html[data-theme='stained-glass'] .sv-task-start-copy {
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 8px;
-}
-/* 说明簇（kicker/title/desc）作为一组固定在顶部；步骤表之后留白再展开 */
-html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-steps {
-  margin-top: clamp(24px, 4.5vh, 56px);
-}
-html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-modes {
-  margin-top: auto;
-}
-html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-actions {
-  margin-top: clamp(16px, 2.4vh, 28px);
-}
+html[data-theme='stained-glass'] .sv-task-start-copy { display: flex; flex-direction: column; padding-bottom: 8px; }
+html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-modes { margin-top: auto; }
+html[data-theme='stained-glass'] .sv-task-start-copy > .sv-task-start-actions { margin-top: clamp(16px, 2.4vh, 28px); }
+html[data-theme='stained-glass'] .sv-task-start-spec { display: flex; flex-direction: column; }
+html[data-theme='stained-glass'] .sv-task-start-spec-foot { margin-top: auto; padding-bottom: 8px; }
+html[data-theme='stained-glass'] .sv-start-copy > .sv-start-meta { margin-top: auto; }
+html[data-theme='stained-glass'] .sv-start-copy > .sv-start-actions { margin-top: clamp(16px, 2.4vh, 28px); }
+html[data-theme='stained-glass'] .sv-start { min-height: min(100%, 620px); }
+html[data-theme='stained-glass'] .sv-start-cast,
 html[data-theme='stained-glass'] .sv-task-start-spec {
-  display: flex;
-  flex-direction: column;
+  border-left: 1px solid rgba(138, 108, 60, 0.36);
+  padding-left: clamp(28px, 3.2vw, 44px);
 }
-html[data-theme='stained-glass'] .sv-task-start-spec-foot {
-  margin-top: auto;
-  padding-bottom: 8px;
+html[data-theme='stained-glass'] .sv-task-start-mode.active {
+  background-color: var(--kg-sapphire);
+  border-color: var(--kg-lead);
+  color: #fbf4e2;
+  box-shadow: inset 0 -2px 0 var(--kg-gold-lit);
 }
-/* 聊天空态：字段表与按钮之间留白，标题簇保持紧凑 */
-html[data-theme='stained-glass'] .sv-start-copy {
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 8px;
-}
-html[data-theme='stained-glass'] .sv-start-copy > .sv-start-meta {
-  margin-top: auto;
-}
-html[data-theme='stained-glass'] .sv-start-copy > .sv-start-actions {
-  margin-top: clamp(16px, 2.4vh, 28px);
-}
-html[data-theme='stained-glass'] .sv-start {
-  min-height: min(100%, 640px);
-}
-html[data-theme='stained-glass'] .sv-start-cast {
-  border-left: 1px solid rgba(120, 100, 72, 0.22);
-  padding-left: 40px;
-  margin-top: -4px;
-}
-/* 空态右栏不再顶一条拼片装饰带：用户裁定「装饰条太丑」。
-   拼片只保留在确实承担结构语义的地方（顶栏窗楣、选中态、主按钮）。
-   右栏回到纯排版，靠玫瑰窗承担焦点。 */
-/* 空态不再有玻璃芯 */
 html[data-theme='stained-glass'] .sv-start-copy,
 html[data-theme='stained-glass'] .sv-start-cast,
 html[data-theme='stained-glass'] .sv-task-start-copy,
-html[data-theme='stained-glass'] .sv-task-start-spec {
-  background: transparent;
-  box-shadow: none;
-}
-/* 字段表：铭牌式 */
+html[data-theme='stained-glass'] .sv-task-start-spec { background: transparent; box-shadow: none; }
 html[data-theme='stained-glass'] .sv-start dl { font-family: "Noto Serif SC", serif; }
-html[data-theme='stained-glass'] .sv-start dl dt {
-  font-size: var(--text-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--kg-ink-faint);
-  font-weight: 600;
-  padding-bottom: 7px;
-}
-html[data-theme='stained-glass'] .sv-start dl dd {
-  font-size: 13.5px;
-  color: #2b2430;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-html[data-theme='stained-glass'] .sv-start dl > div {
-  border-top: 1px solid rgba(120, 100, 72, 0.24);
-}
-/* 角色索引的编号：像窗册页码 */
+html[data-theme='stained-glass'] .sv-start dl dt { font-size: var(--text-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--kg-ink-faint); font-weight: 600; padding-bottom: 7px; }
+html[data-theme='stained-glass'] .sv-start dl dd { font-size: 13.5px; color: #2b2430; font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-theme='stained-glass'] .sv-start dl > div { border-top: 1px solid rgba(138, 108, 60, 0.28); }
 html[data-theme='stained-glass'] .sv-start-cast-head,
-html[data-theme='stained-glass'] .sv-start-cast-count {
-  font-family: "Cinzel", serif;
-  letter-spacing: 0.20em;
-  font-size: var(--text-xs);
-  color: var(--kg-ink-faint);
+html[data-theme='stained-glass'] .sv-start-cast-count { font-family: "Cinzel", serif; letter-spacing: 0.20em; font-size: var(--text-xs); color: var(--kg-ink-faint); }
+
+/* 玫瑰窗石雕圆龛（居中完整绽放于右下呼吸留白，绝不遮挡角色索引卡） */
+html[data-theme='stained-glass'] .sv-start::before {
+  width: 164px;
+  height: 164px;
+  top: auto;
+  bottom: 20px;
+  right: 20px;
+  z-index: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: transparent;
+  background-image: var(--kg-rose);
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  opacity: 0.94;
+  box-shadow:
+    0 0 0 2px var(--kg-lead),
+    0 0 0 4px rgba(196, 156, 72, 0.66),
+    0 0 0 6px #181322,
+    0 0 0 7px var(--kg-lead),
+    0 12px 34px rgba(16, 40, 88, 0.36);
+  filter: none;
+  transform: none;
+}
+html[data-theme='stained-glass'] .sv-task-start::before,
+html[data-theme='stained-glass'] .sv-start::after { display: none; }
+@media (max-width: 1099px) {
+  html[data-theme='stained-glass'] .sv-start::before { display: none; }
 }
 
-/* ============ 彩色玻璃的三个合法位置 ============ */
-/* ① 模式拨杆选中态 */
+/* ============ 彩色玻璃的合法强调结构位 ============ */
 html[data-theme='stained-glass'] .sv-appmode button:not(.active),
 html[data-theme='stained-glass'] .sv-mode button:not(.active),
 html[data-theme='stained-glass'] .sv-auth-toggle button:not(.active) {
@@ -662,21 +559,19 @@ html[data-theme='stained-glass'] .sv-auth-toggle button:not(.active) {
 html[data-theme='stained-glass'] .sv-appmode button.active,
 html[data-theme='stained-glass'] .sv-mode button.active {
   background-color: var(--kg-sapphire);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 46%);
+  background-image: linear-gradient(180deg, rgba(255, 250, 236, 0.16), transparent 50%);
   background-size: 100% 100%;
   border-color: var(--kg-lead);
-  color: #f6f1e3;
+  color: #fbf4e2;
   font-family: "Noto Serif SC", serif;
   font-weight: 600;
-  box-shadow:
-    inset 0 0 0 1px rgba(198, 158, 96, 0.40),
-    0 1px 4px rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(224, 184, 102, 0.48), inset 0 -2px 0 var(--kg-gold-lit);
 }
 html[data-theme='stained-glass'] .sv-appmode button.active *,
-html[data-theme='stained-glass'] .sv-mode button.active * { color: #f6f1e3; }
+html[data-theme='stained-glass'] .sv-mode button.active * { color: #fbf4e2; }
 html[data-theme='stained-glass'] .sv-appmode button.active .sv-appmode-idx { color: var(--kg-gold-lit); }
 html[data-theme='stained-glass'] .sv-auth-toggle button.active {
-  background-color: #6f182a;
+  background-color: var(--kg-ruby);
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.15), transparent 46%);
   background-size: 100% 100%;
   border-color: var(--kg-lead);
@@ -685,103 +580,76 @@ html[data-theme='stained-glass'] .sv-auth-toggle button.active {
 }
 html[data-theme='stained-glass'] .sv-auth-toggle button.active * { color: #fdf7e8; }
 
-/* ② 角色卡选中态 */
 html[data-theme='stained-glass'] .sv-char-item,
 html[data-theme='stained-glass'] .sv-char-item:not(.active) {
   background-color: transparent;
   background-image: none;
-  border-color: transparent;
+  border-bottom-color: rgba(138, 108, 60, 0.24);
   box-shadow: none;
 }
-html[data-theme='stained-glass'] .sv-char-item:not(.active):hover {
-  background-color: rgba(255, 252, 244, 0.55);
-}
-/* 选中态 = 嵌着拼片的宝石玻璃。
-   同样用 multiply 把「浅底 + 黑铅条」的拼片染成深蓝玻璃，再叠柔光垫与光泽：
-   - 顶部天光：模拟光从窗顶斜射进来
-   - 底部内阴影：玻璃下缘被石框压暗，制造厚度
-   - inset 亮边：玻璃边缘的一圈镜面反光
-   拼片 SVG 自带不透明底，若不先染色就用，深底会被翻成浅底、白字掉到 1.x:1。 */
+html[data-theme='stained-glass'] .sv-char-item:not(.active):hover { background-color: rgba(255, 252, 244, 0.56); }
+
+/* 合法拼片位 ②：纯净发光沙特尔蓝宝石晶面选中卡 */
 html[data-theme='stained-glass'] .sv-char-item.active {
-  background-color: var(--kg-sapphire);
+  background-color: #102b5c;
   background-image:
-    /* 顶部天光（窗顶斜射） */
-    linear-gradient(180deg, rgba(255, 250, 236, 0.18) 0%, transparent 46%),
-    /* 左下柔光垫：保证兜底可读性 */
-    radial-gradient(ellipse 90% 120% at 40% 50%, rgba(10, 22, 50, 0.42), rgba(10, 22, 50, 0.20) 70%),
-    /* 染色层 */
-    linear-gradient(#4a68a8, #4a68a8),
-    /* 宝石内部的拼片 */
+    linear-gradient(180deg, rgba(255, 250, 236, 0.22) 0%, transparent 45%),
+    radial-gradient(ellipse 92% 130% at 38% 50%, rgba(8, 22, 54, 0.64), rgba(10, 26, 62, 0.34) 72%),
+    linear-gradient(#1c4ea6, #11316e),
     var(--kg-panes-band);
-  background-size: 100% 100%, 100% 100%, 100% 100%, auto 150%;
-  background-position: center, center, center, 78% 50%;
+  background-size: 100% 100%, 100% 100%, 100% 100%, auto 138%;
+  background-position: center, center, center, 18% 50%;
   background-repeat: no-repeat, no-repeat, no-repeat, repeat-x;
-  background-blend-mode: normal, normal, multiply, normal;
-  border-color: var(--kg-lead);
+  background-blend-mode: normal, normal, color, normal;
+  border-bottom-color: var(--kg-lead);
   box-shadow:
-    0 2px 10px rgba(0, 0, 0, 0.28),
-    /* 上缘镜面亮边 + 下缘压暗，玻璃厚度 */
-    inset 0 1px 0 rgba(255, 252, 242, 0.40),
-    inset 0 -10px 16px rgba(0, 0, 0, 0.34),
-    inset 0 0 0 1px rgba(200, 162, 100, 0.32);
+    inset 4px 0 0 var(--kg-gold-lit),
+    inset 0 1px 0 rgba(255, 252, 242, 0.46),
+    inset 0 -8px 14px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(230, 193, 116, 0.52);
 }
-/* 拼片上还要再加一层字晕：原型 5 实测 .sv-char-name 被拼片高亮块压过 */
 html[data-theme='stained-glass'] .sv-char-item.active .sv-char-name {
-  color: #f8f3e5;
-  text-shadow: 0 1px 3px rgba(4, 8, 20, 0.85);
+  color: #fff9eb;
+  text-shadow: 0 1px 3px rgba(4, 8, 20, 0.94);
 }
 html[data-theme='stained-glass'] .sv-char-item.active .sv-char-desc {
-  color: rgba(248, 243, 229, 0.72);
-  text-shadow: 0 1px 2px rgba(4, 8, 20, 0.78);
+  color: rgba(252, 246, 232, 0.84);
+  text-shadow: 0 1px 2px rgba(4, 8, 20, 0.88);
 }
 
-/* ③ 主按钮 = 酒红宝石玻璃（同一套四层结构，染色层改用亮酒红以保住底色） */
+/* 合法拼片位 ③：纯净发光圣礼拜堂红宝石晶面主行动键与发送舱 */
 html[data-theme='stained-glass'] .sv-btn.primary:not(:disabled),
 html[data-theme='stained-glass'] .sv-btn-send:not(:disabled) {
   background-color: var(--kg-ruby);
   background-image:
-    linear-gradient(180deg, rgba(255, 250, 236, 0.20) 0%, transparent 48%),
-    radial-gradient(ellipse 90% 130% at 42% 46%, rgba(40, 6, 14, 0.40), rgba(40, 6, 14, 0.18) 72%),
-    linear-gradient(#a8394f, #a8394f),
+    linear-gradient(180deg, rgba(255, 250, 236, 0.22) 0%, transparent 44%),
+    radial-gradient(ellipse 84% 120% at 50% 48%, rgba(110, 14, 36, 0.72), rgba(74, 10, 26, 0.44) 84%),
+    linear-gradient(#c62448, #8a132f),
     var(--kg-panes-band);
-  background-size: 100% 100%, 100% 100%, 100% 100%, auto 170%;
-  background-position: center, center, center, 72% 50%;
+  background-size: 100% 100%, 100% 100%, 100% 100%, auto 148%;
+  background-position: center, center, center, 28% 18%;
   background-repeat: no-repeat, no-repeat, no-repeat, repeat-x;
-  background-blend-mode: normal, normal, multiply, normal;
+  background-blend-mode: normal, normal, color, normal;
   border-color: var(--kg-lead);
-  color: #fdf7e8;
+  color: #fff8e8;
   font-family: "Noto Serif SC", serif;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.06em;
-  text-shadow: 0 1px 3px rgba(20, 3, 8, 0.75);
+  text-shadow: 0 1px 3px rgba(20, 3, 8, 0.92);
   box-shadow:
     0 2px 10px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 252, 242, 0.38),
-    inset 0 -8px 12px rgba(0, 0, 0, 0.30),
-    inset 0 0 0 1px rgba(206, 166, 100, 0.40);
+    inset 0 1px 0 rgba(255, 252, 242, 0.44),
+    inset 0 -8px 14px rgba(0, 0, 0, 0.32),
+    inset 0 0 0 1px rgba(230, 193, 116, 0.54);
 }
-/* 侧栏底部的主按钮（「综合设置」）。
-   为什么单独一条、且必须放在上面这条**之后**：
-   - 上面那条带 `:not(:disabled)`，特异性 (0,4,0)，与
-     `html[data-theme] .sv-side-foot .sv-btn.primary` 同档；同档时**源序后者胜**，
-     所以本规则必须写在它后面（写在前面时实测计算值仍是纯黑 rgb(34,27,39)）。
-   - 主题给它的是「窗台按钮」的小尺寸材质，不需要整块拼片（拼片只许顶栏/选中态/
-     主行动按钮三处，见 stainedGlassCss.test.ts 第 2 条），故显式抹掉拼片与多层渐变。 */
+/* 侧栏底部「综合设置」小窗台键：只写长写，绝不混用 background 简写 */
 html[data-theme='stained-glass'] .sv-side-foot .sv-btn.primary {
-  /* **只写长写、绝不与简写混用**：同一条规则里既写 `background: var(--kg-ruby)`
-     又写 `background-image: none` 时，浏览器无法在解析期求值 var()，会把简写降级成
-     一串空子属性（实测 CSSOM：background-color 为空、background-image: none），
-     结果整条规则等于没设底色。长写不涉及子属性展开，var() 在计算期照常求值。 */
   background-color: var(--kg-ruby);
   background-image: none;
   border-color: var(--kg-lead);
   color: #fdf7e8;
-  box-shadow: inset 0 1px 0 rgba(255, 252, 242, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 242, 0.30);
 }
-
-/* 禁用态主按钮：仍要是「一块玻璃」，但明确不可按。
-   注意不能用「背景与文字同色」的意外结果——任务模式「创建并执行」
-   曾被测出 1.41:1（不可读），这里显式给定可读的禁用配色。 */
 html[data-theme='stained-glass'] .sv-btn.primary:disabled,
 html[data-theme='stained-glass'] .sv-btn-send:disabled,
 html[data-theme='stained-glass'] .sv-task-new-submit:disabled {
@@ -793,185 +661,129 @@ html[data-theme='stained-glass'] .sv-task-new-submit:disabled {
   cursor: not-allowed;
 }
 
-/* ============ 玫瑰窗：空态的视觉焦点，但克制 ============ */
-html[data-theme='stained-glass'] .sv-start::before {
-  width: 108px;
-  height: 108px;
-  top: 250px;
-  right: 34px;
-  border: 0;
-  border-radius: 50%;
-  background-color: transparent;
-  background-image: var(--kg-rose);
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  opacity: 0.72;
-  box-shadow:
-    0 0 0 1px var(--kg-lead),
-    0 0 0 2px rgba(140, 112, 68, 0.34),
-    0 0 0 3px var(--kg-lead),
-    0 0 30px rgba(50, 88, 152, 0.20);
-  filter: none;
-  transform: none;
-}
-html[data-theme='stained-glass'] .sv-task-start::before { display: none; }
-html[data-theme='stained-glass'] .sv-start::after { display: none; }
-
-
-@media (max-width: 1099px) {
-  html[data-theme='stained-glass'] .sv-start::before { display: none; }
-}
-
-/* ============ 模态与设置：同族材质 ============ */
-html[data-theme='stained-glass'] .sv-modal {
-  background-color: rgba(236, 229, 214, 0.985);
+/* ============ 模态、确认框、音频键与设置浮窗（暗石鎏金梁，零拼片越界） ============ */
+html[data-theme='stained-glass'] .sv-modal,
+html[data-theme='stained-glass'] .kd-dialog-card {
+  background-color: rgba(236, 229, 213, 0.99);
   border: 0;
   box-shadow:
     0 0 0 1px var(--kg-lead),
-    0 0 0 2px rgba(146, 118, 72, 0.42),
-    0 0 0 4px #15101b,
-    0 40px 90px rgba(0, 0, 0, 0.88);
+    0 0 0 2px rgba(212, 174, 96, 0.62),
+    0 0 0 5px #16111f,
+    0 40px 92px rgba(0, 0, 0, 0.90);
 }
 html[data-theme='stained-glass'] .sv-modal-head,
-html[data-theme='stained-glass'] .sv-agent-panel-head {
-  background-color: #08060f;
-  background-image: linear-gradient(180deg, rgba(255, 240, 214, 0.06), transparent 44%);
-  background-size: 100% 100%;
-  border-bottom: 1px solid rgba(150, 120, 72, 0.32);
+html[data-theme='stained-glass'] .sv-agent-panel-head,
+html[data-theme='stained-glass'] .kd-dialog-head,
+html[data-theme='stained-glass'] .sv-audio-head {
+  background-color: #0a0812;
+  background-image:
+    linear-gradient(180deg, rgba(255, 244, 218, 0.10), transparent 48%),
+    radial-gradient(48% 140% at 22% 0%, rgba(44, 102, 206, 0.28), transparent 70%),
+    radial-gradient(36% 140% at 88% 0%, rgba(164, 34, 62, 0.22), transparent 72%);
+  background-size: 100% 100%, 100% 100%, 100% 100%;
+  border-bottom: 1px solid rgba(212, 174, 96, 0.56);
   box-shadow: none;
 }
+html[data-theme='stained-glass'] .sv-modal-head::after { background: var(--kg-gold-lit); }
 html[data-theme='stained-glass'] .sv-modal-head h2,
-html[data-theme='stained-glass'] .sv-modal-title {
-  font-family: "Noto Serif SC", serif;
-  letter-spacing: 0.10em;
-  color: #f2e9d4;
+html[data-theme='stained-glass'] .sv-modal-title,
+html[data-theme='stained-glass'] .kd-dialog-title { font-family: "Noto Serif SC", serif; letter-spacing: 0.10em; color: #fbf4e2; }
+html[data-theme='stained-glass'] .sv-hub-nav { background-color: rgba(214, 205, 188, 0.95); background-image: none; border-right: 1px solid rgba(138, 108, 60, 0.34); }
+html[data-theme='stained-glass'] .sv-hub-content { background-color: rgba(240, 234, 220, 0.97); background-image: none; }
+html[data-theme='stained-glass'] .sv-hub-context-bar { background-color: rgba(224, 216, 198, 0.96); border-bottom-color: rgba(138, 108, 60, 0.36); }
+html[data-theme='stained-glass'] .sv-hub-mode-switch .sv-btn-on { background-color: var(--kg-sapphire); border-color: var(--kg-lead); color: #fbf4e2; }
+html[data-theme='stained-glass'] .sv-hub-action-card { background-color: #f7f1e2; border-color: rgba(138, 108, 60, 0.40); }
+html[data-theme='stained-glass'] .sv-hub-action-card:hover { background-color: #fdf8ec; border-color: var(--kg-gold); }
+html[data-theme='stained-glass'] .sv-modal-foot,
+html[data-theme='stained-glass'] .kd-dialog-actions { background-color: rgba(220, 212, 195, 0.96); border-top: 1px solid rgba(138, 108, 60, 0.34); }
+html[data-theme='stained-glass'] .sv-hub-nav-item.active { background-color: var(--kg-sapphire); color: #fbf4e2; box-shadow: inset 4px 0 0 var(--kg-gold-lit); }
+html[data-theme='stained-glass'] .hub-sub-item:not(.active):hover { background-color: rgba(255, 252, 244, 0.56); border-color: rgba(182, 141, 56, 0.48); }
+html[data-theme='stained-glass'] .hub-sub-item.active { background-color: #f7f1e2; border-color: rgba(138, 108, 60, 0.44); box-shadow: inset 3px 0 0 var(--kg-ruby); }
+html[data-theme='stained-glass'] .kd-toast-item,
+html[data-theme='stained-glass'] .sv-audio-panel { background-color: rgba(248, 243, 231, 0.98); border-color: rgba(138, 108, 60, 0.56); color: var(--kg-ink); }
+html[data-theme='stained-glass'] .sv-audio-toggle {
+  background-color: #0b0914;
+  color: var(--kg-gold-lit);
+  border-color: rgba(212, 174, 96, 0.52);
 }
-html[data-theme='stained-glass'] .sv-hub-nav {
-  background-color: rgba(214, 205, 188, 0.94);
-  background-image: none;
-  border-right: 1px solid rgba(120, 100, 72, 0.26);
+html[data-theme='stained-glass'] .sv-audio-toggle:hover { background-color: var(--kg-ruby); border-color: var(--kg-gold-lit); color: #fff8e8; }
+@media (min-width: 768px) {
+  html[data-theme='stained-glass'] .sv-audio-toggle { right: 28px; bottom: 26px; }
+  html[data-theme='stained-glass'] .sv-audio-float { right: 28px; bottom: 26px; }
 }
-html[data-theme='stained-glass'] .sv-hub-content {
-  background-color: rgba(240, 234, 220, 0.96);
-  background-image: none;
+html[data-theme='stained-glass'] .sv-modal .sv-supreme,
+html[data-theme='stained-glass'] .sv-field-label .sv-supreme {
+  background-color: var(--kg-gold);
 }
-html[data-theme='stained-glass'] .sv-modal-foot {
-  background-color: rgba(220, 212, 195, 0.95);
-  border-top: 1px solid rgba(120, 100, 72, 0.30);
+html[data-theme='stained-glass'] .sv-input-console {
+  background-color: rgba(250, 245, 232, 0.96);
+  border-color: rgba(138, 108, 60, 0.56);
+  box-shadow: 0 3px 16px rgba(24, 16, 10, 0.14);
 }
-html[data-theme='stained-glass'] .sv-hub-nav-item.active,
-html[data-theme='stained-glass'] .hub-sub-item.active {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 44%);
-  background-size: 100% 100%;
+html[data-theme='stained-glass'] .sv-input-console::before {
+  background: var(--kg-gold);
 }
-/* 表单控件：玻璃内凹。
-   2026-11-03 起**合并了侧栏**：此前只覆盖 .sv-modal，侧栏的模式下拉 / 连接下拉 /
-   工作区输入框在彩窗主题下仍是近白底 rgb(253,248,236)，与周围素玻璃不同源。
-   合并成一份声明而不是复制一份——同样的材质写两遍是 gzip 余量（版权 533）里的白付。 */
-html[data-theme='stained-glass'] .sv-modal input[type='text'],
-html[data-theme='stained-glass'] .sv-modal input[type='password'],
-html[data-theme='stained-glass'] .sv-modal input[type='number'],
-html[data-theme='stained-glass'] .sv-modal select,
-html[data-theme='stained-glass'] .sv-modal textarea,
-html[data-theme='stained-glass'] .sv-sidebar select.sv-select,
+html[data-theme='stained-glass'] .sv-sup-lintel { display: none; }
+
+/* 单一「玻璃内凹」表单材质块（模态 + 侧栏 + 任务主发起台共用，严守 ATTACH-1 契约） */
+html[data-theme='stained-glass'] .sv-modal input.sv-input,
+html[data-theme='stained-glass'] .sv-modal textarea.sv-input,
+html[data-theme='stained-glass'] .sv-modal select.sv-select,
 html[data-theme='stained-glass'] .sv-sidebar input.sv-input,
-html[data-theme='stained-glass'] .sv-sidebar textarea.sv-input {
+html[data-theme='stained-glass'] .sv-sidebar textarea.sv-input,
+html[data-theme='stained-glass'] .sv-sidebar select.sv-select,
+html[data-theme='stained-glass'] .sv-task-empty input.sv-input,
+html[data-theme='stained-glass'] .sv-task-empty textarea.sv-input,
+html[data-theme='stained-glass'] .sv-task-empty select.sv-select,
+html[data-theme='stained-glass'] .kd-dialog-input {
   background-color: #faf5e8;
-  border-color: rgba(120, 100, 72, 0.34);
-  box-shadow: inset 0 1px 2px rgba(100, 80, 52, 0.06);
-  /* 显式给定深墨：侧栏头那条 `.sv-side-head * { color: #f0e8d6 }` 会把头内控件
-     文字刷成暖白，压在浅玻璃上只有约 1.2:1。侧栏正文区虽不在 side-head 内，
-     但把 color 写死可以让这条规则在两种挂载位置都安全。 */
+  border-color: rgba(120, 100, 72, 0.42);
   color: var(--kg-ink);
-}
-/* 分离面（Agent 抽屉） */
-html[data-theme='stained-glass'] .sv-agent-panel.open {
-  background-color: rgba(230, 222, 205, 0.985);
-  background-image:
-    radial-gradient(160% 110% at 50% -40%,
-      rgba(246, 240, 226, 0.95) 0%, rgba(226, 218, 200, 0.97) 56%, rgba(206, 196, 176, 0.98) 100%);
-  border: 0;
-  box-shadow:
-    0 0 0 1px var(--kg-lead),
-    0 0 0 2px rgba(130, 104, 64, 0.34),
-    0 0 0 4px #131019,
-    0 0 0 5px #040309,
-    0 26px 60px rgba(0, 0, 0, 0.78);
-}
-html[data-theme='stained-glass'] .sv-ctx-menu {
-  background-color: rgba(248, 243, 231, 0.98);
-  border-color: var(--kg-lead);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 1px 3px rgba(60, 44, 24, 0.08);
 }
 
-/* ============ 字标 ============ */
-html[data-theme='stained-glass'] .sv-brand h1,
-html[data-theme='stained-glass'] .sv-topbar-title { letter-spacing: 0.12em; }
-
-/* ============ 滚动条与选区 ============ */
-html[data-theme='stained-glass'] ::-webkit-scrollbar-thumb { background: #4a3f34; }
-html[data-theme='stained-glass'] ::-webkit-scrollbar-thumb:hover { background: var(--kg-gold); }
-html[data-theme='stained-glass'] ::selection {
-  background: rgba(168, 38, 66, 0.24);
-  color: var(--kg-ink);
-}
-
-/* 玻璃不需要纸面噪点：主题自身已有材质层次 */
-html[data-theme='stained-glass'] body::after { display: none; }
-
-/* ============ 移动端：不再靠不透明度承担主题 ============ */
+/* 移动端：保留顶部彩窗楣与暖象牙素玻璃，不挤占窄屏宽度 */
 @media (max-width: 767px) {
+  html[data-theme='stained-glass'] .sv-body { padding: 0; gap: 0; }
   html[data-theme='stained-glass'] .sv-sidebar,
-  html[data-theme='stained-glass'] .sv-agent-panel.open,
-  html[data-theme='stained-glass'] .sv-modal {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    /* 关键：不再抬到 .88（那会让拼片完全透不上来），改用 .93 的实玻璃 */
-    background-color: rgba(232, 225, 209, 0.96);
+  html[data-theme='stained-glass'] .sv-main { box-shadow: none; }
+  html[data-theme='stained-glass'] .sv-start-grid,
+  html[data-theme='stained-glass'] .sv-task-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  html[data-theme='stained-glass'] .sv-start-cast,
+  html[data-theme='stained-glass'] .sv-task-start-spec { border-left: 0; padding-left: 0; margin-top: 0; }
+  html[data-theme='stained-glass'] .sv-topbar {
+    box-shadow: inset 0 -1px 0 rgba(212, 174, 96, 0.44), 0 2px 10px rgba(0, 0, 0, 0.32);
   }
-  html[data-theme='stained-glass'] .sv-main {
-    background-color: var(--kg-glass);
-  }
-  html[data-theme='stained-glass'] .sv-mobile-nav {
-    background-color: #08060f;
-    background-image: linear-gradient(180deg, rgba(255, 240, 214, 0.06), transparent 40%);
-    border-top: 1px solid rgba(150, 120, 72, 0.42);
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate {
+    margin-left: 0;
+    padding: 0;
+    background-color: transparent;
+    border: 0;
     box-shadow: none;
   }
-  html[data-theme='stained-glass'] .sv-mobile-nav-item { color: rgba(226, 214, 190, 0.60); }
-  html[data-theme='stained-glass'] .sv-mobile-nav-item.active { color: var(--kg-gold-lit); }
-  /* 令牌是行内样式（--bw:3px），媒体查询改不动，这里直接约束边框宽度 */
-  html[data-theme='stained-glass'] .sv-mode,
-  html[data-theme='stained-glass'] .sv-auth-toggle { border-width: 2px; }
-  /* 窄屏收窄两栏 → 单栏，避免标题挤压（同样必须打在真正的 grid 容器上） */
-  html[data-theme='stained-glass'] .sv-start-grid,
-  html[data-theme='stained-glass'] .sv-task-start-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 36px;
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub { display: none; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-drawer-btn { color: #fff8e6; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-mobile-sub { color: #e2d5b8; white-space: nowrap; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-mobile-session-select {
+    background-color: transparent;
+    color: #f8edd5;
   }
-  html[data-theme='stained-glass'] .sv-start-cast {
-    border-left: 0;
-    border-top: 1px solid rgba(120, 100, 72, 0.22);
-    padding-left: 0;
-    padding-top: 22px;
-    margin-top: 0;
+  html[data-theme='stained-glass'] .sv-mobile-nav {
+    background-color: #090710;
+    border-top: 1px solid rgba(196, 156, 72, 0.48);
+    box-shadow: none;
   }
-  /* 单栏时装饰带变成列表上方的整宽横带，高度收一档免得把内容推太低 */
-  html[data-theme='stained-glass'] .sv-start-cast::before {
-    height: 44px;
-    margin-bottom: 14px;
+  html[data-theme='stained-glass'] .sv-mobile-nav-item { color: rgba(242, 234, 216, 0.78); }
+  html[data-theme='stained-glass'] .sv-mobile-nav-item.active {
+    background-color: rgba(20, 54, 110, 0.56);
+    color: var(--kg-gold-lit);
+    box-shadow: inset 0 2px 0 var(--kg-gold-lit);
   }
-}
-
-/* ============ 低档：保留材质，去掉最贵的合成 ============ */
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-modal,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-hub-nav,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-main,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-sidebar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-agent-panel.open,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-inputbar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-input-toolbar,
-html[data-perf-tier='low'][data-theme='stained-glass'] .sv-hub-content {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-icon-btn,
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-btn {
+    color: #fff8e6;
+    background-color: rgba(9, 14, 32, 0.86);
+    border: 1px solid rgba(224, 186, 110, 0.54);
+  }
 }

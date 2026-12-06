@@ -5,7 +5,7 @@ import App from './App.vue';
 import { installGlobalErrorHandlers } from './globalErrorHandlers';
 import { installInputModality } from './inputModality';
 import { announceUiReady, initTheme, installThemeApi, preloadTheme } from './theme/registry';
-import { applyPerfTier, resolvePerfTier } from './visual/perfTier';
+import { installPerfTierSync } from './visual/perfTier';
 import { useUiPrefsStore } from './stores/uiPrefs';
 // 展示字体(拉丁字标/数字用,本地打包离线可用)
 import '@fontsource/archivo-black';
@@ -19,13 +19,19 @@ app.use(pinia);
 // 尽早安装(首帧即有标记能力),无标记时行为与现状逐字一致。
 installInputModality();
 
-// 性能档位:首帧前写 html[data-perf-tier],主题 CSS 与 WebGL 共用同一判定。
-const perfTier = resolvePerfTier({
+// 性能档位(GLASS-C1):首帧前写 html[data-perf-tier],并监听窄屏→宽屏切换自动重算。
+const { tier: perfTier } = installPerfTierSync(document.documentElement, {
   cores: navigator.hardwareConcurrency,
   deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
-  mobile: typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches,
 });
-applyPerfTier(document.documentElement, perfTier);
+
+// 恢复默认主题的色彩浓度偏好(缺省为 V4「樱宣构成」;兼容旧柔樱版画与纯红黑墨)。
+try {
+  const stage = localStorage.getItem('kedai.sakuraStage');
+  if (stage === 'sakura' || stage === 'mono') {
+    document.documentElement.dataset.sakuraStage = stage;
+  }
+} catch { /* 隐私模式忽略 */ }
 
 // 主题插件:对外暴露 window.KedaiUI,并在首帧前同步应用已保存的主题令牌。
 // 主题 CSS/字体 chunk 只在该主题首次激活时按需加载(不膨胀首屏)。

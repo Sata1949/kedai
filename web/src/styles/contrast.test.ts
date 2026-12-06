@@ -94,7 +94,8 @@ describe('UIP-10 令牌级小字对比度契约(WCAG AA ≥ 4.5:1)', () => {
       ['./shell.css', '.sv-auth-toggle button.active', 'background', '--sv-white'],
       ['./panels.css', '.sv-btn.primary:hover:not(:disabled)', 'background', '--sv-white'],
       ['../components/ChatInput.vue', '.sv-auth-toggle button.active', 'background', '--sv-white'],
-      ['./mobile.css', '.sv-mobile-nav-item.active', 'color', '--sv-surface'],
+      // V4 机械底栏激活槽改为墨黑底(--sv-ink) + 象牙字(--sv-white),对比度 ~18:1
+      ['./mobile.css', '.sv-mobile-nav-item.active', 'color', '--sv-ink'],
     ];
     for (const [file, selector, property, other] of cases) {
       const css = readFileSync(new URL(file, import.meta.url), 'utf8');

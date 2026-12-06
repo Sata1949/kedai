@@ -64,6 +64,14 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
   function openSidebar(): void {
     sidebarOpen.value = true;
   }
+  /** 移动端选定角色/任务后收起左侧抽屉(组件不直写 sidebarOpen)。 */
+  function closeSidebar(): void {
+    sidebarOpen.value = false;
+  }
+  /** 切换悬浮音频播放器面板(组件不直写 audioOpen)。 */
+  function toggleAudio(): void {
+    audioOpen.value = !audioOpen.value;
+  }
   /** 打开任务执行者管理弹窗(组件不直写 taskExecutorsOpen)。 */
   function openTaskExecutors(): void {
     taskExecutorsOpen.value = true;
@@ -486,6 +494,8 @@ export const useUiPrefsStore = defineStore('app.uiPrefs', () => {  // ===== 弹�
     resetAgentPanelAutoSuppress,
     sidebarOpen,
     openSidebar,
+    closeSidebar,
+    toggleAudio,
     openTaskExecutors,
     worldBooksOpen,
     quickRepliesOpen,

@@ -15,6 +15,7 @@ import { useActiveThemeId } from './composables/useActiveTheme';
 import { useExternalLinks } from './composables/useExternalLinks';
 import { useKeepAlive } from './composables/useKeepAlive';
 import { useUserPersona } from './composables/useUserPersona';
+import { useTaskToolAuth } from './composables/useTaskToolAuth';
 import { showToast } from './composables/useFeedback';
 import Sidebar from './components/Sidebar.vue';
 import AgentPanel from './components/AgentPanel.vue';
@@ -38,12 +39,26 @@ const DataLocationGate = defineAsyncComponent(() => import('./components/DataLoc
 
 const store = useAppStore();
 const activeThemeId = useActiveThemeId();
+const { pendingCountByTask } = useTaskToolAuth();
+
+/** 移动端底栏「02 任务」角标:运行中、待批准或有待确认工具授权的任务总数 */
+const activeTaskBadgeCount = computed(() =>
+  store.tasks.filter(
+    (t) =>
+      t.status === 'running' ||
+      t.status === 'planning' ||
+      t.status === 'planned' ||
+      (pendingCountByTask.value[t.id] ?? 0) > 0,
+  ).length,
+);
 
 /** 任务执行态(planning/running):环境层与任务执行抢帧时暂停。 */
 const taskExecuting = computed(() => {
   const status = store.currentTask?.task.status;
   return status === 'planning' || status === 'running';
 });
+/** 移动端底栏「03 追踪」活性绿点:聊天生成中或任务执行中 */
+const traceActive = computed(() => store.generating || taskExecuting.value);
 /**
  * 整窗环境层的暂停条件:
  * - 启动动画期间只画 t=0 静态帧;
@@ -100,22 +115,16 @@ function toggleDrawer(which: 'sidebar' | 'agent'): void {
   }
 }
 
-/** 底部导航切换角色扮演/任务模式(切换后收起抽屉,让用户直接看到新视图) */
-function toggleAppMode(): void {
+/** 底部导航切到指定顶层模式(切换后收起抽屉与设置,直达工作区) */
+function selectMobileMode(mode: 'roleplay' | 'task'): void {
   closeDrawers();
-  store.setAppMode(store.appMode === 'roleplay' ? 'task' : 'roleplay');
+  if (store.appMode !== mode) store.setAppMode(mode);
 }
 
 /** 从底部导航打开综合设置:先收起抽屉,避免抽屉叠在弹窗下 */
 function openSettingsFromNav(): void {
   closeDrawers();
   store.settingsOpen = true;
-}
-
-/** 底部导航音频开关:开合音频播放器并收起抽屉 */
-function toggleAudio(): void {
-  closeDrawers();
-  store.audioOpen = !store.audioOpen;
 }
 
 /**
@@ -374,6 +383,8 @@ watch(
     :inert="!store.splashDone"
     :aria-hidden="!store.splashDone"
   >
+    <!-- V4 马列维奇 1916 比例原色梁(桌面 5px / 手机 4px;彩窗主题由 CSS 隐藏以保留实景石室窗楣) -->
+    <div class="sv-sup-lintel" aria-hidden="true" />
     <!-- 彩窗主题:整窗一层环境层,放在 .sv-body 之下,面板半透明后才能透出动态彩光 -->
     <div v-if="activeThemeId === 'stained-glass'" class="sv-app-ambient-layer" aria-hidden="true">
       <AmbientField
@@ -439,55 +450,74 @@ watch(
       </Transition>
     </div>
 
-    <!-- 移动端底部导航(桌面端 CSS 隐藏):角色库 / 模式切换 / Agent / 设置 -->
+    <!-- V4 移动端 4 槽机械编号底栏(桌面端 CSS 隐藏):01 对话 · 02 任务 · 03 追踪 · 04 设置
+         角色/任务抽屉回归顶栏左上角 ☰,音频播放器收进聊天顶栏 ⋯ 菜单 -->
     <nav class="sv-mobile-nav" aria-label="主导航">
       <button
+        type="button"
         class="sv-mobile-nav-item"
-        :class="{ active: store.sidebarOpen }"
-        @click="toggleDrawer('sidebar')"
+        :class="{ active: store.appMode === 'roleplay' && !store.agentPanelOpen && !store.settingsOpen }"
+        :aria-current="store.appMode === 'roleplay' ? 'page' : undefined"
+        @click="selectMobileMode('roleplay')"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-        <span v-if="store.appMode === 'roleplay'">角色库</span>
-        <span v-else>任务面板</span>
+        <span class="sv-mnav-ico-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 4h18v12H9l-6 4V4z" />
+            <rect x="7" y="8.5" width="10" height="2" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span class="sv-mnav-label"><em class="sv-mnav-idx sv-tnum">01</em>对话</span>
       </button>
       <button
-        class="sv-mobile-nav-item sv-mode-nav"
-        :aria-label="store.appMode === 'roleplay' ? '当前角色扮演，切换到任务模式' : '当前任务模式，切换到角色扮演'"
-        :title="store.appMode === 'roleplay' ? '当前:角色扮演;点击切到任务' : '当前:任务;点击切到角色扮演'"
-        @click="toggleAppMode"
+        type="button"
+        class="sv-mobile-nav-item"
+        :class="{ active: store.appMode === 'task' && !store.agentPanelOpen && !store.settingsOpen }"
+        :aria-current="store.appMode === 'task' ? 'page' : undefined"
+        @click="selectMobileMode('task')"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h16l-4-4M20 17H4l4 4" />
-        </svg>
-        <span>{{ store.appMode === 'roleplay' ? '角色中 ⇄' : '任务中 ⇄' }}</span>
+        <span class="sv-mnav-ico-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="17" height="17" />
+            <rect x="7" y="7.5" width="4" height="4" fill="currentColor" stroke="none" />
+            <path d="M13 9.5h4.5M7 15.5h10.5" />
+          </svg>
+          <span
+            v-if="activeTaskBadgeCount > 0"
+            class="sv-mnav-badge sv-tnum"
+            :aria-label="`${activeTaskBadgeCount} 个进行中或待处理任务`"
+          >{{ activeTaskBadgeCount > 9 ? '9+' : activeTaskBadgeCount }}</span>
+        </span>
+        <span class="sv-mnav-label"><em class="sv-mnav-idx sv-tnum">02</em>任务</span>
       </button>
       <button
+        type="button"
         class="sv-mobile-nav-item"
         :class="{ active: store.agentPanelOpen }"
         @click="toggleDrawer('agent')"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>
-        <span>AGENT</span>
+        <span class="sv-mnav-ico-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="12,3 21,19 3,19" />
+            <rect x="10.2" y="11" width="3.6" height="3.6" fill="currentColor" stroke="none" />
+          </svg>
+          <span v-if="traceActive" class="sv-mnav-dot" aria-hidden="true" />
+        </span>
+        <span class="sv-mnav-label"><em class="sv-mnav-idx sv-tnum">03</em>追踪</span>
       </button>
-      <!-- 音频:手机上隐藏了右下角悬浮钮(会压住输入工具行),改由导航栏承载 -->
       <button
+        type="button"
         class="sv-mobile-nav-item"
-        :class="{ active: store.audioOpen }"
-        @click="toggleAudio"
+        :class="{ active: store.settingsOpen }"
+        @click="openSettingsFromNav"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 18V6l10-2v12" />
-          <circle cx="6.5" cy="18" r="2.5" />
-          <circle cx="16.5" cy="16" r="2.5" />
-        </svg>
-        <span>音频</span>
-      </button>
-      <button class="sv-mobile-nav-item" @click="openSettingsFromNav">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="3" />
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
-        </svg>
-        <span>设置</span>
+        <span class="sv-mnav-ico-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7.5h18M3 16.5h18" />
+            <rect x="6" y="4.5" width="5" height="6" fill="currentColor" stroke="none" />
+            <rect x="13" y="13.5" width="5" height="6" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span class="sv-mnav-label"><em class="sv-mnav-idx sv-tnum">04</em>设置</span>
       </button>
     </nav>
 
@@ -523,6 +553,70 @@ watch(
    放在 App scoped 块里,不增加全局域行数。 */
 .sv-frame-col { position: relative; }
 .sv-body { position: relative; z-index: 1; }
+/* V4 马列维奇 1916 比例原色梁 */
+.sv-sup-lintel {
+  height: 5px;
+  width: 100%;
+  flex: none;
+  background-color: var(--sv-surface);
+  background-image: var(--sv-top-stripe);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  z-index: 2;
+}
+.sv-mnav-ico-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sv-mnav-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  line-height: 1.1;
+}
+.sv-mnav-idx {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+  opacity: 0.58;
+}
+.sv-mobile-nav-item.active .sv-mnav-idx {
+  color: var(--sv-yellow);
+  opacity: 1;
+}
+.sv-mnav-badge {
+  position: absolute;
+  top: -4px;
+  right: -11px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sv-red);
+  color: var(--sv-white);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+.sv-mnav-dot {
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  width: 6px;
+  height: 6px;
+  background: var(--sv-green);
+}
+@media (max-width: 767px) {
+  /* 窄屏解除 .sv-body 层叠上下文,让全高抽屉(z=52)与遮罩(z=51)正常压过底栏(z=48) */
+  .sv-body { z-index: auto; }
+  .sv-sup-lintel { height: 4px; }
+}
 .sv-app-ambient-layer {
   position: absolute;
   inset: 0;

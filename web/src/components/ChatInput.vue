@@ -250,6 +250,24 @@ function onKeydown(e: KeyboardEvent): void {
 
 // ===== 快速回复(阶段四 4b):快捷填入常用消息 =====
 const quickMenuOpen = ref(false);
+/** 移动端单行控制带的模式/权限向上弹出面板开关 */
+const modeSheetOpen = ref(false);
+const currentModeMeta = computed(() => {
+  const idx = MODES.findIndex((m) => m.key === agentMode.value);
+  const found = MODES[idx] ?? MODES[0];
+  return { idx: String((idx >= 0 ? idx : 0) + 1).padStart(2, '0'), label: found.label };
+});
+const currentAuthLabel = computed(
+  () => AUTH_MODES.find((a) => a.key === authorizationMode.value)?.label ?? '宽松',
+);
+function toggleModeSheet(): void {
+  modeSheetOpen.value = !modeSheetOpen.value;
+  if (modeSheetOpen.value) quickMenuOpen.value = false;
+}
+function pickMobileMode(key: AgentMode): void {
+  store.setAgentMode(key);
+  if (key !== 'agent' && key !== 'custom') modeSheetOpen.value = false;
+}
 const quickReplies = ref<api.QuickReplyRecord[]>([]);
 /** 快捷列表:仅启用且内容非空的条目 */
 const enabledQuickReplies = computed(() => quickReplies.value.filter((r) => r.enabled && r.content.trim()));
@@ -356,8 +374,10 @@ async function onModelChange(e: Event): Promise<void> {
       </div>
     </div>
 
-    <!-- 输入框 -->
-    <div class="sv-inputbox" @dragover.prevent @drop.prevent="onDropFiles">
+    <!-- V4 双端同源「普朗错层输入控制台」:2px 承重墨框 + 左上朱红脊 + 暖纸静偏移 -->
+    <div class="sv-input-console">
+      <!-- 输入框 -->
+      <div class="sv-inputbox" @dragover.prevent @drop.prevent="onDropFiles">
       <textarea
         ref="textareaRef"
         v-model="text"
@@ -421,6 +441,54 @@ async function onModelChange(e: Event): Promise<void> {
 
     <!-- 最底部工具栏 -->
     <div class="sv-input-toolbar">
+      <!-- 移动端紧凑模式芯片 + 向上弹出结构化模式/权限面板(桌面端 CSS 隐藏) -->
+      <div class="sv-rel sv-mobile-mode-wrap">
+        <button
+          type="button"
+          class="sv-mobile-mode-chip"
+          :aria-expanded="modeSheetOpen"
+          aria-haspopup="menu"
+          title="切换模式与文件工具权限"
+          @click="toggleModeSheet"
+        >
+          <span class="sv-mchip-idx sv-tnum">{{ currentModeMeta.idx }}</span>
+          <span>{{ currentModeMeta.label }}</span>
+          <span v-if="agentMode === 'agent' || agentMode === 'custom'" class="sv-mchip-auth">· {{ currentAuthLabel }}</span>
+          <span class="sv-mchip-caret" aria-hidden="true">▾</span>
+        </button>
+        <div v-if="modeSheetOpen" class="sv-mode-sheet sv-popover" role="menu" @mousedown.stop>
+          <div class="sv-mode-sheet-head">
+            <span>执行模式</span>
+            <button type="button" class="sv-mode-sheet-close" aria-label="关闭模式选择" @click="modeSheetOpen = false">✕</button>
+          </div>
+          <div class="sv-mode-sheet-grid">
+            <button
+              v-for="(m, i) in MODES"
+              :key="`m-${m.key}`"
+              type="button"
+              class="sv-mode-sheet-btn"
+              :class="{ active: agentMode === m.key }"
+              @click="pickMobileMode(m.key)"
+            >
+              <em class="sv-tnum">{{ String(i + 1).padStart(2, '0') }}</em>{{ m.label }}
+            </button>
+          </div>
+          <template v-if="agentMode === 'agent' || agentMode === 'custom'">
+            <div class="sv-mode-sheet-sub">文件工具权限</div>
+            <div class="sv-mode-sheet-auth">
+              <button
+                v-for="a in AUTH_MODES"
+                :key="`ma-${a.key}`"
+                type="button"
+                class="sv-mode-sheet-btn"
+                :class="{ active: authorizationMode === a.key }"
+                @click="store.setAuthorizationMode(a.key)"
+              >{{ a.label }}</button>
+            </div>
+          </template>
+        </div>
+      </div>
+
       <!-- 模式选择(最左) -->
       <div class="sv-mode">
         <button
@@ -509,81 +577,125 @@ async function onModelChange(e: Event): Promise<void> {
         />
       </div>
     </div>
+    </div>
   </footer>
 </template>
 
 <style scoped>
 .sv-composer-actions { display: flex; align-items: center; gap: var(--space-1-5); flex: none; margin-left: auto; }
-/* 桌面工具栏：统一控件高度，框线退后，只有选中态承担强调。 */
+.sv-mobile-mode-wrap { display: none; }
+/* V4 桌面普朗错层输入控制台:居中 748px + 2px 承重墨框 + 左上朱红脊 + 暖纸偏移 */
 @media (min-width: 768px) {
-  .sv-mode, .sv-auth-toggle { border-width: var(--bw-thin); box-shadow: none; }
-  .sv-mode button, .sv-auth-toggle button { min-height: var(--control-h-sm); }
-  .sv-mode button:not(.active), .sv-auth-toggle button:not(.active) { background: transparent; }
-  .sv-mode-idx { display: none; }
+  .sv-inputbar {
+    padding: var(--space-2) clamp(var(--space-5), 4vw, var(--space-8)) var(--space-4);
+    border-top: 0;
+    background: var(--sv-paper);
+  }
+  .sv-input-console {
+    width: 100%;
+    max-width: var(--measure-chat);
+    margin: 0 auto;
+    background: var(--sv-surface-elevated);
+    border: 2px solid var(--sv-ink);
+    box-shadow: var(--shadow-proun);
+    position: relative;
+  }
+  .sv-input-console::before {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: -2px;
+    width: 96px;
+    height: 3px;
+    background: var(--sv-red);
+    pointer-events: none;
+  }
+  .sv-inputbox { gap: 0; }
+  .sv-inputbox textarea {
+    border: 0;
+    background: transparent;
+    padding: var(--space-3) var(--space-4) var(--space-2-5);
+  }
+  .sv-btn-send {
+    min-width: 76px;
+    border: 0;
+    border-left: 1px solid var(--sv-line);
+    background: var(--sv-red);
+    color: var(--sv-white);
+  }
+  .sv-input-toolbar {
+    padding: var(--space-1-5) var(--space-3);
+    border-top: 1px solid var(--sv-line);
+    background: transparent;
+    gap: var(--space-2);
+  }
+  .sv-mode, .sv-auth-toggle { border-width: var(--bw-thin); border-color: var(--sv-line-strong); box-shadow: none; }
+  .sv-mode button, .sv-auth-toggle button { min-height: 28px; }
+  .sv-mode button:not(.active), .sv-auth-toggle button:not(.active) { background: transparent; color: var(--sv-ink-faint); }
+  .sv-mode button.active { box-shadow: inset 0 -2px 0 var(--sv-red); }
+  .sv-mode-idx {
+    display: inline;
+    margin-right: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    opacity: 0.6;
+  }
+  .sv-mode button.active .sv-mode-idx { color: var(--sv-yellow); opacity: 1; }
   .sv-composer-actions .sv-btn-attach { border-color: var(--sv-line-strong); box-shadow: none; }
 }
 /* ===== 输入卡(UIQ-4):白色 composer + 2px 黑框;聚焦时顶线转红 =====
    输入区整体仍是粉色平面(surface),但真正的输入面是一张白卡;
    这样文字、光标、发送键都在同一张「纸」上,不再与粉色底混层。 */
 .sv-inputbox {
-  align-items: flex-end;
+  align-items: stretch;
   gap: var(--space-3);
   position: relative;
 }
 .sv-inputbox textarea {
-  border: var(--bw) solid var(--sv-ink);
+  border: 1px solid var(--sv-line-strong);
   background: var(--sv-white);
   line-height: var(--lh-ui);
-  padding: var(--space-3-5) var(--space-4);
+  padding: var(--space-3) var(--space-4);
   transition: border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 .sv-inputbox textarea:focus,
 .sv-inputbox textarea:focus-visible {
   border-color: var(--sv-ink);
-  border-top: 3px solid var(--sv-red);
-  box-shadow: var(--shadow-pink);
+  box-shadow: inset 0 3px 0 0 var(--sv-red);
   outline: none;
 }
 .sv-inputbox textarea::placeholder {
   color: var(--sv-ink-faint);
 }
-/* 发送键:黑方块;hover 抬 2px + 硬影,active 压回纸面 */
+/* 发送键:通高精密机械行动块(零位移动画抖动,悬停切构成绯红) */
 .sv-btn-send {
-  box-shadow: var(--shadow-card);
-  transition: transform var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    background var(--dur-fast) var(--ease-standard);
+  box-shadow: none;
+  transition: background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
 }
 .sv-btn-send:hover:not(:disabled) {
-  background: var(--sv-ink);
-  border-color: var(--sv-ink);
-  box-shadow: var(--shadow-hover);
-  transform: translate(-2px, -2px);
+  background: var(--sv-red);
+  border-color: var(--sv-red);
+  box-shadow: none;
+  transform: none;
 }
 .sv-btn-send:active:not(:disabled) {
-  box-shadow: var(--shadow-press);
-  transform: translate(2px, 2px);
+  background: var(--sv-red-deep);
+  box-shadow: none;
+  transform: none;
 }
 
-/* 模型选择:去原生外观 + 自绘直角黑三角下拉箭头。
-   2026-09-27 UIFIX-2:本节 3 条规则原在 styles/task.css(含末尾的 flex/width 工具规则)与
-   styles/mobile.css(窄屏限宽),按 MAINTENANCE D-5「改到谁拆谁」随本次修复一并搬进 scoped
-   —— 该类全仓只此一处使用。
-   background-size 必须显式给像素对:三角是只有 viewBox、没有 width/height 的 SVG,
-   `auto` 会按定位区高度渲染(实测 35×35px,而右侧只预留 22px → 三角压住模型名)。 */
+/* 模型选择:沿用全站 .sv-select 原生下拉箭头,不再叠画第二枚自绘 SVG 三角
+   (2026-12-03 真渲染实测:原 appearance:none + SVG 背景在内置 Chromium/WebView 下
+   出现双三角 ▾▼,且与顶栏/设置/任务台的原生 .sv-select 观感不一)。 */
 .sv-model-select {
   height: calc(var(--control-h-sm) + 2px);
-  -webkit-appearance: none;
-  appearance: none;
+  line-height: var(--control-h-sm);
   border: var(--bw-thin) solid var(--sv-ink);
-  background: var(--sv-white);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpolygon points='0,0 8,0 4,8' fill='%23141414'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 7px center;
-  background-size: 10px 10px;
-  padding: 5px 22px 5px var(--space-2);
-  font-size: 12px;
+  background-color: var(--sv-white);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
   color: var(--sv-ink);
   cursor: pointer;
   /* UIVIS-2/UI-B1:工具栏里唯一可让位的控件——吃掉剩余宽,最小 180px。
@@ -613,39 +725,55 @@ async function onModelChange(e: Event): Promise<void> {
    ③ 模型下拉的 40px 来自全局 .sv-select 的 height,必须显式覆盖。
    放在组件 scoped 块:输入区 DOM 全部由本组件渲染,不占全局域行数。 */
 @media (max-width: 767px) {
+  /* V4 手机错层雕塑输入台(~94px):合并为单行 32px 精简控制带,模式芯片向上弹面板 */
   .sv-inputbar {
-    padding: var(--space-2-5) var(--space-4) var(--space-3);
+    padding: var(--space-2) var(--space-3) var(--space-2-5);
     border: 0;
     border-top: 1px solid var(--sv-line-strong);
     background: var(--sv-paper);
   }
+  .sv-input-console {
+    background: var(--sv-surface-elevated);
+    border: 2px solid var(--sv-ink);
+    box-shadow: var(--shadow-proun);
+    position: relative;
+  }
+  .sv-input-console::before {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: -2px;
+    width: 64px;
+    height: 3px;
+    background: var(--sv-red);
+    pointer-events: none;
+  }
   .sv-inputbox { display: block; position: relative; }
   .sv-inputbox textarea {
-    /* inline-block 会在基线下方留 4~6px 缝隙,绝对定位的发送键按更高的 inputbox
-       算 bottom,实测中心比输入框低 5.73px;改块级后两者同高同心。 */
     display: block;
     width: 100%;
-    min-height: 52px;
-    padding: var(--space-3) calc(var(--space-6) * 2) var(--space-3) var(--space-3-5);
-    border: 1px solid var(--sv-ink);
+    min-height: 46px;
+    padding: var(--space-2-5) calc(var(--space-6) * 2) var(--space-2-5) var(--space-3);
+    border: 0;
+    background: transparent;
     font-size: 16px;
-    line-height: 1.5;
+    line-height: 1.45;
   }
   .sv-inputbox textarea:focus,
   .sv-inputbox textarea:focus-visible {
-    border: 1px solid var(--sv-ink);
-    box-shadow: 0 0 0 2px var(--sv-pink-light);
+    border: 0;
+    box-shadow: inset 0 2px 0 0 var(--sv-red);
   }
   .sv-btn-send {
     position: absolute;
     right: 4px;
     bottom: 4px;
-    width: 44px;
-    height: 44px;
-    min-height: 44px; /* 触摸目标下限(原 36px 只有视觉尺寸达标) */
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
     padding: 0;
-    border: 1px solid var(--sv-ink);
-    background: var(--sv-ink);
+    border: 1px solid var(--sv-red);
+    background: var(--sv-red);
     color: var(--sv-white);
     box-shadow: none;
   }
@@ -655,32 +783,133 @@ async function onModelChange(e: Event): Promise<void> {
     color: var(--sv-ink-faint);
   }
   .sv-input-toolbar {
-    padding: var(--space-2-5) 0 0;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
     gap: var(--space-1-5);
     border-top: 1px solid var(--sv-line);
     background: transparent;
   }
-  /* 选中态保留墨块/粉块(content.css 用 !important 固定白字),其余段落下沉为文本 */
-  .sv-mode { border: 0; box-shadow: none; }
+  .sv-mobile-mode-wrap { display: block; flex: none; }
+  .sv-mobile-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 28px;
+    padding: 0 var(--space-2);
+    border: 0;
+    background: var(--sv-ink);
+    color: var(--sv-white);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: inset 0 -2px 0 var(--sv-red);
+  }
+  .sv-mchip-idx { color: var(--sv-yellow); font-size: 10px; }
+  .sv-mchip-auth { color: var(--sv-pink); font-weight: 700; }
+  .sv-mchip-caret { opacity: 0.72; }
+  .sv-mode-sheet {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + var(--space-2));
+    width: 248px;
+    padding: var(--space-2-5);
+    border: 2px solid var(--sv-ink);
+    background: var(--sv-surface-elevated);
+    box-shadow: var(--shadow-ctx);
+    z-index: var(--z-popover);
+  }
+  .sv-mode-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: var(--space-1-5);
+    border-bottom: 1px solid var(--sv-line);
+    font-size: var(--text-2xs);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--sv-ink-dim);
+  }
+  .sv-mode-sheet-close {
+    border: 0;
+    background: transparent;
+    color: var(--sv-ink-faint);
+    font-size: var(--text-xs);
+    cursor: pointer;
+    padding: 0 var(--space-1);
+  }
+  .sv-mode-sheet-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-1-5);
+    margin-top: var(--space-2);
+  }
+  .sv-mode-sheet-sub {
+    margin-top: var(--space-2-5);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--sv-line);
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    color: var(--sv-ink-faint);
+  }
+  .sv-mode-sheet-auth {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-1);
+    margin-top: var(--space-1-5);
+  }
+  .sv-mode-sheet-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-height: 34px;
+    padding: 0 var(--space-1-5);
+    border: 1px solid var(--sv-line-strong);
+    background: transparent;
+    color: var(--sv-ink);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .sv-mode-sheet-btn em { font-style: normal; opacity: 0.55; }
+  .sv-mode-sheet-btn.active {
+    background: var(--sv-ink);
+    border-color: var(--sv-ink);
+    color: var(--sv-white);
+    box-shadow: inset 0 -2px 0 var(--sv-red);
+  }
+  .sv-mode-sheet-btn.active em { color: var(--sv-yellow); opacity: 1; }
+  /* 窄屏隐藏旧双行展开条,由上方芯片面板承接 */
+  .sv-mode,
+  .sv-auth-mode { display: none; }
   .sv-mode button { min-height: 30px; padding: 0 var(--space-2); border: 0; background: transparent; color: var(--sv-ink-faint); font-size: var(--text-xs); letter-spacing: 0.04em; }
   .sv-mode button.active { background: var(--sv-ink); color: var(--sv-white); }
   .sv-auth-toggle { border: 0; box-shadow: none; }
   .sv-auth-toggle button { min-height: 30px; padding: 0 var(--space-2); background: transparent; color: var(--sv-ink-faint); }
   .sv-auth-toggle button.active { background: var(--sv-pink-dark); color: var(--sv-white); }
-  /* 全局 .sv-select 固定 height:40px,只写 min-height 压不住(实测第二行比第一行高 9px) */
+  /* 全局 .sv-select 固定 height:40px,只写 min-height 压不住 */
   .sv-model-select {
+    flex: 1 1 0;
+    max-width: none;
     height: 30px;
     min-height: 30px;
-    padding: 0 var(--space-5) 0 var(--space-1);
+    line-height: 30px;
+    padding: 0 var(--space-4) 0 var(--space-1);
     border: 0;
     background-color: transparent;
     font-size: var(--text-xs);
     color: var(--sv-ink-soft);
   }
   .sv-input-toolbar .sv-btn-attach {
-    min-width: 32px;
-    min-height: 32px;
-    height: 32px;
+    min-width: 30px;
+    min-height: 30px;
+    height: 30px;
     border: 0;
     background: transparent;
     color: var(--sv-ink-soft);

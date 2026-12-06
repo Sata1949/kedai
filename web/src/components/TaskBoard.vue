@@ -105,13 +105,43 @@ watch([taskMode, currentTaskId], ensureFlowLib);
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
     <header class="sv-topbar">
-      <span class="flex items-center gap-2">
-        <span class="sv-supreme md" aria-hidden="true" />
-        <span class="sv-topbar-title">任务工作台</span>
-        <span v-if="topbarModelLabel" class="sv-topbar-sub" :title="topbarModelTitle">{{ topbarModelLabel }}</span>
-      </span>
+      <div class="sv-task-top-left">
+        <button
+          type="button"
+          class="sv-icon-btn sv-task-drawer-btn"
+          title="打开任务列表"
+          aria-label="打开任务列表"
+          @click="store.openSidebar()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="2.4" fill="currentColor" stroke="none" />
+            <rect x="3" y="10.8" width="12" height="2.4" fill="currentColor" stroke="none" />
+            <rect x="3" y="16.6" width="18" height="2.4" fill="currentColor" stroke="none" />
+            <rect x="17" y="10.8" width="4" height="2.4" fill="var(--sv-red)" stroke="none" />
+          </svg>
+        </button>
+        <span class="sv-topbar-plate sv-task-plate">
+          <span class="sv-task-plate-idx sv-tnum" aria-hidden="true">№ 02</span>
+          <span class="sv-task-title-stack min-w-0">
+            <span class="sv-task-title-line">
+              <span class="sv-task-m-dot" aria-hidden="true" />
+              <span class="sv-topbar-title">任务工作台</span>
+            </span>
+            <span v-if="topbarModelLabel" class="sv-task-mobile-sub truncate" :title="topbarModelTitle">№ 02 · {{ topbarModelLabel }}</span>
+          </span>
+        </span>
+        <span v-if="topbarModelLabel" class="sv-topbar-sub sv-task-desktop-model" :title="topbarModelTitle">{{ topbarModelLabel }}</span>
+      </div>
 
       <span class="sv-topbar-right">
+        <button
+          v-if="currentTaskId"
+          type="button"
+          class="sv-icon-btn sv-task-new-btn"
+          title="返回任务发起台新建任务"
+          aria-label="新建任务"
+          @click="store.clearSelectedTask()"
+        >＋</button>
         <span
           v-if="store.taskEventsState === 'reconnecting'"
           class="sv-tag sv-task-sse-badge"
@@ -236,6 +266,82 @@ watch([taskMode, currentTaskId], ensureFlowLib);
     linear-gradient(to right, color-mix(in srgb, var(--sv-ink) 3%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--sv-ink) 3%, transparent) 1px, transparent 1px);
   background-size: 24px 24px;
+}
+.sv-task-top-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3-5);
+  min-width: 0;
+  align-self: stretch;
+}
+.sv-task-drawer-btn,
+.sv-task-new-btn { display: none; }
+.sv-task-drawer-btn svg { width: 19px; height: 19px; }
+.sv-task-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+  padding: 0 var(--space-5);
+  background: var(--sv-ink);
+  color: var(--sv-white);
+  position: relative;
+}
+.sv-task-plate::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--sv-red);
+}
+.sv-task-plate-idx {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--sv-yellow);
+}
+.sv-task-title-stack { display: flex; flex-direction: column; min-width: 0; }
+.sv-task-title-line { display: flex; align-items: center; gap: var(--space-1-5); }
+.sv-task-m-dot { display: none; width: 6px; height: 6px; flex: none; background: var(--sv-red); }
+.sv-task-mobile-sub { display: none; }
+@media (max-width: 767px) {
+  .sv-task-top-left { flex: 1; gap: var(--space-2); }
+  .sv-task-drawer-btn,
+  .sv-task-new-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    border: 0;
+    background: transparent;
+    color: var(--sv-ink);
+    padding: 0;
+  }
+  .sv-task-plate {
+    flex: 1;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--sv-ink);
+  }
+  .sv-task-plate::after,
+  .sv-task-plate-idx,
+  .sv-task-desktop-model { display: none; }
+  .sv-task-m-dot { display: inline-block; }
+  .sv-task-mobile-sub {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--sv-ink-faint);
+  }
+  /* V4 取消手机端 .sv-taskboard 与 .sv-task-detail 双层内边距,恢复 362px 净宽 */
+  .sv-taskboard { padding: 0; }
+  .sv-task-detail { padding: 0 var(--space-3-5) var(--space-4); }
 }
 /* 2026-11-06 修复任务详情被挤宽:作为 .sv-task-stage 的 flex 项,默认 min-width:auto
    会取内容的 min-content;计划步骤里出现超长不可断 token(长 URL/路径/base64)时,

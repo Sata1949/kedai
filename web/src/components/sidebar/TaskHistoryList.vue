@@ -50,6 +50,11 @@ const filteredTasks = computed(() => {
 
 function startNewTask(): void {
   store.clearSelectedTask();
+  if (typeof window !== 'undefined' && window.innerWidth <= 767) store.closeSidebar();
+}
+function onSelectTask(id: string): void {
+  void store.selectTask(id);
+  if (typeof window !== 'undefined' && window.innerWidth <= 767) store.closeSidebar();
 }
 </script>
 
@@ -87,7 +92,7 @@ function startNewTask(): void {
       :key="t.id"
       class="sv-task-item"
       :class="{ active: t.id === currentTaskId }"
-      @click="store.selectTask(t.id)"
+      @click="onSelectTask(t.id)"
     >
       <span :key="t.status" class="sv-supreme xs sv-dot-flash" :class="statusClass(t.status)" />
       <span class="sv-task-item-title">{{ t.title }}</span>
@@ -152,11 +157,15 @@ function startNewTask(): void {
   gap: var(--space-1);
 }
 .sv-task-filter-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: var(--space-1) var(--space-1-5);
   border: var(--bw-thin) solid var(--sv-line);
   background: transparent;
   color: var(--sv-ink-dim);
   font-size: var(--text-2xs);
+  line-height: 1.2;
   cursor: pointer;
 }
 .sv-task-filter-tab.on {
@@ -165,12 +174,16 @@ function startNewTask(): void {
   color: var(--sv-white);
 }
 .sv-task-auth-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   padding: 0 var(--space-1-5);
   border: var(--bw-thin) solid var(--sv-red);
   background: var(--sv-pink-light);
   color: var(--sv-red-deep);
   font-size: var(--text-2xs);
+  line-height: 1.2;
   font-weight: 700;
 }
 .sv-task-list-empty,

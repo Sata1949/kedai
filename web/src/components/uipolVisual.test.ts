@@ -66,14 +66,15 @@ describe('UIPOL-1 对齐与规格', () => {
 });
 
 describe('UIPOL-2 布局均衡', () => {
-  it('A3:任务台空态垂直居中,且 scoped 与 margin 同改', () => {
-    // 只改全局 task.css 无效(specificity 不够);只居中不删 margin-top 会被下推 24~72px
-    expect(taskEmptySource).toMatch(
-      /\.sv-task-empty\.fill \{[^}]*justify-content: center;/,
-    );
-    expect(taskEmptySource).toMatch(/\.sv-task-start \{[^}]*margin: 0 auto;/);
+  it('A3:任务台空态安全垂直居中(矮居中、高内容不向顶栏溢出切头)', () => {
+    // PR #131 升级为全功能主发起台后高度增大,旧 `height:100%; justify-content:center` 在高内容/
+    // 自定义流程下会向顶部不可滚动区溢出并被顶栏裁切;改用 `min-height:100%` + 子元素 `margin:auto`
+    // 实现安全居中(矮时居中,高时从顶部完整起排)。
+    expect(taskEmptySource).toMatch(/\.sv-task-empty\.fill \{[^}]*min-height: 100%;/);
+    expect(taskEmptySource).toMatch(/\.sv-task-empty\.fill \{[^}]*justify-content: flex-start;/);
+    expect(taskEmptySource).toMatch(/\.sv-task-start \{[^}]*margin: auto;/);
     expect(taskEmptySource).not.toContain('margin: clamp(var(--space-6), 6vh');
-    // 窄屏内容已接近满高,居中会顶掉首屏可读起点
+    // 窄屏保持紧贴顶部与紧凑间距
     expect(taskEmptySource).toMatch(/justify-content: flex-start;[\s\S]*padding-bottom: var\(--space-4\)/);
   });
 
@@ -105,8 +106,8 @@ describe('UIPOL-2 布局均衡', () => {
     // 多一倍,auto 在那里才是对的——差异按主题高度决定,不是漏改)。
     expect(taskEmptySource).toMatch(/\.sv-task-start-modes \{[\s\S]*?margin-top: clamp\(/);
     expect(taskEmptySource).toMatch(/\.sv-task-start-spec-foot \{[\s\S]*?margin-top: clamp\(/);
-    // P1-1 起右栏升级为可就地编辑的执行设置表单(.sv-task-spec-body),保持控件纵向节奏
-    expect(taskEmptySource).toMatch(/\.sv-task-spec-body \{[\s\S]*?gap: var\(--space-2\);[\s\S]*?padding-top: var\(--space-3\);/);
+    // V3 收放节奏优化：右栏执行设置表单(.sv-task-spec-body)组间距由 --space-2 舒展至 --space-4、顶距 --space-5
+    expect(taskEmptySource).toMatch(/\.sv-task-spec-body \{[\s\S]*?gap: var\(--space-4\);[\s\S]*?padding-top: var\(--space-5\);/);
     // 窄屏必须还原紧凑节奏(clamp 的下限在手机上仍会撑出空缝)
     const narrow = taskEmptySource.slice(taskEmptySource.indexOf('@media (max-width: 767px)'));
     expect(narrow).toMatch(/\.sv-task-start-modes \{ margin-top: var\(--space-4\); \}/);

@@ -376,19 +376,21 @@ const activeLabel = computed(() => {
       </div>
 
       <div class="sv-hub-body">
-        <!-- 左侧导航:一级功能域 + 二级分区/工具(2026-09 两层结构) -->
+        <!-- 左侧导航:一级功能域 + 二级分区/工具(2026-09 两层结构;手机端单行横滑) -->
         <div class="sv-hub-nav">
-          <button
-            v-for="(d, idx) in visibleDomains"
-            :key="d.key"
-            class="sv-hub-nav-item"
-            :class="{ active: activeDomain === d.key }"
-            @click="selectDomain(d.key)"
-          >
-            <span class="sv-hub-nav-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
-            <span class="sv-supreme" :class="d.dot" style="width: 10px; height: 10px; flex: none" />
-            <span class="sv-hub-nav-label">{{ d.label }}</span>
-          </button>
+          <div class="sv-hub-domains">
+            <button
+              v-for="(d, idx) in visibleDomains"
+              :key="d.key"
+              class="sv-hub-nav-item"
+              :class="{ active: activeDomain === d.key }"
+              @click="selectDomain(d.key)"
+            >
+              <span class="sv-hub-nav-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <span class="sv-supreme" :class="d.dot" style="width: 10px; height: 10px; flex: none" />
+              <span class="sv-hub-nav-label">{{ d.label }}</span>
+            </button>
+          </div>
 
           <!-- 二级:当前功能域下的分区与工具(缩进区分层级) -->
           <div class="hub-sub">
@@ -467,7 +469,26 @@ const activeLabel = computed(() => {
 
 <style scoped>
 .hub-sub-label { padding: var(--space-2) var(--space-2-5) var(--space-1); color: var(--sv-ink-faint); font-size: var(--text-xs); }
-@media (max-width: 767px) { .hub-sub-label { display: none; } }
+.sv-hub-domains { display: contents; }
+@media (max-width: 767px) {
+  .hub-sub-label,
+  .sv-hub-context-hint,
+  .sv-hub-content-title { display: none; }
+  .sv-hub-context-bar {
+    padding: var(--space-1-5) var(--space-3-5);
+    justify-content: space-between;
+  }
+  .sv-hub-domains {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: var(--space-1);
+    padding: var(--space-1-5) var(--space-3) 0;
+    border-bottom: 1px solid var(--sv-line);
+  }
+  .sv-hub-domains::-webkit-scrollbar { display: none; }
+}
 /* 二级导航(2026-09 两级结构):缩进 + 左侧细线区分层级。
    样式写在 scoped 内(MAINTENANCE D-5:新增组件样式禁止进 style.css)。 */
 .hub-sub {
@@ -563,6 +584,16 @@ const activeLabel = computed(() => {
   align-items: center;
   gap: var(--space-1);
 }
+.sv-hub-mode-switch .sv-btn {
+  border: var(--bw-thin) solid var(--sv-line-strong);
+  box-shadow: none;
+}
+.sv-hub-mode-switch .sv-btn-on {
+  background: var(--sv-ink);
+  color: var(--sv-white);
+  border-color: var(--sv-ink);
+  font-weight: 700;
+}
 .sv-hub-context-hint {
   font-size: var(--text-xs);
   color: var(--sv-ink-faint);
@@ -589,11 +620,14 @@ const activeLabel = computed(() => {
   background: var(--sv-white);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  transition: transform var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .sv-hub-action-card:hover {
+  transform: translate(-1px, -1px);
   border-color: var(--sv-ink);
   background: var(--sv-pink-light);
+  box-shadow: var(--shadow-card);
 }
 .sv-hub-action-card-head {
   display: flex;

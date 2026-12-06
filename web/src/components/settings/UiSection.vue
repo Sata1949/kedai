@@ -29,7 +29,28 @@ const { characterLabel, confirmRevokeScriptAuthorization } = props.state;
 const store = useAppStore();
 const { scriptAuthorizations } = storeToRefs(store);
 
-// 外观主题:注册表是纯前端扩展点,不写 settings.json;订阅只在浏览器挂载后建立(SSR 不泄漏监听)。
+// 外观主题与默认色彩阶段:注册表是纯前端扩展点,不写 settings.json
+const SAKURA_STAGE_KEY = 'kedai.sakuraStage';
+type SakuraStage = 'linen' | 'sakura' | 'mono';
+const SAKURA_STAGES: Array<{ id: SakuraStage; label: string }> = [
+  { id: 'linen', label: '樱宣构成' },
+  { id: 'sakura', label: '柔樱版画' },
+  { id: 'mono', label: '纯红黑墨' },
+];
+const readSakuraStage = (): SakuraStage => {
+  try {
+    const v = localStorage.getItem(SAKURA_STAGE_KEY);
+    return v === 'sakura' || v === 'mono' ? v : 'linen';
+  } catch { return 'linen'; }
+};
+const sakuraStage = ref<SakuraStage>(readSakuraStage());
+function selectSakuraStage(stage: SakuraStage): void {
+  sakuraStage.value = stage;
+  try { localStorage.setItem(SAKURA_STAGE_KEY, stage); } catch { /* 隐私模式忽略 */ }
+  if (stage === 'linen') document.documentElement.removeAttribute('data-sakura-stage');
+  else document.documentElement.dataset.sakuraStage = stage;
+}
+
 const themes = ref<ThemeSummary[]>(listThemes());
 const activeThemeId = ref(getActiveThemeId());
 const switchingTheme = ref<string | null>(null);
@@ -42,9 +63,10 @@ onMounted(() => {
 });
 onUnmounted(() => unsubscribeThemes?.());
 
-/** 插件主题没有专用色板时用通用渐变,内置两款走各自的识别色。 */
+/** 插件主题没有专用色板时用通用渐变,三套内置主题走各自结构缩略图。 */
 function swatchClass(id: string): string {
   if (id === 'stained-glass') return 'swatch-glass';
+  if (id === 'nocturne') return 'swatch-nocturne';
   if (id === 'default') return 'swatch-default';
   return 'swatch-generic';
 }
@@ -92,6 +114,25 @@ async function selectTheme(id: string): Promise<void> {
             <span>{{ theme.description }}</span>
           </span>
         </button>
+      </div>
+      <div v-if="activeThemeId === 'default'" class="sv-data-row sv-mt8">
+        <div class="info">
+          <b>默认纸面色彩阶段</b>
+          <span>在「樱宣构成（新默认）」「柔樱版画（经典粉调）」「纯红黑墨」三档间实时切换默认主题底色。</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <button
+            v-for="s in SAKURA_STAGES"
+            :key="s.id"
+            type="button"
+            class="sv-btn ghost sv-btn-sm"
+            :class="{ 'sv-btn-on': sakuraStage === s.id }"
+            :aria-pressed="sakuraStage === s.id"
+            @click="selectSakuraStage(s.id)"
+          >
+            {{ s.label }}
+          </button>
+        </div>
       </div>
       <p class="sv-note sv-mt8">
         主题是前端扩展点：外部插件可通过 <code>window.KedaiUI.registerTheme()</code> 注册；
@@ -233,19 +274,30 @@ async function selectTheme(id: string): Promise<void> {
   border: 1px solid var(--sv-ink);
 }
 .swatch-default {
-  background: linear-gradient(135deg, #fdfafb 0 52%, #d62b25 52% 64%, #17181a 64%);
+  background:
+    linear-gradient(90deg, #141113 0 22%, #d42a23 22% 52%, #d9a02b 52% 62%, #1b408c 62% 82%, #e6b8c3 82% 94%, transparent 94%) top / 100% 4px no-repeat,
+    linear-gradient(#1b408c, #1b408c) right 16px top 13px / 18px 8px no-repeat,
+    linear-gradient(#141113, #141113) right 12px bottom 8px / 14px 14px no-repeat,
+    linear-gradient(#e6b8c3, #e6b8c3) right 24px top 9px / 20px 18px no-repeat,
+    linear-gradient(90deg, #d42a23 0 4px, #ece3dc 4px 32%, #141113 32% 33.5%, #f5eee8 33.5%);
 }
-/* 彩窗主题缩略图：与「石室与光」同一视觉语言——
-   暗石室底 + 一块发光的暖象牙玻璃 + 顶部窄彩带（原实现引用的 --kg-mosaic
-   已在主题重做中删除，此处一并换成新材质，避免缩略图与主题不符）。 */
+.swatch-nocturne {
+  background:
+    linear-gradient(90deg, #e5322b 0 34%, #e3a82b 34% 46%, #e6e0d5 46% 68%, #3a68c8 68% 84%, transparent 84%) top / 100% 4px no-repeat,
+    linear-gradient(#e6e0d5, #e6e0d5) right 10px top 12px / 14px 12px no-repeat,
+    linear-gradient(-28deg, transparent 42%, #e5322b 42% 56%, transparent 56%) right 12px top 24px / 28px 14px no-repeat,
+    linear-gradient(90deg, #e5322b 0 4px, #17171b 4px 32%, #464654 32% 33.5%, #121215 33.5%);
+}
+/* 彩窗主题缩略图：石室暗场 + 沙特尔蓝窗楣 + 背光暖象牙窗 + 红宝石行动舱 */
 .swatch-glass {
-  background-color: #0b0910;
+  background-color: #07050c;
   background-image:
-    linear-gradient(180deg, #fdf8ec 0%, #f2ecdd 46%, #ddd5c2 100%),
-    repeating-linear-gradient(90deg, #7a1a30 0 6px, #0f2f63 6px 12px, #b08a34 12px 14px, #12503a 14px 20px);
-  background-size: 46% 60%, 100% 2px;
-  background-position: center, 0 0;
-  background-repeat: no-repeat, no-repeat;
+    linear-gradient(#841a33, #841a33),
+    linear-gradient(90deg, #1244ba 0 38%, #c41838 38% 58%, #e2a82e 58% 72%, #1244ba 72%),
+    linear-gradient(180deg, #fdf8ec 0%, #ece5d5 52%, #ddd4c0 100%);
+  background-size: 16% 24%, 64% 16%, 64% 72%;
+  background-position: right 10% bottom 12%, right 10% top 14%, right 10% center;
+  background-repeat: no-repeat;
 }
 .swatch-generic {
   background: linear-gradient(135deg, var(--sv-pink-light), var(--sv-pink-deep), var(--sv-ink));

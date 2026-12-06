@@ -76,7 +76,7 @@ const UI_NOUNS = [
   { term: '搜索角色', file: 'components/sidebar/CharacterListPanel.vue' },
   { term: '下达目标', file: 'components/sidebar/TaskComposer.vue' },
   { term: '角色扮演', file: 'components/sidebar/SidebarTop.vue' },
-  { term: '角色库', file: 'App.vue', re: '>\\s*角色库\\s*<' },
+  { term: '打开角色目录', file: 'components/ChatTopbar.vue' },
   // 任务工作台(C-2A 拆分后:面板在 components/task/,按术语所在面板登记)
   { term: '任务工作台', file: 'components/TaskBoard.vue' },
   { term: '计划步骤', file: 'components/task/TaskExecutionPanel.vue' },

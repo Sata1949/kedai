@@ -87,13 +87,13 @@ const VERBOSE = process.argv.includes('--verbose');
  */
 const LINE_BASELINE = {
   'style.css': 49,
-  'styles/tokens.css': 153,
+  'styles/tokens.css': 149, // 前端重构 V4：樱宣构成令牌与三档浓度（151→149）
   'styles/base.css': 121,
-  'styles/shell.css': 862,
-  'styles/panels.css': 1000,
-  'styles/content.css': 1000,
-  'styles/task.css': 958,
-  'styles/mobile.css': 466, // UITYPE-1：任务表头窄屏样式收回组件
+  'styles/shell.css': 835, // 前端重构 V4：色梁升顶与去重收紧（848→835）
+  'styles/panels.css': 993, // 前端重构 V2：模态红梁与标尺滑块收紧（1000→993）
+  'styles/content.css': 996, // 前端重构 V4：实测同步下调（998→996）
+  'styles/task.css': 949, // 前端重构 V4：去除任务详情顶部重复彩条（953→949）
+  'styles/mobile.css': 460, // 前端重构 V4：全屏 Sheet 与单行横滑收紧（464→460）
 };
 
 /**
@@ -114,14 +114,14 @@ const SPACING_BASELINE = {
   'style.css': 0,
   'styles/tokens.css': 0,
   'styles/base.css': 0,
-  'styles/shell.css': 9, /* UIPOL-1/C2:气泡右内边距 18px → --space-5(20px),裸值 −1 */
+  'styles/shell.css': 7, /* 前端重构 V2：移除外框与顶栏左偏移裸值（9→7） */
   'styles/panels.css': 7,
   'styles/content.css': 24,
   'styles/task.css': 14,
-  'styles/mobile.css': 4,
+  'styles/mobile.css': 1, /* 前端重构 V4：清除 .hub-sub 2px 裸外边距（2→1） */
 };
-/** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-10-02 收编后实测)。 */
-const VUE_SPACING_BASELINE = 39;
+/** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-12-03 AES 批清零 ChatInput/GenParams 裸间距 39→36)。 */
+const VUE_SPACING_BASELINE = 36;
 
 /** 间距声明(属性含单后缀,如 margin-bottom / row-gap)。 */
 const SPACING_DECL =

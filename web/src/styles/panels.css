@@ -38,21 +38,14 @@
   color: var(--sv-white);
   position: relative;
 }
-/* 红斜线角标:黑条头部右缘的构成主义签名(纯装饰,不遮关闭按钮);深粉回声成对出现。
-   定位修复(用户实测装饰压 ✕):right 52px 时斜线旋转(-45°)后包围盒右缘 ≈ right 49.6px
-   (半宽 8.1px + 回声阴影随旋转向右下扩 4.2px),而 ✕ 按钮(sv-btn-square ≈34px 宽 +
-   右内边距 20px)左缘 ≈ right 54px,二者相交。改为 calc(space-5 + 62px) = 82px:
-   20px 内边距 + 34px 按钮热区 + 12px 净距 + 16px 旋转/回声余量,✕ 周围留白干净。 */
 .sv-modal-head::after {
   content: '';
   position: absolute;
-  right: calc(var(--space-5) + 62px);
-  top: 50%;
-  width: 20px;
+  left: 0;
+  top: 0;
+  width: 120px;
   height: 3px;
   background: var(--sv-red);
-  box-shadow: 0 6px 0 0 var(--sv-pink-deep);
-  transform: translateY(-50%) rotate(-45deg);
   pointer-events: none;
 }
 /* 头部右侧带额外控件组的模态(聊天记录「＋ 新建」/脚本管理「导出·导入」):
@@ -75,8 +68,9 @@
   color: rgba(255, 255, 255, 0.72);
 }
 .sv-badge-off {
+  display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
-  font-size: 10.5px;
+  font-size: 10.5px; line-height: 1.2;
   font-weight: 700;
   padding: 2px var(--space-2);
   border: var(--bw-thin) solid var(--sv-red);
@@ -210,9 +204,9 @@ html[data-input-mode='pointer'] .sv-select:focus {
 input.sv-input,
 .sv-select {
   height: var(--control-h);
-  padding-top: 0;
-  padding-bottom: 0;
+  padding-top: 0; padding-bottom: 0;
 }
+.sv-select { line-height: calc(var(--control-h) - 2px); }
 .sv-input::placeholder { color: var(--sv-ink-faint); }
 /* 禁用输入/下拉(UIP-3):与按钮禁用态同套表达(落回粉灰面),不用半透明 */
 .sv-input:disabled,
@@ -227,7 +221,7 @@ input.sv-input,
   width: 100%;
   box-sizing: border-box;
   padding: var(--space-3) var(--space-3-5);
-  font-family: ui-monospace, Consolas, 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.7;
   min-height: 320px;
@@ -258,6 +252,7 @@ input.sv-input,
    只在有 primary 的行生效(无主按钮的按钮行仍等分,如确认/取消)。 */
 .sv-btn-row:has(> .sv-btn.primary) > .sv-btn.primary { flex: 2 1 0; }
 .sv-btn-row:has(> .sv-btn.primary) > .sv-btn:not(.primary) { flex: 1 1 0; }
+.sv-btn-row > .sv-btn.primary:only-child { max-width: 280px; }
 .sv-btn-fill { flex: 1; }
 
 .sv-note {
@@ -268,7 +263,7 @@ input.sv-input,
 }
 .sv-note code { color: var(--sv-ink-soft); }
 /* F8(2026-09-10):流程步骤「工具」三态误配警示,用暖色区分于普通说明 */
-.sv-note.flow-tool-warn { color: #b45309; }
+.sv-note.flow-tool-warn { color: var(--sv-yellow-deep); }
 
 /* 滑块 */
 .sv-range-label {
@@ -305,8 +300,9 @@ input.sv-input,
   gap: var(--space-3);
 }
 .sv-range-row output {
+  display: inline-flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 15px; line-height: 1.2;
   text-align: center;
   border: var(--bw-thin) solid var(--sv-ink);
   padding: 3px var(--space-2);
@@ -323,19 +319,18 @@ input.sv-input,
 input[type="range"].sv-range {
   flex: 1;
   appearance: none;
-  height: 6px;
-  background: var(--sv-ink);
-  outline: none;
+  height: 2px;
+  background: var(--sv-line-strong);
 }
 input[type="range"].sv-range::-webkit-slider-thumb {
   appearance: none;
-  width: 18px;
+  width: 10px;
   height: 18px;
-  background: var(--sv-pink);
-  border: var(--bw-thin) solid var(--sv-ink);
+  background: var(--sv-ink);
+  border: 1px solid var(--sv-red);
   cursor: pointer;
 }
-input[type="range"].sv-range::-webkit-slider-thumb:hover { background: var(--sv-pink-deep); }
+input[type="range"].sv-range::-webkit-slider-thumb:hover { background: var(--sv-red); }
 input[type="range"].sv-range::-moz-range-thumb {
   width: 16px;
   height: 16px;
@@ -374,9 +369,10 @@ input[type="range"].sv-range::-moz-range-thumb {
 }
 
 .sv-btn {
+  display: inline-flex; align-items: center; justify-content: center;
   min-height: var(--control-h); /* UIP-10 控件高度档位(主档 40px;折行内容可自然撑高) */
   padding: var(--space-1-5) 18px;
-  font-size: 13px;
+  font-size: 13px; line-height: 1.2; text-align: center;
   font-weight: 700;
   cursor: pointer;
   border: var(--bw) solid var(--sv-ink);
@@ -426,15 +422,12 @@ input[type="range"].sv-range::-moz-range-thumb {
 .sv-btn-sm { min-height: var(--control-h-sm); padding: var(--space-1) var(--space-3); font-size: 12px; }
 
 .sv-icon-btn {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
   border: var(--bw) solid var(--sv-ink);
   background: var(--sv-white);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 14px; line-height: 1;
   box-shadow: var(--shadow-card);
 }
 .sv-icon-btn:hover { background: var(--sv-pink-light); }
@@ -827,7 +820,7 @@ input[type="range"].sv-range::-moz-range-thumb {
 /* 摘要展开区:等宽 + 限高滚动(同 sv-tool-panel-card pre 纪律) */
 .sv-calltrace-pre {
   margin: var(--space-1-5) 0 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -913,7 +906,7 @@ input[type="range"].sv-range::-moz-range-thumb {
 }
 .sv-tool-panel-card pre {
   margin: var(--space-2) 0 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -936,7 +929,7 @@ input[type="range"].sv-range::-moz-range-thumb {
   color: var(--sv-ink);
   border: var(--bw-thin) solid var(--sv-ink);
 }
-.sv-tool-panel-card .tool-status.done { background: var(--sv-green); color: #fff; }
+.sv-tool-panel-card .tool-status.done { background: var(--sv-green-deep); color: var(--sv-white); }
 .sv-tool-panel-card .tool-status.running { background: var(--sv-yellow); color: #000; }
 .sv-tool-panel-card .tool-status.error { background: var(--sv-red); color: #fff; }
 .sv-tool-panel-card .tool-status.authorization_required { background: var(--sv-red); color: #fff; }

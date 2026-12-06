@@ -218,7 +218,7 @@ async function sendFollowup(): Promise<void> {
 
   <!-- 追加指令(批次 R2a;R2b+ 扩 mode):终态任务可继续下达;
        追加=在既有成果后附加新段(不改原文),重写=用新产出整体替换成果。 -->
-  <div class="sv-task-section sv-task-followup sv-task-followup-sticky">
+  <div class="sv-task-section sv-task-followup sv-task-followup-sticky" :class="{ 'is-locked': !taskTerminal }">
     <div class="sv-task-section-title">
       追加指令
       <select
@@ -267,5 +267,19 @@ async function sendFollowup(): Promise<void> {
   padding-bottom: var(--space-3);
   border-top: var(--bw-thin) solid var(--sv-line-strong);
   background: var(--sv-paper);
+}
+/* V4 根治手机任务双重吸顶截断 Bug:窄屏解除底部 sticky,回归正常文档流;非终态仅留单行提示 */
+@media (max-width: 767px) {
+  .sv-task-followup-sticky {
+    position: static;
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-2);
+  }
+  .sv-task-followup-sticky.is-locked .sv-task-followup-bar,
+  .sv-task-followup-sticky.is-locked .sv-task-followup-mode,
+  .sv-task-followup-sticky.is-locked .sv-task-followup-hint:not(:last-child) {
+    display: none;
+  }
 }
 </style>

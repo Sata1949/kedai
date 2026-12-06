@@ -21,6 +21,7 @@ import ChatInput from './ChatInput.vue';
 import ChatMessageItem from './ChatMessageItem.vue';
 import ChatTopbar from './ChatTopbar.vue';
 import RenderPanelHost from './RenderPanelHost.vue';
+import SuprematistProunArt from './SuprematistProunArt.vue';
 const CardScriptButtonsBar = defineAsyncComponent(() => import('./CardScriptButtonsBar.vue'));
 const GreetingPickerModal = defineAsyncComponent(() => import('./GreetingPickerModal.vue'));
 import TitleText from './TitleText.vue';
@@ -454,12 +455,22 @@ function bindRowRef(id: number, target: unknown): void {
         <div v-if="messages.length === 0 && !loadingHistory" class="sv-start">
           <div class="sv-start-grid">
             <div class="sv-start-copy">
-              <div class="sv-start-kicker">
-                <span class="sq" />角色扮演<span class="sv-start-kicker-en">ROLEPLAY</span>
+              <div class="sv-start-mobile-hero">
+                <div class="sv-start-mobile-head">
+                  <div class="sv-start-kicker">
+                    <span class="sq" />№ 01 // 角色扮演<span class="sv-start-kicker-en">SUPREMATIST FOLIO</span>
+                  </div>
+                  <h2 class="sv-start-title">
+                    <template v-if="currentCharacter">和 <span class="sv-start-name">{{ currentCharacterName }}</span> 开始对话</template><template v-else>先选一个角色</template>
+                  </h2>
+                </div>
+                <SuprematistProunArt
+                  v-if="activeThemeId !== 'stained-glass'"
+                  compact
+                  class="sv-start-mobile-art"
+                  :variant="activeThemeId === 'nocturne' ? 'dark' : 'light'"
+                />
               </div>
-              <h2 class="sv-start-title">
-                {{ currentCharacter ? `和 ${currentCharacterName} 开始对话` : '先选一个角色' }}
-              </h2>
               <p class="sv-start-desc">
                 {{ currentCharacter
                   ? '输入消息开始，或先确认连接与模型。角色与模式可随时切换。'
@@ -505,8 +516,13 @@ function bindRowRef(id: number, target: unknown): void {
             </div>
 
             <aside class="sv-start-cast" aria-labelledby="sv-cast-head">
+              <SuprematistProunArt
+                v-if="activeThemeId !== 'stained-glass'"
+                class="sv-start-desktop-art"
+                :variant="activeThemeId === 'nocturne' ? 'dark' : 'light'"
+              />
               <div id="sv-cast-head" class="sv-start-cast-head">
-                <span>角色索引</span>
+                <span>QUICK INDEX // 角色速切</span>
                 <span class="sv-start-cast-count sv-tnum">
                   {{ quickStartCharacters.length }} / {{ characters.length }}
                 </span>
@@ -671,9 +687,6 @@ function bindRowRef(id: number, target: unknown): void {
   display: flex;
   overflow: hidden;
   background-color: var(--sv-paper);
-  background-image:
-    radial-gradient(72% 56% at 80% 10%, color-mix(in srgb, var(--sv-pink) 12%, transparent), transparent 72%),
-    radial-gradient(58% 48% at 14% 92%, color-mix(in srgb, var(--sv-blue) 4%, transparent), transparent 76%);
 }
 .sv-stage :deep(.sv-canvas) { position: relative; z-index: 1; }
 .sv-roleplay-view { --chat-avatar-size: var(--space-8); --chat-avatar-gap: var(--space-3); }
@@ -714,35 +727,38 @@ function bindRowRef(id: number, target: unknown): void {
    不再堆叠彩块/盒中盒。环境层从背后透出,文字仍在白场实色上。 */
 .sv-start {
   position: relative;
-  max-width: 1060px;
-  margin: clamp(var(--space-8), 8vh, calc(var(--space-8) * 3)) auto 0;
-  padding: 0 0 var(--space-5);
-  border-top: var(--bw) solid var(--sv-ink);
+  max-width: 1120px;
+  margin: clamp(var(--space-5), 4.5vh, var(--space-8)) auto 0;
+  padding: var(--space-4) 0 var(--space-6);
+  border-top: 0;
   background: transparent;
   box-shadow: none;
 }
-.sv-start::before {
-  content: '';
-  position: absolute;
-  right: 6px;
-  top: 26px;
-  width: 18px;
-  height: 18px;
-  background: var(--sv-ink-supreme);
-}
+/* 桌面端普朗大画幅由 SuprematistProunArt 承担,取消旧角标贴图(彩窗仍用自身玫瑰窗 ::before) */
+.sv-start::before { content: none; }
+.sv-start-mobile-hero { display: block; }
+.sv-start-mobile-art { display: none; }
+.sv-start-desktop-art { margin-bottom: var(--space-4); }
 .sv-start-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
-  gap: clamp(var(--space-8), 5vw, calc(var(--space-8) * 2));
-  align-items: start;
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
+  gap: clamp(var(--space-6), 4.5vw, calc(var(--space-8) * 2));
+  align-items: center;
 }
 .sv-start-copy { min-width: 0; }
+.sv-start-name { display: inline-block; background: linear-gradient(transparent 58%, var(--sv-pink) 58%); padding: 0 var(--space-1-5); }
 .sv-start-kicker {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
+  padding-bottom: var(--space-2-5);
+  border-bottom: 2px solid var(--sv-ink);
+  font-family: var(--font-mono);
   font-size: var(--text-2xs);
+  font-weight: 800;
   letter-spacing: 0.18em;
   color: var(--sv-ink-dim);
   text-transform: uppercase;
@@ -750,14 +766,14 @@ function bindRowRef(id: number, target: unknown): void {
 .sv-start-kicker .sq { width: 10px; height: 10px; background: var(--sv-red); display: inline-block; flex: none; }
 .sv-start-kicker-en { margin-left: var(--space-1); color: var(--sv-ink-faint); letter-spacing: 0.2em; }
 .sv-start-title {
-  margin: var(--space-4) 0 var(--space-3);
+  margin: var(--space-4) 0 var(--space-3-5);
   font: 620 var(--text-2xl)/var(--lh-tight) var(--font-reading-title);
   overflow-wrap: anywhere;
   line-break: strict;
   text-wrap: balance;
 }
 .sv-start-desc {
-  max-width: 32em;
+  max-width: 38em;
   margin: 0;
   font: 400 var(--text-md)/var(--lh-prose) var(--font-reading-body);
   color: var(--sv-ink-dim);
@@ -765,172 +781,79 @@ function bindRowRef(id: number, target: unknown): void {
   text-wrap: pretty;
 }
 .sv-start-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: var(--space-5) 0 0;
-  border-top: 1px solid var(--sv-line-strong);
-  border-bottom: 1px solid var(--sv-line-strong);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--space-8) 0 0; border-top: 1px solid var(--sv-line-strong); border-bottom: 1px solid var(--sv-line-strong);
 }
-.sv-start-meta-item {
-  min-width: 0;
-  padding: var(--space-2-5) var(--space-3) var(--space-2-5) 0;
-  border-right: 1px solid var(--sv-line);
-}
+.sv-start-meta-item { min-width: 0; padding: var(--space-4) var(--space-4) var(--space-4) 0; border-right: 1px solid var(--sv-line); }
 .sv-start-meta-item:last-child { border-right: none; padding-right: 0; }
-.sv-start-meta dt {
-  font-size: var(--text-2xs);
-  letter-spacing: 0.14em;
-  color: var(--sv-ink-faint);
-  text-transform: uppercase;
-}
-.sv-start-meta dd {
-  margin: var(--space-1) 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--sv-ink);
-}
-.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
+.sv-start-meta dt { font-size: var(--text-2xs); letter-spacing: 0.14em; color: var(--sv-ink-faint); text-transform: uppercase; }
+.sv-start-meta dd { margin: var(--space-1-5) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 700; color: var(--sv-ink); }
+.sv-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
+.sv-start-actions .sv-btn.primary { box-shadow: 4px 4px 0 var(--sv-red); }
 .sv-start-hint {
   max-width: 52ch;
-  margin: var(--space-4) 0 0;
-  padding-top: var(--space-2-5);
+  margin: var(--space-6) 0 0;
+  padding-top: var(--space-4);
   border-top: 1px solid var(--sv-line);
   font-size: var(--text-xs);
   line-height: var(--lh-body);
   color: var(--sv-ink-faint);
 }
 
-/* 右栏:角色索引(列表行,不是三张盒子卡) */
+/* 右栏:建筑版画级角色目录 */
 .sv-start-cast {
   min-width: 0;
-  border-top: var(--bw) solid var(--sv-ink);
-  padding-top: var(--space-2-5);
+  border-left: 1px solid var(--sv-line-strong);
+  padding: var(--space-4) 0 0 clamp(var(--space-6), 3vw, calc(var(--space-8) + var(--space-3)));
 }
 .sv-start-cast-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-bottom: var(--space-2-5);
-  border-bottom: 1px solid var(--sv-line-strong);
-  font-size: var(--text-2xs);
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: var(--sv-ink-soft);
-  text-transform: uppercase;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding-bottom: var(--space-3-5); border-bottom: 1px solid var(--sv-line-strong);
+  font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.14em; color: var(--sv-ink-soft); text-transform: uppercase;
 }
 .sv-start-cast-count { color: var(--sv-ink-faint); font-variant-numeric: tabular-nums; }
 .sv-start-chars { list-style: none; margin: 0; padding: 0; }
 .sv-start-chars li { margin: 0; }
-/* UIFIX-8 角色索引:序号提到海报级、头像 40px、箭头仅 hover/选中显示(原序号只有
-   11px,所谓「大号数字」名不副实);选中态由整行淡粉改为白底 + 左黑线,淡粉铺满会
-   像一块色块压过名字本身。 */
+/* 角色索引行 */
 .sv-start-char {
-  display: grid;
-  grid-template-columns: 30px 40px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  min-height: 68px;
-  padding: var(--space-2-5) 0;
-  border: none;
-  border-bottom: 1px solid var(--sv-line);
-  background: transparent;
-  color: var(--sv-ink);
-  text-align: left;
-  cursor: pointer;
+  display: grid; grid-template-columns: 30px 40px minmax(0, 1fr) 16px; align-items: center; gap: var(--space-3);
+  width: 100%; min-height: 68px; padding: var(--space-2-5) var(--space-2-5);
+  border: none; border-bottom: 1px solid var(--sv-line); background: transparent; color: var(--sv-ink);
+  text-align: left; cursor: pointer;
   transition: background var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
 }
-/* 悬停与选中同一套「被点名」的表达:白底 + 左侧 2px 黑线(取代整行淡粉色块) */
 .sv-start-char:hover,
-.sv-start-char.active {
-  background: var(--sv-white);
-  box-shadow: inset 2px 0 0 var(--sv-ink);
-}
+.sv-start-char.active { background: var(--sv-white); box-shadow: inset 2px 0 0 var(--sv-ink); }
 .sv-start-char-idx {
-  align-self: start;
-  padding-top: var(--space-1);
-  font-family: var(--font-display);
-  font-size: var(--text-md);
-  line-height: 1;
-  color: var(--sv-ink-faint);
+  align-self: start; padding-top: var(--space-1); font-family: var(--font-display);
+  font-size: var(--text-md); line-height: 1; color: var(--sv-ink-faint);
   transition: color var(--dur-fast) var(--ease-standard);
 }
-.sv-start-char:hover .sv-start-char-idx,
-.sv-start-char.active .sv-start-char-idx { color: var(--sv-ink); }
+.sv-start-char:hover .sv-start-char-idx, .sv-start-char.active .sv-start-char-idx { color: var(--sv-ink); }
 .sv-start-char .sv-avatar { width: 40px; height: 40px; font-size: var(--text-md); }
-/* 选中时的头像标识:外扩 2px 黑框 + 粉色外圈光晕,头像本体维持黑底白字。
-   **刻意不复用「反色」**:content.css 对 `.sv-avatar.char` 有 `color: #fff !important`
-   (黑底白字的双保险,5 处之一),而组件 scoped 禁 `!important`(门禁基线 0)——
-   任何改 color 的尝试都不可能生效,首版实测就变成了白底白字的空方框。 */
-.sv-start-char.active .sv-avatar.char {
-  outline: var(--bw) solid var(--sv-ink);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 var(--space-1) var(--sv-pink);
-}
+.sv-start-char.active .sv-avatar.char { outline: var(--bw) solid var(--sv-ink); outline-offset: 2px; box-shadow: 0 0 0 var(--space-1) var(--sv-pink); }
 .sv-start-char-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.sv-start-char-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-md);
-  font-weight: 900;
-}
-.sv-start-char-desc {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--sv-ink-faint);
-}
-/* 箭头只暗示可点、不是信息:常态隐去,悬停/选中才出现 */
+.sv-start-char-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); font-weight: 900; }
+.sv-start-char-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--sv-ink-faint); }
 .sv-start-char-arrow {
-  font-size: var(--text-base);
-  color: var(--sv-ink-faint);
-  opacity: 0;
+  font-size: var(--text-base); color: var(--sv-ink-faint); opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
 }
 .sv-start-char:hover .sv-start-char-arrow { opacity: 1; color: var(--sv-ink); transform: translateX(3px); }
 .sv-start-char.active .sv-start-char-arrow { opacity: 1; color: var(--sv-ink); }
-.sv-start-cast-empty {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-5) 0;
-  color: var(--sv-ink-faint);
-}
+.sv-start-cast-empty { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-5) 0; color: var(--sv-ink-faint); }
 .sv-start-cast-empty p { margin: 0; font-size: var(--text-sm); }
 .sv-start-cast-empty p:first-of-type { color: var(--sv-ink); font-weight: 700; }
-.sv-start-cast-mark {
-  position: relative;
-  width: 18px;
-  height: 18px;
-  margin-bottom: var(--space-2);
-  background: var(--sv-ink-supreme);
-}
+.sv-start-cast-mark { position: relative; width: 18px; height: 18px; margin-bottom: var(--space-2); background: var(--sv-ink-supreme); }
 .sv-start-cast-mark::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  top: 14px;
-  width: 26px;
-  height: 3px;
-  background: var(--sv-red);
-  transform: rotate(-38deg);
-  transform-origin: left center;
+  content: ''; position: absolute; left: 12px; top: 14px; width: 26px; height: 3px;
+  background: var(--sv-red); transform: rotate(-38deg); transform-origin: left center;
 }
-.sv-start-cast-note {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-xs);
-  line-height: var(--lh-body);
-  color: var(--sv-ink-faint);
-}
+.sv-start-cast-note { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: var(--lh-body); color: var(--sv-ink-faint); }
 
 /* 页眉与角色正文共用左侧槽位；计数留在右边，长题名可完整折行。 */
 .sv-chat-masthead {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
@@ -938,8 +861,17 @@ function bindRowRef(id: number, target: unknown): void {
   max-width: var(--measure-chat);
   margin: 0 auto var(--space-6);
   padding-inline-start: calc(var(--chat-avatar-size) + var(--chat-avatar-gap));
-  padding-block-end: var(--space-4);
-  border-bottom: var(--bw-hair) solid var(--sv-line);
+  padding-block-end: var(--space-3-5);
+  border-bottom: 2px solid var(--sv-line-strong);
+}
+.sv-chat-masthead::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--chat-avatar-size) + var(--chat-avatar-gap));
+  bottom: -2px;
+  width: 64px;
+  height: 2px;
+  background: var(--sv-red);
 }
 .sv-chat-masthead-kicker, .sv-chat-masthead-meta {
   color: var(--sv-ink-faint);
@@ -969,28 +901,36 @@ function bindRowRef(id: number, target: unknown): void {
 
 @media (max-width: 1099px) {
   .sv-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .sv-start-cast { max-width: 560px; }
+  .sv-start-cast { max-width: 560px; border-left: 0; border-top: var(--rule-strong); padding: var(--space-3) 0 0; }
 }
 @media (max-width: 900px) {
   .sv-start::before { display: none; }
 }
 @media (max-width: 767px) {
-  /* 手机版观感(2026-11-06 第二遍):把桌面「编辑部」的粗横线/三栏表格收成一条
-     安静的元信息,并用 16px 页边距与 20–32px 的段落节奏换呼吸感。目标不是把
-     桌面版缩小,而是让手机首屏只留「角色名 → 一句说明 → 一个主动作 → 角色索引」。 */
+  /* V4 手机首屏:左侧标题 + 右侧紧凑普朗几何画幅;有消息时折叠冗余 Masthead 省出 +64px */
   .sv-roleplay-view { --chat-avatar-size: var(--space-6); --chat-avatar-gap: var(--space-2); }
-  .sv-stage :deep(.sv-canvas) { padding: var(--space-3) var(--space-3-5) var(--space-6); }
-  .sv-start { margin: 0; padding: 0 0 var(--space-6); border-top: 0; }
-  .sv-start-grid { gap: var(--space-8); }
-  .sv-start-kicker { margin-top: var(--space-1); }
-  .sv-start-title { margin: var(--space-3) 0 var(--space-2); font-size: var(--text-xl); }
-  .sv-start-desc { max-width: 34ch; }
+  .sv-stage :deep(.sv-canvas) { padding: var(--space-3) var(--space-3-5) var(--space-5); }
+  .sv-start { margin: 0; padding: 0 0 var(--space-5); border-top: 0; }
+  .sv-start-grid { gap: var(--space-5); }
+  .sv-start-desktop-art { display: none; }
+  .sv-start-mobile-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .sv-start-mobile-head { flex: 1; min-width: 0; }
+  .sv-start-mobile-art { display: block; }
+  .sv-start-kicker { margin-top: var(--space-1); padding-bottom: var(--space-1-5); letter-spacing: 0.1em; }
+  .sv-start-kicker-en { display: none; }
+  .sv-start-title { margin: var(--space-2-5) 0 var(--space-2); font-size: var(--text-xl); }
+  .sv-start-desc { max-width: 34ch; font-size: var(--text-sm); }
   /* 三栏表格改为一行元信息:不再给「模型/连接/会话」各画一格 */
   .sv-start-meta {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-4);
-    margin-top: var(--space-5);
+    margin-top: var(--space-4);
     border: 0;
   }
   .sv-start-meta-item {
@@ -1005,20 +945,18 @@ function bindRowRef(id: number, target: unknown): void {
   .sv-start-meta-item:nth-child(3) { grid-column: auto; border-top: none; padding-right: 0; }
   .sv-start-meta dt { font-size: var(--text-2xs); letter-spacing: 0.08em; }
   .sv-start-meta dd { margin: 0; font-size: var(--text-xs); font-weight: 700; }
-  /* 两个动作并排、各占一半:主次由黑白面区分,不再靠边框大小 */
-  .sv-start-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2-5); margin-top: var(--space-6); }
-  .sv-start-actions .sv-btn { width: 100%; min-height: 46px; }
-  /* 计算器提示是低频信息,手机首屏不承担;桌面保留 */
+  /* 两个动作并排、各占一半:主次由黑白面区分 */
+  .sv-start-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2-5); margin-top: var(--space-4); }
+  .sv-start-actions .sv-btn { width: 100%; min-height: 44px; }
+  /* 低频提示手机首屏不承担;桌面保留 */
   .sv-start-hint { display: none; }
   .sv-start-cast {
-    margin-top: var(--space-8);
+    margin-top: var(--space-5);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--sv-line-strong);
+    border-top: 2px solid var(--sv-ink);
   }
   .sv-start-cast-head { padding-bottom: var(--space-2); }
-  .sv-start-char { min-height: 64px; padding: var(--space-3) 0; }
-  /* 序号回到「列表编号」:手机不再用海报级 display 数字,改 12px 正文数字,
-     在 30px 列内右对齐、与头像中线对齐;模板也已去掉 01 前缀。 */
+  .sv-start-char { min-height: 58px; padding: var(--space-2-5) var(--space-2); }
   .sv-start-char-idx {
     align-self: center;
     justify-self: end;
@@ -1026,12 +964,13 @@ function bindRowRef(id: number, target: unknown): void {
     padding-top: 0;
     font-family: var(--font-body);
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: 700;
     line-height: 1;
     letter-spacing: 0;
   }
   .sv-start-cast-note { display: none; }
-  .sv-chat-masthead { margin-bottom: var(--space-4); padding-block-end: var(--space-2); }
+  /* 手机端会话标题与条数已上移至 ChatTopbar 双行次行,折叠画布内冗余 Masthead 释放 +64px */
+  .sv-chat-masthead { display: none; }
   .sv-chat-masthead-title { font-size: var(--text-xl); }
   .sv-chat-masthead-meta { font-size: var(--text-xs); }
 }
