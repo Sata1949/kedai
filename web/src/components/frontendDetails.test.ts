@@ -13,7 +13,8 @@ import Sidebar from './Sidebar.vue';
 import TaskComposer from './sidebar/TaskComposer.vue';
 import SettingsHub from './SettingsHub.vue';
 import ConnectionSection from './settings/ConnectionSection.vue';
-import appSource from '../App.vue?raw';
+import chatTopbarSource from './ChatTopbar.vue?raw';
+import taskBoardSource from './TaskBoard.vue?raw';
 
 const { probeWorkspace } = vi.hoisted(() => ({ probeWorkspace: vi.fn() }));
 vi.mock('../api/workspace', () => ({ probeWorkspace }));
@@ -201,7 +202,10 @@ describe('前端细节：综合设置键盘操作', () => {
   });
 
   it('移动端侧栏入口文案随顶层模式切换', () => {
-    expect(appSource).toContain('<span v-if="store.appMode === \'roleplay\'">角色库</span>');
-    expect(appSource).toContain('<span v-else>任务面板</span>');
+    // V4 抽屉入口回归顶栏 ☰:角色扮演打开角色目录,任务工作台打开任务列表
+    expect(chatTopbarSource).toContain('aria-label="打开角色目录"');
+    expect(chatTopbarSource).toContain('@click="store.openSidebar()"');
+    expect(taskBoardSource).toContain('aria-label="打开任务列表"');
+    expect(taskBoardSource).toContain('@click="store.openSidebar()"');
   });
 });

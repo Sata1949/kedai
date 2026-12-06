@@ -143,7 +143,7 @@ watch(
           </div>
           <h2 class="sv-task-start-title">把目标交给 Kedai</h2>
           <p class="sv-task-start-desc">
-            直接在这里写下要完成的任务，粘贴或拖入参考文件，按 Ctrl+Enter 立即开跑。
+            直接在这里写下要完成的任务，粘贴或拖入参考文件<span class="sv-task-desktop-hotkey">，按 Ctrl+Enter 立即开跑</span>。
           </p>
 
           <div class="sv-task-hero-composer">
@@ -603,9 +603,24 @@ watch(
   .sv-task-empty.fill { justify-content: flex-start; padding: var(--space-3) 0; }
   .sv-task-start { margin: var(--space-3) 0 0; padding-top: 0; padding-bottom: var(--space-4); }
   .sv-task-start-title { font-size: var(--text-xl); }
+  .sv-task-desktop-hotkey { display: none; }
   .sv-task-hero-composer { margin-top: var(--space-4); }
   .sv-task-hero-input { min-height: 112px; padding: var(--space-3); }
   .sv-task-start-modes { margin-top: var(--space-4); }
+  /* V4 手机端 6 种执行模式改 3×2 等宽瑞士网格 */
+  .sv-task-start-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1-5);
+  }
+  .sv-task-start-modes-label { grid-column: 1 / -1; }
+  .sv-task-start-mode {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 var(--space-1);
+    justify-content: center;
+    text-align: center;
+  }
   .sv-task-start-spec-foot { margin-top: var(--space-3); padding-top: 0; border-top: 0; }
 }
 </style>

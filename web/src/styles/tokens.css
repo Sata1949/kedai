@@ -1,38 +1,38 @@
 /* ============================================================================
-   tokens.css —— 设计变量(层①):柔樱版画棉纸 / 炭墨架构 / 构成绯红 / 1px 建筑网格
+   tokens.css —— 设计变量(层①):樱宣构成棉纸 / 灯烟墨 / 朱砂红 × 钴群青 × 土黄
    ============================================================================ */
 :root {
-  /* 基底:清透柔樱棉纸(告别脏粉灰;花瓣象牙高光层区分输入与目录) */
-  --sv-paper: #faf0f3;
-  --sv-surface: #f4e2e8;
-  --sv-surface-elevated: #fff9fb;
-  --sv-white: #fff9fb;
+  /* 基底:马列维奇温润樱宣亚麻(4h 零色觉疲劳，保留有机胭脂樱血脉) */
+  --sv-paper: #f5eee8;
+  --sv-surface: #ece3dc;
+  --sv-surface-elevated: #fcf9f5;
+  --sv-white: #fcf9f5;
 
-  /* 结构:微暖炭墨黑 */
-  --sv-ink: #141013;
-  --sv-ink-supreme: #0a0709;
-  --sv-ink-soft: #3a2c33;
-  --sv-ink-dim: #523f48;
-  --sv-ink-faint: #5e4852;
-  --sv-line: #e4c8d2;
-  --sv-line-strong: #cfa8b6;
+  /* 结构:馆藏灯烟黑与承重次线 */
+  --sv-ink: #141113;
+  --sv-ink-supreme: #0a0809;
+  --sv-ink-soft: #3a3134;
+  --sv-ink-dim: #504447;
+  --sv-ink-faint: #5b4d50;
+  --sv-line: #d9cdc4;
+  --sv-line-strong: #c2b2a7;
 
-  /* 色彩阶段:清透柔樱与绯红 */
-  --sv-pink: #f2b4c6;
-  --sv-pink-light: #f9e3eb;
-  --sv-pink-medium: #e58ca7;
-  --sv-pink-deep: #c4234a;
-  --sv-pink-dark: #a61c3d;
-  --sv-pink-deep-rgb: 196, 35, 74;
+  /* 色彩阶段:有机胭脂樱与构成朱砂红 */
+  --sv-pink: #e6b8c3;
+  --sv-pink-light: #efe6df;
+  --sv-pink-medium: #d99aab;
+  --sv-pink-deep: #c42420;
+  --sv-pink-dark: #9e1b18;
+  --sv-pink-deep-rgb: 196, 36, 32;
 
-  /* 结构主义三原色 */
-  --sv-red: #d62839;
-  --sv-red-deep: #b01d2e;
-  --sv-top-stripe: linear-gradient(90deg, var(--sv-red) 0 88px, transparent 88px);
-  --sv-blue: #1e3b8a;
-  --sv-yellow: #eab018;
-  --sv-yellow-deep: #855c04;
-  --sv-green: #22a05e;
+  /* 马列维奇 1916 矿石原色与 5px 比例色梁 */
+  --sv-red: #d42a23;
+  --sv-red-deep: #ad1e19;
+  --sv-top-stripe: linear-gradient(90deg, var(--sv-ink) 0 112px, var(--sv-red) 112px 268px, var(--sv-yellow) 268px 312px, var(--sv-blue) 312px 418px, var(--sv-pink) 418px 472px, transparent 472px);
+  --sv-blue: #1b408c;
+  --sv-yellow: #d9a02b;
+  --sv-yellow-deep: #7c5607;
+  --sv-green: #1f9457;
   --sv-green-deep: #147044;
   --sv-purple: #7d3c98;
   --sv-orange: #d97324;
@@ -44,15 +44,10 @@
   --sv-border: var(--sv-line-strong);
   --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
 
-  /* 绝对直角 + 90% 通边 1px 建筑发丝线 / 2px 承重脊梁 */
-  --radius: 0;
-  --bw: 1px;
-  --bw-heavy: 2px;
-  --bw-thin: 1px;
-  --bw-hair: 1px;
+  /* 绝对直角 + 承重脊梁与普朗暖纸错层静偏移 */
+  --radius: 0; --bw: 1px; --bw-heavy: 2px; --bw-thin: 1px; --bw-hair: 1px;
   --rule-strong: 2px solid var(--sv-ink);
-
-  /* 零廉价卡通硬阴影(仅顶层浮窗保留克制物理景深) */
+  --shadow-proun: 5px 5px 0 #e0d3cb;
   --shadow-sm: none;
   --shadow-card: none;
   --shadow-pink: inset 0 0 0 1px var(--sv-pink-deep);
@@ -61,8 +56,8 @@
   --shadow-raise: none;
   --shadow-sunk: none;
   --shadow-card-soft: none;
-  --shadow-modal: 0 24px 64px rgba(20, 16, 19, 0.22);
-  --shadow-ctx: 0 12px 32px rgba(20, 16, 19, 0.18);
+  --shadow-modal: 0 24px 64px rgba(20, 17, 19, 0.22);
+  --shadow-ctx: 0 12px 32px rgba(20, 17, 19, 0.18);
   --shadow-hard: none;
   --shadow-press: none;
 
@@ -128,15 +123,17 @@
   --focus-offset: 2px;
 }
 
-/* 柔樱色彩浓度三档(缺省为柔樱版画;可在设置→界面实时切换) */
-html[data-theme='default'][data-sakura-stage='paper'] {
-  --sv-paper: #f4f1ea;
-  --sv-surface: #ece8df;
-  --sv-surface-elevated: #faf8f3;
-  --sv-white: #faf8f3;
-  --sv-line: #d4cec0;
-  --sv-line-strong: #beb6a6;
-  --sv-pink-light: #f6eaee;
+/* 默认纸面色彩三档(缺省为 V4 樱宣构成;支持一键切回经典柔樱版画或纯红黑墨) */
+html[data-theme='default'][data-sakura-stage='sakura'] {
+  --sv-paper: #faf0f3;
+  --sv-surface: #f4e2e8;
+  --sv-surface-elevated: #fff9fb;
+  --sv-white: #fff9fb;
+  --sv-line: #e4c8d2;
+  --sv-line-strong: #cfa8b6;
+  --sv-pink: #f2b4c6;
+  --sv-pink-light: #f9e3eb;
+  --shadow-proun: 5px 5px 0 #ead1db;
 }
 html[data-theme='default'][data-sakura-stage='mono'] {
   --sv-paper: #f5f3ef;
@@ -148,4 +145,5 @@ html[data-theme='default'][data-sakura-stage='mono'] {
   --sv-pink: #d5d0c7;
   --sv-pink-light: #efece6;
   --sv-pink-medium: #9c968b;
+  --shadow-proun: 5px 5px 0 #ddd8ce;
 }

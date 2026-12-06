@@ -139,10 +139,6 @@
   overflow-y: auto;
   padding: var(--space-8) clamp(28px, 5vw, 72px);
   animation: sv-task-detail-in var(--dur-slower) var(--ease-standard);
-  background-image: var(--sv-top-stripe);
-  background-repeat: no-repeat;
-  background-size: 100% 3px;
-  background-position: 0 0;
 }
 
 .sv-task-section { margin-bottom: var(--space-6); }

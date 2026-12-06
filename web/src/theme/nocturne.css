@@ -8,18 +8,20 @@
 
 html[data-theme='nocturne'] {
   color-scheme: dark;
-  --nc-bg: #0e0e0f;
-  --nc-rail: #111114;
-  --nc-elev: #16161a;
-  --nc-panel: #1c1c22;
-  --nc-grid: #292930;
-  --nc-spine: #484852;
-  --nc-ink: #f2efe9;
-  --nc-ink-soft: #c4c0b7;
-  --nc-muted: #918d84;
+  --nc-bg: #121215;
+  --nc-rail: #17171b;
+  --nc-elev: #1d1d23;
+  --nc-panel: #23232c;
+  --nc-grid: #282831;
+  --nc-spine: #464654;
+  --nc-ink: #e6e0d5;
+  --nc-ink-soft: #bfb8ac;
+  --nc-muted: #938d84;
   --nc-red: #d92d26;
+  --nc-red-lit: #e5322b;
+  --nc-cobalt: #3a68c8;
   --nc-green: #38b97b;
-  --nc-ochre: #e3a72f;
+  --nc-ochre: #e3a82b;
 }
 
 html[data-theme='nocturne'] body,
@@ -45,6 +47,33 @@ html[data-theme='nocturne'] .sv-hub-nav {
 html[data-theme='nocturne'] .sv-topbar {
   background-color: var(--nc-bg);
   border-bottom-color: var(--nc-spine);
+  color: var(--nc-ink);
+  box-shadow: none;
+}
+
+/* V4 罗德琴科暗房身份块 + 左侧构成结构脊梁 */
+html[data-theme='nocturne'] .sv-topbar-plate {
+  background-color: #1d1d25;
+  color: var(--nc-ink);
+  border-right: 2px solid var(--nc-red-lit);
+}
+html[data-theme='nocturne'] .sv-topbar-plate::after { display: none; }
+html[data-theme='nocturne'] .sv-sidebar::after {
+  background: linear-gradient(180deg, var(--nc-red-lit) 0 56px, var(--nc-ochre) 56px 94px, var(--nc-ink) 94px 104px, transparent 104px);
+}
+html[data-theme='nocturne'] .sv-start-name {
+  background: linear-gradient(transparent 62%, rgba(229, 50, 43, 0.42) 62%);
+}
+html[data-theme='nocturne'] .sv-input-console {
+  background-color: var(--nc-elev);
+  border-color: var(--nc-spine);
+  box-shadow: 5px 5px 0 #09090b;
+}
+html[data-theme='nocturne'] .sv-msg.user .sv-chat-reply {
+  background-color: #1b1b21;
+  border: 1px solid var(--nc-grid);
+  border-inline-end: 4px solid var(--nc-ink);
+  box-shadow: 4px 4px 0 #09090b;
   color: var(--nc-ink);
 }
 
@@ -251,10 +280,28 @@ html[data-theme='nocturne'] ::-webkit-scrollbar-corner {
 }
 
 html[data-theme='nocturne'] .sv-mobile-nav {
-  background-color: var(--nc-rail);
-  border-top-color: var(--nc-spine);
+  background-color: #151519;
+  border-top: 2px solid var(--nc-spine);
+  box-shadow: none;
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item {
+  color: var(--nc-muted);
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item.active {
+  background-color: var(--nc-panel);
+  color: var(--nc-ink);
+  box-shadow: inset 0 2px 0 var(--nc-red-lit);
+}
+html[data-theme='nocturne'] .sv-mobile-nav-item.active .sv-mnav-idx {
+  color: var(--nc-ochre);
 }
 
 html[data-theme='nocturne'] :focus-visible {
   outline-color: var(--nc-ink);
+}
+@media (max-width: 767px) {
+  html[data-theme='nocturne'] .sv-topbar-plate,
+  html[data-theme='nocturne'] .sv-task-plate { background: transparent; }
+  html[data-theme='nocturne'] .sv-topbar-plate::after,
+  html[data-theme='nocturne'] .sv-task-plate::after { display: none; }
 }

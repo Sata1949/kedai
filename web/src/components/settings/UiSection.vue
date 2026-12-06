@@ -29,25 +29,25 @@ const { characterLabel, confirmRevokeScriptAuthorization } = props.state;
 const store = useAppStore();
 const { scriptAuthorizations } = storeToRefs(store);
 
-// 外观主题与柔樱色彩阶段:注册表是纯前端扩展点,不写 settings.json
+// 外观主题与默认色彩阶段:注册表是纯前端扩展点,不写 settings.json
 const SAKURA_STAGE_KEY = 'kedai.sakuraStage';
-type SakuraStage = 'sakura' | 'paper' | 'mono';
+type SakuraStage = 'linen' | 'sakura' | 'mono';
 const SAKURA_STAGES: Array<{ id: SakuraStage; label: string }> = [
+  { id: 'linen', label: '樱宣构成' },
   { id: 'sakura', label: '柔樱版画' },
-  { id: 'paper', label: '展厅棉纸' },
   { id: 'mono', label: '纯红黑墨' },
 ];
 const readSakuraStage = (): SakuraStage => {
   try {
     const v = localStorage.getItem(SAKURA_STAGE_KEY);
-    return v === 'paper' || v === 'mono' ? v : 'sakura';
-  } catch { return 'sakura'; }
+    return v === 'sakura' || v === 'mono' ? v : 'linen';
+  } catch { return 'linen'; }
 };
 const sakuraStage = ref<SakuraStage>(readSakuraStage());
 function selectSakuraStage(stage: SakuraStage): void {
   sakuraStage.value = stage;
   try { localStorage.setItem(SAKURA_STAGE_KEY, stage); } catch { /* 隐私模式忽略 */ }
-  if (stage === 'sakura') document.documentElement.removeAttribute('data-sakura-stage');
+  if (stage === 'linen') document.documentElement.removeAttribute('data-sakura-stage');
   else document.documentElement.dataset.sakuraStage = stage;
 }
 
@@ -117,8 +117,8 @@ async function selectTheme(id: string): Promise<void> {
       </div>
       <div v-if="activeThemeId === 'default'" class="sv-data-row sv-mt8">
         <div class="info">
-          <b>柔樱色彩浓度</b>
-          <span>在「柔樱版画（默认）」「展厅棉纸」「纯红黑墨」三档间实时切换默认主题的粉调比例。</span>
+          <b>默认纸面色彩阶段</b>
+          <span>在「樱宣构成（新默认）」「柔樱版画（经典粉调）」「纯红黑墨」三档间实时切换默认主题底色。</span>
         </div>
         <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
           <button
@@ -275,15 +275,18 @@ async function selectTheme(id: string): Promise<void> {
 }
 .swatch-default {
   background:
-    linear-gradient(#141013, #141013) right 10px top 12px / 14px 14px no-repeat,
-    linear-gradient(#f2b4c6, #f2b4c6) right 16px top 6px / 22px 22px no-repeat,
-    linear-gradient(90deg, #d62839 0 3px, #f4e2e8 3px 32%, #141013 32% 33%, #faf0f3 33%);
+    linear-gradient(90deg, #141113 0 22%, #d42a23 22% 52%, #d9a02b 52% 62%, #1b408c 62% 82%, #e6b8c3 82% 94%, transparent 94%) top / 100% 4px no-repeat,
+    linear-gradient(#1b408c, #1b408c) right 16px top 13px / 18px 8px no-repeat,
+    linear-gradient(#141113, #141113) right 12px bottom 8px / 14px 14px no-repeat,
+    linear-gradient(#e6b8c3, #e6b8c3) right 24px top 9px / 20px 18px no-repeat,
+    linear-gradient(90deg, #d42a23 0 4px, #ece3dc 4px 32%, #141113 32% 33.5%, #f5eee8 33.5%);
 }
 .swatch-nocturne {
   background:
-    linear-gradient(#f2efe9, #f2efe9) right 10px top 10px / 14px 14px no-repeat,
-    linear-gradient(-28deg, transparent 44%, #d92d26 44% 56%, transparent 56%) right 10px top 24px / 26px 14px no-repeat,
-    linear-gradient(90deg, #d92d26 0 3px, #111114 3px 32%, #484852 32% 33%, #0e0e0f 33%);
+    linear-gradient(90deg, #e5322b 0 34%, #e3a82b 34% 46%, #e6e0d5 46% 68%, #3a68c8 68% 84%, transparent 84%) top / 100% 4px no-repeat,
+    linear-gradient(#e6e0d5, #e6e0d5) right 10px top 12px / 14px 12px no-repeat,
+    linear-gradient(-28deg, transparent 42%, #e5322b 42% 56%, transparent 56%) right 12px top 24px / 28px 14px no-repeat,
+    linear-gradient(90deg, #e5322b 0 4px, #17171b 4px 32%, #464654 32% 33.5%, #121215 33.5%);
 }
 /* 彩窗主题缩略图：石室暗场 + 沙特尔蓝窗楣 + 背光暖象牙窗 + 红宝石行动舱 */
 .swatch-glass {

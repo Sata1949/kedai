@@ -171,4 +171,28 @@ const globalTaskTotalTokens = computed(() => {
   .sv-brand { gap: var(--space-1-5); }
   .sv-brand .sv-supreme.sm { display: none; }
 }
+/* V4 移动端抽屉精简:底栏已承载「01 对话 · 02 任务」,隐藏抽屉内重复模式切换并压扁遥测条 */
+@media (max-width: 767px) {
+  .sv-side-head {
+    padding: var(--space-3) var(--space-4) var(--space-2-5);
+  }
+  .sv-appmode { display: none; }
+  .sv-tokens {
+    margin-top: var(--space-2-5);
+  }
+  .sv-token-cell {
+    padding: var(--space-1-5) var(--space-2-5);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+  }
+  .sv-token-cell .sv-supreme { display: none; }
+  .sv-token-cell > div {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1-5);
+  }
+  .sv-token-cell b { font-size: var(--text-xs); }
+  .sv-token-cell span { margin-top: 0; font-size: 10px; }
+}
 </style>

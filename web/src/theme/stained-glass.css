@@ -166,7 +166,8 @@ html[data-theme='stained-glass'] .sv-topbar {
 }
 html[data-theme='stained-glass'] .sv-topbar::before { background: var(--kg-gold-lit); }
 
-/* 窗楣上的控件沉入暗玻璃金丝小窗（严守第 7 条暗底契约） */
+/* 窗楣上的控件沉入左右 2 枚鎏金暗琉璃胶囊，释放 65% 完整沙特尔彩窗（严守第 7 条暗底契约） */
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate,
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group,
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stats,
 html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn.sv-topbar-more-btn {
@@ -174,6 +175,14 @@ html[data-theme='stained-glass'] .sv-topbar .sv-icon-btn.sv-topbar-more-btn {
   border: 1px solid rgba(224, 186, 110, 0.52);
   box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16), 0 2px 6px rgba(0, 0, 0, 0.56);
 }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate {
+  height: auto;
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: var(--space-3);
+  padding: var(--space-1) var(--space-2-5);
+}
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate::after { display: none; }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group { padding: 3px 8px; }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat { border-right-color: rgba(224, 186, 110, 0.30); }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-stat dt { color: #e8dbb8; }
@@ -330,6 +339,12 @@ html[data-theme='stained-glass'] .sv-topbar select,
 html[data-theme='stained-glass'] .sv-topbar option {
   background-color: #f8f2e2;
   color: var(--kg-ink);
+}
+html[data-theme='stained-glass'] .sv-topbar .sv-session-select { max-width: 196px; }
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub,
+html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-menu {
   background-color: rgba(12, 10, 20, 0.98);
@@ -688,14 +703,28 @@ html[data-theme='stained-glass'] .hub-sub-item.active { background-color: #f7f1e
 html[data-theme='stained-glass'] .kd-toast-item,
 html[data-theme='stained-glass'] .sv-audio-panel { background-color: rgba(248, 243, 231, 0.98); border-color: rgba(138, 108, 60, 0.56); color: var(--kg-ink); }
 html[data-theme='stained-glass'] .sv-audio-toggle {
-  right: 28px;
-  bottom: 26px;
   background-color: #0b0914;
   color: var(--kg-gold-lit);
   border-color: rgba(212, 174, 96, 0.52);
 }
 html[data-theme='stained-glass'] .sv-audio-toggle:hover { background-color: var(--kg-ruby); border-color: var(--kg-gold-lit); color: #fff8e8; }
-html[data-theme='stained-glass'] .sv-audio-float { right: 28px; bottom: 26px; }
+@media (min-width: 768px) {
+  html[data-theme='stained-glass'] .sv-audio-toggle { right: 28px; bottom: 26px; }
+  html[data-theme='stained-glass'] .sv-audio-float { right: 28px; bottom: 26px; }
+}
+html[data-theme='stained-glass'] .sv-modal .sv-supreme,
+html[data-theme='stained-glass'] .sv-field-label .sv-supreme {
+  background-color: var(--kg-gold);
+}
+html[data-theme='stained-glass'] .sv-input-console {
+  background-color: rgba(250, 245, 232, 0.96);
+  border-color: rgba(138, 108, 60, 0.56);
+  box-shadow: 0 3px 16px rgba(24, 16, 10, 0.14);
+}
+html[data-theme='stained-glass'] .sv-input-console::before {
+  background: var(--kg-gold);
+}
+html[data-theme='stained-glass'] .sv-sup-lintel { display: none; }
 
 /* 单一「玻璃内凹」表单材质块（模态 + 侧栏 + 任务主发起台共用，严守 ATTACH-1 契约） */
 html[data-theme='stained-glass'] .sv-modal input.sv-input,
@@ -723,12 +752,34 @@ html[data-theme='stained-glass'] .kd-dialog-input {
   html[data-theme='stained-glass'] .sv-task-start-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
   html[data-theme='stained-glass'] .sv-start-cast,
   html[data-theme='stained-glass'] .sv-task-start-spec { border-left: 0; padding-left: 0; margin-top: 0; }
+  html[data-theme='stained-glass'] .sv-topbar {
+    box-shadow: inset 0 -1px 0 rgba(212, 174, 96, 0.44), 0 2px 10px rgba(0, 0, 0, 0.32);
+  }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-plate {
+    margin-left: 0;
+    padding: 0;
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-sub { display: none; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-drawer-btn { color: #fff8e6; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-topbar-mobile-sub { color: #e2d5b8; white-space: nowrap; }
+  html[data-theme='stained-glass'] .sv-topbar .sv-mobile-session-select {
+    background-color: transparent;
+    color: #f8edd5;
+  }
   html[data-theme='stained-glass'] .sv-mobile-nav {
     background-color: #090710;
     border-top: 1px solid rgba(196, 156, 72, 0.48);
+    box-shadow: none;
   }
   html[data-theme='stained-glass'] .sv-mobile-nav-item { color: rgba(242, 234, 216, 0.78); }
-  html[data-theme='stained-glass'] .sv-mobile-nav-item.active { color: var(--kg-gold-lit); }
+  html[data-theme='stained-glass'] .sv-mobile-nav-item.active {
+    background-color: rgba(20, 54, 110, 0.56);
+    color: var(--kg-gold-lit);
+    box-shadow: inset 0 2px 0 var(--kg-gold-lit);
+  }
   html[data-theme='stained-glass'] .sv-topbar .sv-topbar-group .sv-icon-btn,
   html[data-theme='stained-glass'] .sv-topbar .sv-topbar-more-btn {
     color: #fff8e6;

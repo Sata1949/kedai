@@ -391,7 +391,7 @@ watch(currentSessionId, () => {
       <!-- CU-1 急停:置位后截图/读屏类工具一律拒绝执行(与 Agent 的 stop_computer_control 同一状态) -->
       <button
         class="sv-cu-stop"
-        :class="{ stopping: cuStopped }"
+        :class="{ stopping: cuStopped, 'sv-cu-stop-idle': !cuStopped && !generating }"
         :disabled="cuBusy"
         :title="
           cuStopped

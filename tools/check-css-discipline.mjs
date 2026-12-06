@@ -87,13 +87,13 @@ const VERBOSE = process.argv.includes('--verbose');
  */
 const LINE_BASELINE = {
   'style.css': 49,
-  'styles/tokens.css': 151, // 前端重构 V2：柔樱纸面令牌与三档浓度（153→151）
+  'styles/tokens.css': 149, // 前端重构 V4：樱宣构成令牌与三档浓度（151→149）
   'styles/base.css': 121,
-  'styles/shell.css': 848, // 前端重构 V2：去边框与硬投影结构收紧（859→848）
+  'styles/shell.css': 835, // 前端重构 V4：色梁升顶与去重收紧（848→835）
   'styles/panels.css': 993, // 前端重构 V2：模态红梁与标尺滑块收紧（1000→993）
-  'styles/content.css': 998, // 前端重构 V2：引文与音频键精简（1000→998）
-  'styles/task.css': 953, // 前端重构 V2：通栏切槽与斜纹审批门控（957→953）
-  'styles/mobile.css': 464, // 前端重构 V2：移除窄屏旧方块覆盖（466→464）
+  'styles/content.css': 996, // 前端重构 V4：实测同步下调（998→996）
+  'styles/task.css': 949, // 前端重构 V4：去除任务详情顶部重复彩条（953→949）
+  'styles/mobile.css': 460, // 前端重构 V4：全屏 Sheet 与单行横滑收紧（464→460）
 };
 
 /**
@@ -118,7 +118,7 @@ const SPACING_BASELINE = {
   'styles/panels.css': 7,
   'styles/content.css': 24,
   'styles/task.css': 14,
-  'styles/mobile.css': 2, /* 前端重构 V2：平板/手机顶栏改用 --space-*（4→2） */
+  'styles/mobile.css': 1, /* 前端重构 V4：清除 .hub-sub 2px 裸外边距（2→1） */
 };
 /** 组件(.vue:scoped 块 + 静态 style 属性)间距裸值合计基线(2026-12-03 AES 批清零 ChatInput/GenParams 裸间距 39→36)。 */
 const VUE_SPACING_BASELINE = 36;

@@ -58,6 +58,8 @@ const store = useAppStore();
 
 /** 复制回执:每条消息独立;2s 后自动回到「复制」,不改变消息内容。 */
 const copied = ref(false);
+/** 移动端渐进披露操作行展开态:默认仅显主动作,点「⋯ 更多」展开编辑/重发/分支/删除 */
+const actionsExpanded = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 onUnmounted(() => {
   if (copiedTimer) clearTimeout(copiedTimer);
@@ -583,16 +585,22 @@ defineExpose({ rootEl });
           </a>
         </div>
       </div>
-      <div v-if="!m.streaming" class="sv-msg-actions">
+      <div v-if="!m.streaming" class="sv-msg-actions" :class="{ expanded: actionsExpanded }">
         <button class="sv-msg-action" @click="copyMessage(displayText(m))">{{ copied ? '已复制' : '复制' }}</button>
-        <button class="sv-msg-action" :disabled="store.generating" @click="emit('start-edit', m)">编辑</button>
-        <button class="sv-msg-action" :disabled="store.generating" title="丢弃其后所有消息,以本条内容重新生成" @click="onResend">
+        <button class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" @click="emit('start-edit', m)">编辑</button>
+        <button class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" title="丢弃其后所有消息,以本条内容重新生成" @click="onResend">
           重发
         </button>
-        <button v-if="canFork" class="sv-msg-action" :disabled="store.generating" title="保留至本楼并创建新分支会话" @click="onFork">
+        <button v-if="canFork" class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" title="保留至本楼并创建新分支会话" @click="onFork">
           从此分支
         </button>
-        <button class="sv-msg-action" :disabled="store.generating" @click="onRemove">删除</button>
+        <button class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" @click="onRemove">删除</button>
+        <button
+          type="button"
+          class="sv-msg-action sv-msg-action-more"
+          :aria-expanded="actionsExpanded"
+          @click="actionsExpanded = !actionsExpanded"
+        >{{ actionsExpanded ? '收起' : '⋯ 更多' }}</button>
       </div>
     </template>
   </div>
@@ -649,7 +657,7 @@ defineExpose({ rootEl });
           >继续生成</button>
         </div>
         <div v-if="statusBarVisible" class="sv-status-bar">{{ statusBar(m) }}</div>
-        <div v-if="!m.streaming" class="sv-msg-actions">
+        <div v-if="!m.streaming" class="sv-msg-actions" :class="{ expanded: actionsExpanded }">
           <!-- 阶段六 6f:多版本切换(◀ n/N ▶)+ 生成新版本;单版本不显示切换 -->
           <template v-if="swipeTotal(m) > 1">
             <button
@@ -676,20 +684,26 @@ defineExpose({ rootEl });
           >继续生成</button>
           <button
             v-if="canRegenerate"
-            class="sv-msg-action"
+            class="sv-msg-action sv-msg-action-extra"
             :disabled="store.generating"
             title="保留本条,生成新版本(原内容并入版本列表)"
             @click="onRegenerate"
           >生成新版本</button>
           <button
             v-if="canFork"
-            class="sv-msg-action"
+            class="sv-msg-action sv-msg-action-extra"
             :disabled="store.generating"
             title="保留至本楼并创建新分支会话"
             @click="onFork"
           >从此分支</button>
-          <button class="sv-msg-action" :disabled="store.generating" @click="emit('start-edit', m)">编辑</button>
-          <button class="sv-msg-action" :disabled="store.generating" @click="onRemove">删除</button>
+          <button class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" @click="emit('start-edit', m)">编辑</button>
+          <button class="sv-msg-action sv-msg-action-extra" :disabled="store.generating" @click="onRemove">删除</button>
+          <button
+            type="button"
+            class="sv-msg-action sv-msg-action-more"
+            :aria-expanded="actionsExpanded"
+            @click="actionsExpanded = !actionsExpanded"
+          >{{ actionsExpanded ? '收起' : '⋯ 更多' }}</button>
         </div>
       </template>
     </div>
@@ -779,25 +793,37 @@ defineExpose({ rootEl });
 }
 .sv-msg.user .sv-msg-name { color: var(--sv-ink-faint); }
 .sv-msg.user .sv-chat-reply {
+  position: relative;
   max-width: min(84%, 35em);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--sv-line);
-  border-inline-end: 3px solid var(--chat-reply-accent);
+  border: 1px solid var(--sv-line-strong);
+  border-inline-end: 4px solid var(--chat-reply-accent);
+  box-shadow: 4px 4px 0 var(--sv-line);
   background: var(--sv-surface-elevated);
   color: var(--sv-ink);
   font: 400 1rem/var(--lh-body) var(--font-reading-body);
   line-break: strict;
 }
+.sv-msg.user .sv-chat-reply::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  background: var(--sv-red);
+}
 .sv-chat-reply { --chat-reply-accent: var(--sv-ink); }
 .sv-chat-prose :deep(> p), .sv-chat-reply :deep(> div > p) { margin: 0; text-wrap: pretty; }
 .sv-chat-prose :deep(> p + p), .sv-chat-reply :deep(> div > p + p) { margin-block-start: .55em; }
 .sv-msg-actions { margin-block-start: var(--space-1); }
+.sv-msg-action-more { display: none; }
 .sv-msg:focus-within .sv-msg-actions { opacity: 1; }
 
 @media (max-width: 767px) {
-  .sv-msg { margin-bottom: var(--space-3); }
+  .sv-msg { margin-bottom: var(--space-3-5); }
   .sv-msg.assistant .sv-chat-prose { font-size: 1rem; }
-  .sv-msg.user .sv-chat-reply { max-width: 92%; padding: var(--space-2) var(--space-3); }
+  .sv-msg.user .sv-chat-reply { max-width: 92%; padding: var(--space-2-5) var(--space-3); }
   .sv-msg.assistant .sv-msg-html, .sv-msg.system .sv-msg-bubble {
     max-width: none;
     padding: var(--space-3) var(--space-3-5);
@@ -807,13 +833,20 @@ defineExpose({ rootEl });
     border-width: var(--bw-thin);
     border-top-width: 2px;
   }
-  /* 保留触屏操作：另起一行，长按钮不挤正文列，触达仍为 44px。 */
-  .sv-msg-actions { align-items: center; flex-wrap: wrap; gap: var(--space-2-5); }
+  /* V4 渐进披露触屏操作条:默认仅露主动作与「⋯ 更多」,齐左紧凑不刷屏 */
+  .sv-msg-actions { align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   .sv-msg.user .sv-msg-actions { justify-content: flex-end; }
+  .sv-msg-actions:not(.expanded) .sv-msg-action-extra { display: none; }
+  .sv-msg-action-more { display: inline-flex; }
   .sv-msg .sv-msg-action {
+    display: inline-flex;
+    align-items: center;
     min-width: 44px;
+    min-height: 28px;
     padding: 0 var(--space-1);
+    justify-content: flex-start;
     white-space: nowrap;
+    line-height: 1;
     font-size: var(--text-2xs);
   }
   .sv-msg-images img { max-width: 100%; max-height: 260px; }

@@ -3,40 +3,41 @@
 import type { ThemeDefinition } from './registry';
 
 /**
- * 暗房构成 · 夜境的视觉令牌（2026-12-03 新增内置暗色主题）。
- * 胶片炭黑基底 + 精密象牙格线 + 利西茨基朱红信号灯，零圆角、零霓虹。
+ * 暗房构成 · 普朗夜境的视觉令牌（V4 校准：暖炭胶片 #121215 × 暖银象牙 #E6E0D5 零眩光）。
  */
 const NOCTURNE_TOKENS: Record<string, string> = {
-  '--sv-paper': '#0e0e0f',
-  '--sv-surface': '#111114',
-  '--sv-surface-elevated': '#16161a',
-  '--sv-white': '#16161a',
-  '--sv-ink': '#f2efe9',
-  '--sv-ink-supreme': '#f2efe9',
-  '--sv-ink-soft': '#c4c0b7',
-  '--sv-ink-dim': '#a5a198',
-  '--sv-ink-faint': '#918d84',
-  '--sv-line': '#292930',
-  '--sv-line-strong': '#484852',
-  '--sv-pink': '#5b2e3c',
-  '--sv-pink-light': '#1c1c22',
-  '--sv-pink-medium': '#8c4459',
+  '--sv-paper': '#121215',
+  '--sv-surface': '#17171b',
+  '--sv-surface-elevated': '#1d1d23',
+  '--sv-white': '#1d1d23',
+  '--sv-ink': '#e6e0d5',
+  '--sv-ink-supreme': '#f2ece2',
+  '--sv-ink-soft': '#bfb8ac',
+  '--sv-ink-dim': '#a59e92',
+  '--sv-ink-faint': '#938d84',
+  '--sv-line': '#282831',
+  '--sv-line-strong': '#464654',
+  '--sv-pink': '#8a4354',
+  '--sv-pink-light': '#23232c',
+  '--sv-pink-medium': '#a45368',
   '--sv-pink-deep': '#d92d26',
   '--sv-pink-dark': '#ff665c',
   '--sv-pink-deep-rgb': '217, 45, 38',
   '--sv-red': '#d92d26',
   '--sv-red-deep': '#ff665c',
-  '--sv-blue': '#527bf0',
-  '--sv-yellow': '#e3a72f',
+  '--sv-blue': '#3a68c8',
+  '--sv-yellow': '#e3a82b',
   '--sv-yellow-deep': '#f0b846',
   '--sv-green': '#38b97b',
   '--sv-green-deep': '#49d18e',
   '--sv-purple': '#a569bd',
   '--sv-orange': '#eb984e',
-  '--sv-on-ink-soft': 'rgba(242, 239, 233, 0.76)',
+  '--sv-on-ink-soft': 'rgba(230, 224, 213, 0.76)',
+  '--shadow-proun': '5px 5px 0 #09090b',
   '--shadow-modal': '0 28px 72px rgba(0, 0, 0, 0.72)',
   '--shadow-ctx': '0 16px 40px rgba(0, 0, 0, 0.64)',
-  '--sv-top-stripe': 'linear-gradient(90deg, #e8382f 0 88px, transparent 88px)',
+  '--sv-top-stripe':
+    'linear-gradient(90deg, #e5322b 0 164px, #e3a82b 164px 206px, #e6e0d5 206px 294px, #3a68c8 294px 368px, transparent 368px)',
 };
 
 /**
@@ -122,14 +123,14 @@ function loadStainedGlass(): Promise<unknown> {
 
 export const DEFAULT_THEME: ThemeDefinition = {
   id: 'default',
-  name: '柔樱纸面 · 至上主义',
-  description: '清透樱粉版画棉纸、1px 建筑坐标网格、炭墨与构成绯红主轴；支持柔樱/棉纸/纯墨三档调节。',
+  name: '樱宣纸面 · 至上主义',
+  description: '马列维奇温润樱宣亚麻底布、5px 矿石原色梁、利西茨基阶梯拇指索引与罗德琴科黑牌；支持樱宣/柔樱/纯墨三档。',
 };
 
 export const NOCTURNE_THEME: ThemeDefinition = {
   id: 'nocturne',
-  name: '暗房构成 · 夜境',
-  description: '胶片炭黑基底配精密象牙格线与朱红信号灯，绝对零圆角零霓虹，深夜沉浸首选。',
+  name: '暗房构成 · 普朗夜境',
+  description: '胶片暖炭黑基底配暖银象牙墨与利西茨基红楔，零眩光护眼，绝对零圆角零霓虹。',
   tokens: NOCTURNE_TOKENS,
   load: loadNocturne,
 };

@@ -14,6 +14,7 @@ import chatInputSource from '../components/ChatInput.vue?raw';
 import chatWindowSource from '../components/ChatWindow.vue?raw';
 import chatTopbarSource from '../components/ChatTopbar.vue?raw';
 import taskBoardSource from '../components/TaskBoard.vue?raw';
+import taskResultSource from '../components/task/TaskResultPanel.vue?raw';
 import taskTranscriptSource from '../components/task/TaskTranscript.vue?raw';
 import markdownBlockSource from '../components/task/MarkdownBlock.vue?raw';
 
@@ -23,18 +24,19 @@ const readText = (rel: string): string => readFileSync(new URL(rel, import.meta.
 const mobileCss = readText('./mobile.css');
 
 describe('ANDUI 批移动端源码级布局契约', () => {
-  it('ANDUI-1:模态 Sheet 底部给底导航让位(底导航 z=53 恒在弹窗上,内容区必须避开)', () => {
-    // Sheet 变体组(统一拉满)内的 padding-bottom 必须叠加底导航高,否则弹窗页脚
-    // (聊天记录「完成」/契约编辑底部说明)落在导航之下不可点/被切。
-    // 用 [^}]*? 限定在本块内匹配,防止正则溜到后续 .sv-agent-panel 等同值规则上。
+  it('ANDUI-1/L3 升级(V4):全屏 Sheet 抬至 z=55 覆盖底栏(z=48),根治弹窗穿透并只让位 safe-bottom', () => {
+    // V4 拍板解决 ANDUI-L3:原方案底栏 z=53 恒压在弹窗上导致点击底栏在弹窗背后静默切换;
+    // 升级后底栏降为 z=48、全屏 Sheet 抬至 z=55 覆盖底栏,底部仅需让位 safe-bottom 并释放 +54px。
+    expect(mobileCss).toMatch(/\.sv-mobile-nav \{[^}]*?z-index: 48;/);
+    expect(mobileCss).toMatch(/\.sv-modal-mask \{[^}]*?z-index: 55;/);
     expect(mobileCss).toMatch(
-      /\.sv-modal-mask \.sv-modal,[^}]*?height: 100dvh;[^}]*?padding-bottom: calc\(var\(--mobile-nav-h\) \+ var\(--safe-bottom\)\);/,
+      /\.sv-modal-mask \.sv-modal,[^}]*?height: 100dvh;[^}]*?padding-bottom: var\(--safe-bottom\);/,
     );
   });
 
-  it('ANDUI-2:左侧抽屉底部给底导航让位(「退出 Kedai」可达;与 .sv-agent-panel 先例对齐)', () => {
+  it('ANDUI-2 升级(V4):左侧抽屉 z=52 盖过底栏(z=48),全高直达底边且「退出 Kedai」可达', () => {
     expect(mobileCss).toMatch(
-      /\.sv-sidebar,\s*\.sv-sidebar\.wide \{[^}]*?padding-bottom: calc\(var\(--mobile-nav-h\) \+ var\(--safe-bottom\)\);/,
+      /\.sv-sidebar,\s*\.sv-sidebar\.wide \{[^}]*?z-index: 52;[^}]*?padding-bottom: var\(--safe-bottom\);/,
     );
   });
 
@@ -144,5 +146,24 @@ describe('ANDUI 批移动端源码级布局契约', () => {
     expect(chatTopbarSource).toMatch(
       /\.sv-session-select \{[^}]*?border: 0;[^}]*?background-color: transparent;/,
     );
+  });
+
+  it('V4 移动端体验守卫:解除任务非终态底吸截断、渐进披露操作行与 4 槽机械底栏', () => {
+    // P0 任务双重吸顶修复:窄屏解除底部 sticky,防止非终态大灰框拦腰截断「文件变更」
+    expect(taskResultSource).toMatch(
+      /@media \(max-width: 767px\) \{[\s\S]*?\.sv-task-followup-sticky \{[^}]*?position: static;/,
+    );
+    // 手机消息操作行渐进披露:未展开时隐藏次要操作,由「⋯ 更多」原地展开
+    expect(chatMessageSource).toMatch(
+      /\.sv-msg-actions:not\(\.expanded\) \.sv-msg-action-extra \{ display: none; \}/,
+    );
+    // 4 槽机械底栏:01 对话 · 02 任务 · 03 追踪 · 04 设置,抽屉入口移至顶栏
+    expect(appSource).toContain('01</em>对话');
+    expect(appSource).toContain('02</em>任务');
+    expect(appSource).toContain('03</em>追踪');
+    expect(appSource).toContain('04</em>设置');
+    expect(chatTopbarSource).toContain('sv-topbar-drawer-btn');
+    // 手机单行模式芯片控制带
+    expect(chatInputSource).toContain('sv-mobile-mode-chip');
   });
 });

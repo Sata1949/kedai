@@ -25,10 +25,10 @@ const { tier: perfTier } = installPerfTierSync(document.documentElement, {
   deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
 });
 
-// 恢复默认主题的柔樱色彩浓度偏好(纯前端偏好,缺省为「柔樱版画」)。
+// 恢复默认主题的色彩浓度偏好(缺省为 V4「樱宣构成」;兼容旧柔樱版画与纯红黑墨)。
 try {
   const stage = localStorage.getItem('kedai.sakuraStage');
-  if (stage === 'paper' || stage === 'mono') {
+  if (stage === 'sakura' || stage === 'mono') {
     document.documentElement.dataset.sakuraStage = stage;
   }
 } catch { /* 隐私模式忽略 */ }

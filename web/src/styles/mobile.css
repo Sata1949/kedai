@@ -50,13 +50,16 @@
   .sv-side-foot .sv-side-btn { min-width: 0; }
 }
 
-/* ---------- 手机(<768px):抽屉 + 底部导航 ---------- */
+/* ---------- 手机(<768px):抽屉 + 01–04 机械底栏 + 全屏覆底 Sheet ---------- */
 @media (max-width: 767px) {
   :root {
-    --mobile-nav-h: 56px;
+    --mobile-nav-h: 54px;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
   }
+  /* 手机窄屏收细滚动条至 2px 隐形发丝,消除右侧 8px 突兀灰条 */
+  ::-webkit-scrollbar { width: 2px; height: 2px; }
+  ::-webkit-scrollbar-track { background: transparent; }
 
   /* Android 原生壳(见 MainActivity.kt)已用 WindowInsets 把状态栏/导航栏/软键盘的
      insets 作为 padding 让给内容,WebView 视口本身不再包含系统栏区域。
@@ -66,8 +69,8 @@
     --safe-top: 0px;
     --safe-bottom: 0px;
   }
-  /* UIQ 样品:手机保持全宽 */
-  .sv-body { padding: 0; gap: 0; } .sv-main { border: 0; box-shadow: none; }
+  /* UIQ 样品:手机保持全宽;解除 .sv-body 层叠上下文让全高抽屉(z=52)稳压底栏(z=48) */
+  .sv-body { padding: 0; gap: 0; z-index: auto; } .sv-main { position: relative; z-index: 1; border: 0; box-shadow: none; }
   /* --- 视口:释放 1100px 硬宽度,顶部让开状态栏,底部为导航栏留位 --- */
   .sv-frame-col {
     min-width: 0;
@@ -77,7 +80,7 @@
     padding-bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
   }
 
-  /* --- 左栏 → 左侧覆盖式抽屉 --- */
+  /* --- 左栏 → 左侧全高覆盖式抽屉(z=52 盖过底栏 z=48,彻底消除穿透与冗余让位) --- */
   .sv-sidebar,
   .sv-sidebar.wide {
     position: fixed;
@@ -90,15 +93,12 @@
     transition: transform var(--dur-normal) var(--ease-standard);
     border: 0; margin-right: 0;
     padding-top: var(--safe-top);
-    /* ANDUI-2:底导航(z 53)恒盖在抽屉之上,底部必须让出导航高,否则页脚最后一项
-       (「退出 Kedai」)整枚落在导航之下不可点(实机+411×914 实测:按钮 y853..902
-       vs 导航顶 858)。与 .sv-agent-panel 的同款先例对齐。 */
-    padding-bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
     overflow-y: auto;
   }
   .sv-sidebar.open {
     transform: translateX(0);
-    box-shadow: 8px 0 0 rgba(0, 0, 0, 0.18);
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.28);
   }
   /* 抽屉关闭键:桌面隐藏,手机在品牌行右端显示 */
   .sv-sidebar-close {
@@ -117,7 +117,7 @@
     cursor: pointer;
   }
 
-  /* --- 右栏 Agent 面板 → 右侧覆盖式抽屉 --- */
+  /* --- 右栏 Agent 面板 → 右侧全高覆盖式抽屉 --- */
   .sv-agent-panel,
   .sv-agent-panel.open {
     position: fixed;
@@ -129,14 +129,15 @@
     transform: translateX(100%);
     transition: transform var(--dur-normal) var(--ease-standard);
     padding-top: var(--safe-top);
-    padding-bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
   }
   .sv-agent-panel.open {
     transform: translateX(0);
     margin-left: 0;
-    box-shadow: -8px 0 0 rgba(0, 0, 0, 0.18);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.28);
   }
-  /* 右缘竖排 AGENT 条在手机上误触且无意义(底导航已有入口) */
+  .sv-cu-stop.sv-cu-stop-idle { display: none; }
+  /* 右缘竖排 AGENT 条在手机上误触且无意义(底导航「03 追踪」已有入口) */
   .sv-agent-toggle { display: none; }
 
   /* --- 抽屉遮罩 --- */
@@ -148,19 +149,19 @@
     background: rgba(0, 0, 0, 0.42);
   }
 
-  /* --- 底部导航栏 --- */
+  /* --- V4 底部 4 槽机械编号导航(z=48 低于抽屉 52 与全屏 Sheet 55,根治 ANDUI-L3 穿透) --- */
   .sv-mobile-nav {
     display: flex;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 53;
+    z-index: 48;
     height: calc(var(--mobile-nav-h) + var(--safe-bottom));
     padding-bottom: var(--safe-bottom);
     background: var(--sv-surface);
-    border-top: var(--bw) solid var(--sv-ink);
-    box-shadow: inset 0 2px 0 0 var(--sv-pink);
+    border-top: var(--bw-heavy) solid var(--sv-ink);
+    box-shadow: none;
   }
   .sv-mobile-nav-item {
     flex: 1;
@@ -171,23 +172,28 @@
     gap: 3px;
     border: none;
     background: none;
-    color: var(--sv-ink-soft);
-    font-size: var(--text-xs);
-    font-family: var(--font-display);
+    color: var(--sv-ink-dim);
+    font-size: var(--text-2xs);
+    font-family: var(--font-body);
+    font-weight: 700;
     letter-spacing: 0.04em;
     cursor: pointer;
     padding: 0;
   }
   .sv-mobile-nav-item svg {
-    width: 22px;
-    height: 22px;
+    width: 19px;
+    height: 19px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 1.9;
     stroke-linecap: square;
     stroke-linejoin: miter;
   }
-  .sv-mobile-nav-item.active { color: var(--sv-ink); box-shadow: inset 0 -3px 0 var(--sv-red); }
+  .sv-mobile-nav-item.active {
+    background: var(--sv-ink);
+    color: var(--sv-white);
+    box-shadow: inset 0 2px 0 var(--sv-red);
+  }
   .sv-mobile-nav-item:active { background: var(--sv-paper); }
 
   /* --- 顶栏:压缩内边距,右侧控件横向可滚 --- */
@@ -217,8 +223,6 @@
   .sv-inputbox { gap: var(--space-2); }
   /* 16px 是 Android/iOS WebView 免「聚焦自动放大」的下限 */
   .sv-inputbox textarea { font-size: 16px; min-height: 44px; padding: var(--space-2-5) var(--space-3); }
-  /* UIQ 复排:两行网格——第一行模式占满,第二行授权/模型/快捷入口/附件;
-     文字按钮窄屏只留图标,避免 411px 下折成第三行(实测 141px → ~84px)。 */
   .sv-input-toolbar {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "mode mode mode" "auth model actions";
@@ -238,15 +242,13 @@
   .sv-audio-float { right: 0; left: 0; bottom: calc(var(--mobile-nav-h) + var(--safe-bottom)); }
   .sv-audio-panel { width: 100%; max-width: none; }
 
-  /* --- 模态弹窗 → 全屏 Sheet --- */
+  /* --- 模态弹窗 → 全屏覆底 Sheet(z=55 盖过底栏 z=48,根治 ANDUI-L3 穿透并释放 +54px 视野) --- */
   .sv-modal-mask {
+    z-index: 55;
     align-items: stretch;
     justify-content: stretch;
     padding: 0;
   }
-  /* 统一覆盖所有尺寸变体。桌面端各模态有 sm/md/lg/pm-edit/macros-modal/wb-modal
-     等固定 px 宽度(480~1080px),手机上必然溢出;此处不动各自定义,
-     只在窄屏统一拉满。specificity 用 .sv-modal-mask 前缀保证压过 .sv-modal.lg 之类。 */
   .sv-modal-mask .sv-modal,
   .sv-modal-mask .sv-modal.sm,
   .sv-modal-mask .sv-modal.md,
@@ -263,10 +265,7 @@
     border: none;
     border-top: var(--bw-heavy) solid var(--sv-ink);
     padding-top: var(--safe-top);
-    /* ANDUI-1:底导航(z 53)恒盖在弹窗之上,Sheet 内容区必须让出导航高,
-       否则页脚/末行落在导航之下不可点(实测:聊天记录「完成」860..900 整枚被盖、
-       契约编辑底部说明 849..899 被切)。与 .sv-agent-panel 的先例同一算式。 */
-    padding-bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
   }
   .sv-modal-body { padding: var(--space-4); }
   /* Sheet 头部吸顶,长内容滚动时关闭键始终可达 */
@@ -279,20 +278,15 @@
      竖排后标题拿到整行宽,操作按钮行独占下一行(四钮一行 231px < 可用宽)。 */
   .sv-modal-mask .sv-wb-row { flex-direction: column; align-items: stretch; }
 
-  /* --- 综合设置:左侧 180px 导航 + 内容双栏改为上下堆叠 ---
-     桌面双栏塞进 412px 会把内容区挤到视口外(实测截图确认)。
-     移动端改为两行导航条:第一行 = 一级功能域(横滑),第二行 = 当前域的分区/工具(横滑)。
-     注意 .sv-hub-nav 内除按钮外还有 .hub-sub 二级菜单与版本指纹块(DOM 顺序固定),
-     故用 flex-wrap + 二级块占满整行(flex-basis:100%),避免它们被挤成同排的畸形块。
-     二级菜单样式定义在 SettingsHub.vue 的 scoped 块内,此处需更高特异性(3 个类)才压得住。 */
+  /* --- 综合设置:单行横滑域导航 + 紧凑二级横滑带(压缩头部 273px → ~126px) --- */
   .sv-hub-body { flex-direction: column; }
   .sv-hub-nav {
     width: 100%;
     flex-shrink: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1-5);
-    padding: var(--space-2-5);
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
     max-height: none;
     border-right: none;
     border-bottom: var(--bw) solid var(--sv-ink);
@@ -302,23 +296,26 @@
     flex: 0 0 auto;
     width: auto;
     margin-bottom: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-1-5) var(--space-2-5);
+    border: 0;
     white-space: nowrap;
+    font-size: var(--text-xs);
   }
-  /* tab 内的序号/色点在窄条上冗余,隐藏以省宽度 */
+  .sv-hub-body .sv-hub-nav .sv-hub-nav-item.active {
+    background: var(--sv-ink);
+    color: var(--sv-white); font-weight: 800;
+    box-shadow: inset 0 -2px 0 var(--sv-red);
+  }
   .sv-hub-nav-item .sv-hub-nav-idx,
   .sv-hub-nav-item .sv-supreme { display: none; }
-  /* 红斜线已改绝对定位(桌面端不再吃 14px 行宽);窄屏 tab 宽度只由文字撑开,
-     绝对定位的斜线会压在「连接与模型」上,故窄屏隐藏(2026-09-27 UIFIX-3) */
   .sv-hub-nav-item.active::after { display: none; }
 
-  /* 二级项:整行铺开并横向滚动 */
+  /* 二级项:紧凑单行横滑 */
   .sv-hub-body .sv-hub-nav .hub-sub {
-    flex-basis: 100%;
     flex-direction: row;
     gap: var(--space-1-5);
-    margin: 2px 0 0;
-    padding-left: 0;
+    margin: 0;
+    padding: var(--space-1-5) var(--space-3);
     border-left: none;
     overflow-x: auto;
     scrollbar-width: none;
@@ -328,10 +325,10 @@
     flex: 0 0 auto;
     width: auto;
     white-space: nowrap;
-    padding: var(--space-1-5) var(--space-2-5);
+    padding: var(--space-1) var(--space-2-5);
+    font-size: var(--text-xs);
   }
-  /* 版本/构建指纹块在窄屏占两行且非操作项,隐藏(桌面仍可见) */
-  .sv-hub-nav > div:not(.hub-sub) { display: none; }
+  .sv-hub-nav > div:not(.hub-sub):not(.sv-hub-domains) { display: none; }
 
   .sv-hub-content { flex: 1; min-height: 0; overflow-y: auto; }
   .sv-hub-modal { width: 100%; }
@@ -420,8 +417,7 @@
   .floor-row > .floor-actions { flex: 0 0 auto; margin-left: auto; }
   .floor-row > .floor-content { flex: 1 1 100%; } /* 原 grid-column:1/-1 在 flex 下失效 */
 
-  /* --- 音频浮层上移到导航栏之上,避开手势条 --- */
-  /* 音频浮层位置已在输入区小节统一处理(底部整宽浮层) */
+  /* --- 音频浮层位置已在输入区小节统一处理(底部整宽浮层) --- */
 
   /* --- 触摸目标放大(≥44px) --- */
   .sv-icon-btn,

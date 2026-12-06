@@ -43,11 +43,17 @@ function avatarFile(avatarPath: string | null): string {
   return avatarPath.split(/[\\/]/).pop() ?? '';
 }
 
-function avatarClass(id: string): string {
-  const n = id.charCodeAt(0) || 0;
-  if (n % 3 === 1) return 'alt-blue';
-  if (n % 3 === 2) return 'alt-red';
-  return '';
+function avatarClass(id: string, index: number): string {
+  const n = (id.charCodeAt(0) || 0) + index;
+  const mod = n % 4;
+  if (mod === 1) return 'alt-blue glyph-cobalt';
+  if (mod === 2) return 'alt-red glyph-cinnabar';
+  if (mod === 3) return 'glyph-charcoal';
+  return 'glyph-ink';
+}
+
+function padIdx(i: number): string {
+  return String(i + 1).padStart(2, '0');
 }
 
 // ===== 右键菜单(编辑提示词 / 删除) =====
@@ -119,6 +125,7 @@ function onCharClick(c: CharacterRecord): void {
     return;
   }
   void store.selectCharacter(c.id);
+  if (typeof window !== 'undefined' && window.innerWidth <= 767) store.closeSidebar();
 }
 
 function closeCtx(): void {
@@ -182,9 +189,14 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
       <p class="hint">点击下方「导入角色卡」开始</p>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+    <div v-if="characters.length > 0" class="sv-char-idx-head" aria-hidden="true">
+      <span>INDEX // 角色目录</span>
+      <span class="sv-tnum">{{ String(filteredCharacters.length).padStart(2, '0') }}</span>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto sv-char-scroll">
       <button
-        v-for="c in filteredCharacters"
+        v-for="(c, idx) in filteredCharacters"
         :key="c.id"
         class="sv-char-item"
         :class="{ active: c.id === currentCharacterId }"
@@ -195,7 +207,8 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
         @touchend="cancelLongPress"
         @touchcancel="cancelLongPress"
       >
-        <span class="sv-avatar small char" :class="avatarClass(c.id)">
+        <span class="sv-char-idx sv-tnum" aria-hidden="true">{{ padIdx(idx) }}</span>
+        <span class="sv-avatar small char" :class="avatarClass(c.id, idx)">
           <img v-if="c.avatar_path" :src="`/api/avatars/${avatarFile(c.avatar_path)}`" alt="" />
           <template v-else>{{ c.chara_name.charAt(0) }}</template>
         </span>
@@ -319,5 +332,61 @@ async function deleteChar(c: CharacterRecord): Promise<void> {
   font-size: var(--text-xs);
   line-height: var(--lh-body);
   color: var(--sv-ink-faint);
+}
+/* V4 利西茨基《为声音而作》档案索引头、几何印章与实体右凸拇指索引 */
+.sv-char-idx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--sv-line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--sv-ink-faint);
+}
+.sv-char-scroll { padding-right: 0; }
+.sv-char-idx {
+  flex: none;
+  width: 20px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--sv-ink-faint);
+}
+.sv-char-item { position: relative; }
+.sv-char-item.active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--sv-red);
+}
+.sv-char-item.active .sv-char-idx { color: var(--sv-yellow); }
+.sv-char-item.active .sv-char-pin {
+  border-color: var(--sv-yellow);
+  color: var(--sv-yellow);
+}
+/* 4 款马列维奇/利西茨基几何印章头像(无图片时呈现馆藏构成几何记号) */
+.sv-avatar.small.char {
+  position: relative;
+  font-family: var(--font-reading-title);
+  font-weight: 700;
+}
+.sv-avatar.small.char.glyph-ink {
+  box-shadow: inset 0 3px 0 var(--sv-red), inset -7px -7px 0 var(--sv-blue);
+}
+.sv-avatar.small.char.glyph-cobalt {
+  box-shadow: inset 0 -3px 0 var(--sv-red), inset -6px 6px 0 var(--sv-yellow);
+}
+.sv-avatar.small.char.glyph-cinnabar {
+  box-shadow: inset 0 3px 0 var(--sv-yellow), inset -7px -7px 0 #141113;
+}
+.sv-avatar.small.char.glyph-charcoal {
+  background: #2c2629;
+  box-shadow: inset 4px 0 0 var(--sv-pink), inset -6px 6px 0 var(--sv-yellow);
 }
 </style>

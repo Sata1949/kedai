@@ -37,19 +37,33 @@
   overflow: hidden;
 }
 
-/* 左栏:通边建筑主脊梁 */
+/* 左栏:通边建筑主脊梁(V4 加 2px 构成主义承重线) */
 .sv-sidebar {
-  width: 292px;
+  width: 288px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--sv-surface);
   border: 0;
-  border-right: 1px solid var(--sv-ink);
+  border-right: 2px solid var(--sv-ink);
   box-shadow: none;
   overflow: hidden;
   margin-right: 0;
   transition: width var(--dur-normal) var(--ease-standard);
+}
+@media (min-width: 768px) {
+  .sv-sidebar { position: relative; }
+  .sv-sidebar::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, var(--sv-ink) 0 56px, var(--sv-red) 56px 168px, transparent 168px 210px, var(--sv-ink) 210px 214px, transparent 214px);
+    pointer-events: none;
+    z-index: 3;
+  }
 }
 /* 任务模式加宽:给「下达目标」输入区留出更多空间 */
 .sv-sidebar.wide {
@@ -76,28 +90,19 @@
   box-shadow: none;
 }
 
-/* ===== 顶栏:58px 通栏建筑坐标标尺 ===== */
+/* ===== 顶栏:56px 构成主义通栏标尺(左端容纳罗德琴科黑牌) ===== */
 .sv-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 58px;
-  padding: var(--space-2-5) clamp(var(--space-5), 2.5vw, var(--space-8));
-  border-bottom: 1px solid var(--sv-ink);
+  min-height: 56px;
+  padding: 0 clamp(var(--space-5), 2.5vw, var(--space-8)) 0 0;
+  border-bottom: 1px solid var(--sv-line-strong);
   box-shadow: none;
   background: var(--sv-paper);
   position: relative;
 }
-.sv-topbar::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--sv-red);
-  pointer-events: none;
-}
+.sv-topbar::before { content: none; }
 .sv-topbar::after { content: none; }
 .sv-topbar-right { display: flex; align-items: center; gap: var(--space-4); }
 .sv-topbar-title { font-family: var(--font-reading-title); font-size: var(--text-md); font-weight: 800; letter-spacing: 0.03em; line-height: var(--lh-tight); }
@@ -133,22 +138,13 @@
 }
 .sv-session-select:focus { border-color: var(--sv-pink-deep); }
 
-/* ===== 聊天画布 ===== */
-/* 顶端海报 rule(红黑双色段带)共享定义见 :root 的 --sv-top-stripe。
-   实跑问题 6:段带画在画布 y=0 处,而 .sv-topbar 是定位元素、其
-   box-shadow: 0 4px 0 var(--sv-pink) 从顶栏下边框向下覆盖 4px(定位元素绘制在
-   非定位兄弟的画布之上),原 5px 段带只剩约 1px 可见 → 视觉断层。
-   修复:段带下移 4px 让开回声阴影,形成「粉回声 + 红黑段带」的清晰两层。 */
+/* ===== 聊天画布(V4 78% 温润静场:色梁已升至全站顶缘 .sv-sup-lintel) ===== */
 .sv-canvas {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-8) clamp(28px, 5vw, 72px);
+  padding: var(--space-6) clamp(28px, 5vw, 72px);
   background: var(--sv-paper);
-  background-image: var(--sv-top-stripe);
-  background-repeat: no-repeat;
-  background-size: 100% 3px;
-  background-position: 0 0;
 }
 
 /* 空态:至上主义几何构成(方块序列 + 红色对角线) */
@@ -702,23 +698,14 @@
   color: var(--sv-ink-soft);
 }
 
-/* ===== 侧栏内部 ===== */
-
+/* 侧栏内部:左脊梁由 .sv-sidebar::after 承担 */
 .sv-side-head {
-  padding: var(--space-4) var(--space-5) var(--space-3-5);
-  border-bottom: 1px solid var(--sv-ink);
+  padding: var(--space-4) var(--space-4) var(--space-3-5) var(--space-5);
+  border-bottom: 2px solid var(--sv-ink);
   background: var(--sv-surface);
   position: relative;
 }
-.sv-side-head::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--sv-red);
-}
+.sv-side-head::before { content: none; }
 .sv-brand { display: flex; align-items: center; gap: var(--space-2); }
 .sv-brand .logo {
   width: 24px; height: 24px;

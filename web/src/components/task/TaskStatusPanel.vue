@@ -351,10 +351,29 @@ async function copyWorkspacePath(): Promise<void> {
 .sv-task-sticky-modes { margin-top: var(--space-1); }
 
 @media (max-width: 767px) {
-  .sv-task-head { flex-wrap: wrap; }
-  .sv-task-head-copy { flex: 1 1 max-content; max-width: 100%; }
-  .sv-task-head-title { font-size: 1.25rem; }
-  .sv-task-head-actions { margin-inline-start: auto; gap: var(--space-1); }
-  .sv-task-head-actions .sv-btn { min-width: 44px; min-height: 44px; }
+  /* V4 压缩手机端常驻任务头至 ~114px:隐去冗余 kicker,标题限两行,元数据收为单行横滑条 */
+  .sv-task-sticky { padding: var(--space-2) 0 var(--space-1-5); }
+  .sv-task-head { flex-wrap: nowrap; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-1-5); }
+  .sv-task-head-kicker { display: none; }
+  .sv-task-head-copy { flex: 1 1 0; min-width: 0; }
+  .sv-task-head-title {
+    margin: 0;
+    font-size: var(--text-md);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .sv-task-head-actions { margin-inline-start: 0; gap: var(--space-1); flex: none; }
+  .sv-task-head-actions .sv-btn { min-width: 36px; min-height: 34px; padding: 0 var(--space-2-5); }
+  .sv-task-status-line {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+  .sv-task-status-line::-webkit-scrollbar { display: none; }
+  .sv-task-status-tag { flex: none; font-size: var(--text-2xs); }
 }
 </style>

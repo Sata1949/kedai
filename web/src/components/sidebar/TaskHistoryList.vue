@@ -50,6 +50,11 @@ const filteredTasks = computed(() => {
 
 function startNewTask(): void {
   store.clearSelectedTask();
+  if (typeof window !== 'undefined' && window.innerWidth <= 767) store.closeSidebar();
+}
+function onSelectTask(id: string): void {
+  void store.selectTask(id);
+  if (typeof window !== 'undefined' && window.innerWidth <= 767) store.closeSidebar();
 }
 </script>
 
@@ -87,7 +92,7 @@ function startNewTask(): void {
       :key="t.id"
       class="sv-task-item"
       :class="{ active: t.id === currentTaskId }"
-      @click="store.selectTask(t.id)"
+      @click="onSelectTask(t.id)"
     >
       <span :key="t.status" class="sv-supreme xs sv-dot-flash" :class="statusClass(t.status)" />
       <span class="sv-task-item-title">{{ t.title }}</span>

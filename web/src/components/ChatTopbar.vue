@@ -16,8 +16,34 @@ const emit = defineEmits<{
 const store = useAppStore();
 const {
   currentSessionId, currentCharacterId, sessions, currentCharacter, currentCharacterName,
-  currentGreetings, renderHtml, currentScriptAuthorized,
+  currentGreetings, renderHtml, currentScriptAuthorized, characters, messages, audioOpen,
 } = storeToRefs(store);
+
+/** 当前角色在列表中的 2 位档案序号(№ 01),用于罗德琴科黑牌身份块 */
+const currentCharIndex = computed(() => {
+  const idx = characters.value.findIndex((c) => c.id === currentCharacterId.value);
+  return String(idx >= 0 ? idx + 1 : 1).padStart(2, '0');
+});
+
+/** 当前会话标题(手机双行顶栏次行展示) */
+const currentSessionLabel = computed(
+  () => sessions.value.find((s) => s.id === currentSessionId.value)?.title || '新建会话',
+);
+
+function onMoreRename(): void {
+  moreOpen.value = false;
+  void onRenameCurrentSession();
+}
+
+function onMoreGreeting(): void {
+  moreOpen.value = false;
+  emit('open-greeting-picker', 'switch');
+}
+
+function onMoreToggleAudio(): void {
+  moreOpen.value = false;
+  store.toggleAudio();
+}
 
 /** 当前角色正则脚本(渲染引导条的可渲染判定) */
 const currentScripts = computed(() => currentCharacter.value?.regex_scripts ?? []);
@@ -187,12 +213,49 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 顶栏 -->
+  <!-- 顶栏:桌面罗德琴科黑牌身份块 / 手机 52px 双行构成标题栏 -->
   <header ref="topbarEl" class="sv-topbar">
-    <span class="sv-topbar-identity">
-      <span class="sv-supreme blue sm" />
-      <span class="sv-topbar-title truncate min-w-0" :title="currentCharacterName">{{ currentCharacterName }}</span>
-    </span>
+    <div class="sv-topbar-left">
+      <button
+        type="button"
+        class="sv-icon-btn sv-topbar-drawer-btn"
+        title="打开角色目录"
+        aria-label="打开角色目录"
+        @click="store.openSidebar()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="2.4" fill="currentColor" stroke="none" />
+          <rect x="3" y="10.8" width="12" height="2.4" fill="currentColor" stroke="none" />
+          <rect x="3" y="16.6" width="18" height="2.4" fill="currentColor" stroke="none" />
+          <rect x="17" y="10.8" width="4" height="2.4" fill="var(--sv-red)" stroke="none" />
+        </svg>
+      </button>
+      <span class="sv-topbar-identity sv-topbar-plate">
+        <span class="sv-supreme blue sm" aria-hidden="true" />
+        <span class="sv-topbar-plate-idx sv-tnum" aria-hidden="true">№ {{ currentCharIndex }}</span>
+        <span class="sv-topbar-title-stack min-w-0">
+          <span class="sv-topbar-title-line">
+            <span class="sv-topbar-m-dot" aria-hidden="true" />
+            <span class="sv-topbar-title truncate min-w-0" :title="currentCharacterName">{{ currentCharacterName }}</span>
+          </span>
+          <span class="sv-topbar-mobile-sub">
+            <select
+              v-if="sessions.length > 1"
+              class="sv-mobile-session-select"
+              aria-label="切换会话"
+              :value="currentSessionId ?? ''"
+              @change="onSessionChange"
+            >
+              <option v-for="s in sessions" :key="`m-${s.id}`" :value="s.id">
+                {{ s.title }}
+              </option>
+            </select>
+            <span v-else class="truncate">{{ currentSessionLabel }}</span>
+            <span v-if="messages.length" class="sv-tnum">· {{ messages.length }} 条</span>
+          </span>
+        </span>
+      </span>
+    </div>
 
     <span class="sv-topbar-right">
       <!-- 会话操作:会话切换 + 新建会话 + 开场切换 -->
@@ -201,7 +264,7 @@ onBeforeUnmount(() => {
           <label class="sv-topbar-sub" for="session-select">会话</label>
           <select
             id="session-select"
-            class="sv-session-select"
+            class="sv-session-select sv-desktop-session-select"
             :value="currentSessionId ?? ''"
             @change="onSessionChange"
           >
@@ -213,7 +276,7 @@ onBeforeUnmount(() => {
         <button
           v-if="currentSessionId"
           type="button"
-          class="sv-btn ghost sv-btn-sm"
+          class="sv-btn ghost sv-btn-sm sv-topbar-desktop-only"
           title="重命名当前会话"
           @click="onRenameCurrentSession"
         >重命名</button>
@@ -226,7 +289,7 @@ onBeforeUnmount(() => {
         <!-- 开场切换(多开场角色:重置当前会话并以所选开场重新开始) -->
         <button
           v-if="currentGreetings.length > 1"
-          class="sv-btn ghost sv-btn-sm"
+          class="sv-btn ghost sv-btn-sm sv-topbar-desktop-only"
           title="切换开场(清空当前会话并以所选开场重新开始)"
           @click="emit('open-greeting-picker', 'switch')"
         >
@@ -323,6 +386,34 @@ onBeforeUnmount(() => {
           >
             <span>角色卡 JS</span><b>{{ currentScriptAuthorized ? '已授权' : '未授权' }}</b>
           </button>
+          <div class="sv-topbar-more-title">会话与音频</div>
+          <button
+            v-if="currentSessionId"
+            type="button"
+            class="sv-topbar-more-item"
+            role="menuitem"
+            @click="onMoreRename"
+          >
+            <span>重命名当前会话</span><b>✎</b>
+          </button>
+          <button
+            v-if="currentGreetings.length > 1"
+            type="button"
+            class="sv-topbar-more-item"
+            role="menuitem"
+            @click="onMoreGreeting"
+          >
+            <span>切换开场白</span><b>{{ currentGreetings.length }} 项</b>
+          </button>
+          <button
+            type="button"
+            class="sv-topbar-more-item"
+            role="menuitemcheckbox"
+            :aria-checked="audioOpen"
+            @click="onMoreToggleAudio"
+          >
+            <span>音频播放器</span><b>{{ audioOpen ? '已开' : '已关' }}</b>
+          </button>
           <div class="sv-topbar-more-title">上下文与用量</div>
           <dl class="sv-topbar-stats sv-topbar-stats-menu">
             <div v-for="s in topbarStats" :key="`menu-${s.key}`" class="sv-topbar-stat">
@@ -352,15 +443,49 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* UIP-10:角色名超长时截断(truncate/min-w-0 负责收窄与省略号,此处给宽度上限),
-   不再把右侧开关组挤出顶栏;全文走 title */
+/* V4 罗德琴科黑牌身份块(桌面) + 手机双行构成标题栏 */
+.sv-topbar-left {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  align-self: stretch;
+}
+.sv-topbar-drawer-btn { display: none; }
+.sv-topbar-drawer-btn svg { width: 19px; height: 19px; }
 .sv-topbar-identity {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
-.sv-topbar-title { max-width: 320px; }
+.sv-topbar-plate {
+  padding: 0 var(--space-5);
+  background: var(--sv-ink);
+  color: var(--sv-white);
+  position: relative;
+}
+.sv-topbar-plate::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--sv-red);
+}
+.sv-topbar-plate .sv-supreme.blue { display: none; }
+.sv-topbar-plate-idx {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--sv-yellow);
+  white-space: nowrap;
+}
+.sv-topbar-title-stack { display: flex; flex-direction: column; min-width: 0; }
+.sv-topbar-title-line { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.sv-topbar-m-dot { display: none; width: 6px; height: 6px; flex: none; background: var(--sv-red); }
+.sv-topbar-mobile-sub { display: none; }
+.sv-topbar-title { max-width: 280px; }
 .sv-topbar-sub { max-width: 160px; }
 
 /* UIPOL-1/A1:顶栏三个渲染开关统一为「裸开关」规格。
@@ -499,19 +624,67 @@ onBeforeUnmount(() => {
   .sv-session-select { max-width: 38vw; }
 }
 @media (max-width: 767px) {
-  /* 手机顶栏:只保留「品牌方块 + 角色名 + 会话 + 一个 ⋯」。
-     会话下拉、新建、开场全部去框,变成一条安静的文字行;2px 黑杠+4px 粉影
-     收到 1px/2px,让顶栏从「四个盒子」变成一条标题栏。 */
+  /* V4 手机双行构成顶栏:☰ 抽屉键 + 双行身份/会话 + 「＋」「⋯」两枚规整图标键 */
   .sv-topbar {
-    padding: var(--space-2-5) var(--space-4) var(--space-2-5) var(--space-8);
+    min-height: 52px;
+    padding: var(--space-1-5) var(--space-2-5);
     gap: var(--space-2);
-    border-bottom-width: 1px;
-    box-shadow: 0 2px 0 0 var(--sv-pink);
+    border-bottom: 1px solid var(--sv-line-strong);
+    box-shadow: none;
   }
-  .sv-topbar-title { max-width: 42vw; font-size: var(--text-md); font-weight: 800; letter-spacing: 0; }
-  /* 蓝方块与左侧红方块叠在一起像两个坏掉的徽标;手机只留红方块作品牌记号 */
+  .sv-topbar-left { flex: 1; align-items: center; gap: var(--space-2); }
+  .sv-topbar-drawer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--sv-ink);
+    padding: 0;
+  }
+  .sv-topbar-plate {
+    flex: 1;
+    padding: 0;
+    background: transparent;
+    color: var(--sv-ink);
+  }
+  .sv-topbar-plate::after,
+  .sv-topbar-plate-idx,
+  .sv-desktop-session-select,
+  .sv-topbar-desktop-only { display: none; }
   .sv-topbar-identity .sv-supreme.blue { display: none; }
-  .sv-topbar-right { gap: var(--space-1); }
+  .sv-topbar-m-dot { display: inline-block; }
+  .sv-topbar-title {
+    max-width: none;
+    font-size: var(--text-md);
+    font-weight: 800;
+    letter-spacing: 0.01em;
+  }
+  .sv-topbar-mobile-sub {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-top: calc(var(--space-1) / 2);
+    font-size: var(--text-2xs);
+    color: var(--sv-ink-faint);
+    min-width: 0;
+  }
+  .sv-mobile-session-select {
+    max-width: 48vw;
+    padding: 0 var(--space-3-5) 0 0;
+    border: 0;
+    background: transparent;
+    color: var(--sv-ink-dim);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    min-width: 0;
+  }
+  .sv-topbar-right { gap: var(--space-1); flex: none; }
   .sv-topbar-group { gap: var(--space-1); }
   .sv-session-select {
     max-width: 36vw;
@@ -524,13 +697,13 @@ onBeforeUnmount(() => {
   .sv-session-select:focus { border-color: transparent; }
   .sv-topbar-group .sv-icon-btn,
   .sv-topbar-group > .sv-btn {
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 36px;
+    min-height: 36px;
     padding: 0 var(--space-1);
     border: 0;
     background: transparent;
     box-shadow: none;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .sv-topbar-more-btn {
     min-width: 36px;
