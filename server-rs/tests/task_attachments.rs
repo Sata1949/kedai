@@ -397,22 +397,85 @@ async fn concurrent_uploads_never_collide_on_disk() {
     assert_eq!(count, 8, "磁盘文件数应为 8,实际 {count}");
 }
 
-/// `attachments` 目录真的在磁盘上按 `{seq}-{safe}` 命名(而不是用原名)。
+/// `attachments` 目录真的在磁盘上按 `{id_hex}-{safe}` 命名(而不是用原名或可复用序号;ATTFIX-15)。
 #[tokio::test]
 async fn disk_names_are_sequenced_and_sanitized() {
     let _g = test_lock().await;
     let app = test_app();
     let id = create_task(app, "命名", json!({})).await;
     let (_, body) = upload(app, &id, &[("接口 说明.txt", b"y")]).await;
+    let aid = body["attachments"][0]["id"].as_str().unwrap();
+    let id_hex: String = aid.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let rel = body["attachments"][0]["rel_path"].as_str().unwrap();
     let disk = Path::new(rel).file_name().unwrap().to_str().unwrap();
     assert!(
-        disk.starts_with("1-"),
-        "磁盘名应有序号前缀防覆盖,实际 {disk}"
+        disk.starts_with(&format!("{id_hex}-")),
+        "磁盘名应以附件 ID 为前缀防复用覆盖,实际 {disk}"
+    );
+    assert!(
+        disk.ends_with("接口_说明.txt"),
+        "磁盘名应保留清洗后的可读文件名与扩展名,实际 {disk}"
     );
     assert!(
         !disk.contains(' '),
         "磁盘名应 sanitize(不含空格),实际 {disk}"
     );
     assert_eq!(body["attachments"][0]["name"], "接口 说明.txt");
+}
+
+/// ATTFIX-15：共享工作区中清理 A 的附件文件后，B 上传同名文件必须拿到全新路径；
+/// 随后删除 A 的旧记录返回 204，B 的清单与磁盘内容都完好无损。
+#[tokio::test]
+async fn attfix_15_shared_workspace_cleanup_never_reuses_old_path_or_deletes_new_file() {
+    let _g = test_lock().await;
+    let app = test_app();
+    let ws = TempDataDir::new("attfix15-http");
+    std::fs::create_dir_all(&ws).expect("建工作区");
+    let ws_str = ws.to_string_lossy().into_owned();
+
+    let task_a = create_task(app, "任务A", json!({ "workspace": ws_str })).await;
+    let task_b = create_task(app, "任务B", json!({ "workspace": ws_str })).await;
+
+    let (st_a, body_a) = upload(app, &task_a, &[("report.txt", b"payload-A")]).await;
+    assert_eq!(st_a, StatusCode::CREATED, "A 上传应 201: {body_a}");
+    let aid_a = body_a["attachments"][0]["id"].as_str().unwrap().to_string();
+    let rel_a = body_a["attachments"][0]["rel_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(std::fs::read(ws.join(&rel_a)).unwrap(), b"payload-A");
+
+    // 模拟工作区附件文件被清理，但任务 A 的数据库记录保留
+    std::fs::remove_file(ws.join(&rel_a)).unwrap();
+
+    let (st_b, body_b) = upload(app, &task_b, &[("report.txt", b"payload-B")]).await;
+    assert_eq!(st_b, StatusCode::CREATED, "B 上传应 201: {body_b}");
+    let aid_b = body_b["attachments"][0]["id"].as_str().unwrap().to_string();
+    let rel_b = body_b["attachments"][0]["rel_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(rel_a, rel_b, "B 不得复用 A 的旧路径");
+    let id_hex_b: String = aid_b
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let disk_b = Path::new(&rel_b).file_name().unwrap().to_str().unwrap();
+    assert!(
+        disk_b.starts_with(&format!("{id_hex_b}-")),
+        "新附件应以附件 ID 生成不可复用磁盘名，实际: {disk_b}"
+    );
+
+    assert_eq!(
+        delete_one(app, &task_a, &aid_a).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        std::fs::read(ws.join(&rel_b)).expect("B 的磁盘文件必须保留"),
+        b"payload-B"
+    );
+    let (st_list, list_b) = list(app, &task_b).await;
+    assert_eq!(st_list, StatusCode::OK);
+    assert_eq!(list_b["attachments"].as_array().unwrap().len(), 1);
+    assert_eq!(list_b["attachments"][0]["rel_path"], rel_b);
 }
