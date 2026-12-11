@@ -43,13 +43,11 @@ fn trim_preserving_ext(name: &str, max_chars: usize, max_bytes: usize) -> String
     let char_budget = max_chars.saturating_sub(ext_chars);
     let byte_budget = max_bytes.saturating_sub(ext_bytes);
     let mut trimmed = String::new();
-    let mut used_chars = 0usize;
-    for ch in stem.chars() {
+    for (used_chars, ch) in stem.chars().enumerate() {
         if used_chars + 1 > char_budget || trimmed.len() + ch.len_utf8() > byte_budget {
             break;
         }
         trimmed.push(ch);
-        used_chars += 1;
     }
     let trimmed = trimmed.trim_end_matches([' ', '.']);
     if trimmed.is_empty() {
