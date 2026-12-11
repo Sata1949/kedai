@@ -345,3 +345,94 @@ fn data_loc_2_busy_rejection_preserves_target_wal_and_same_root_is_idempotent() 
         r#"{"keep":true}"#
     );
 }
+
+/// DATA-LOC-3：归档复制遇到目标同名文件时必须拒绝覆盖并保留既有文件内容；
+/// 迁移复制中途失败时，旧指针与源迁移标记都保持不变。
+#[test]
+fn data_loc_3_archive_copy_never_overwrites_and_failure_keeps_pointer_intact() {
+    // 1) 同名碰撞：目标目录已有 clash.json，归档复制必须报错且绝不覆盖
+    let src = TempDataDir::new("dl3-clash-src");
+    let dst = TempDataDir::new("dl3-clash-dst");
+    std::fs::write(src.join("clash.json"), b"new-from-src").unwrap();
+    std::fs::write(dst.join("clash.json"), b"existing-must-keep").unwrap();
+
+    let err = copy_tree_inner(src.path(), dst.path(), false, false, true)
+        .expect_err("目标已存在同名归档时必须拒绝覆盖");
+    assert!(
+        err.contains("已存在") || err.contains("存在"),
+        "错误原因应指明目标文件已存在: {err}"
+    );
+    assert_eq!(
+        std::fs::read(dst.join("clash.json")).unwrap(),
+        b"existing-must-keep",
+        "碰撞时既有目标文件字节绝不得被覆盖"
+    );
+
+    // 2) 注入归档复制失败：旧指针指向旧根，迁移失败后旧指针与源迁移标记均不变
+    let source = TempDataDir::new("dl3-fail-src");
+    let imports = TempDataDir::new("dl3-fail-imp");
+    let pointer_dir = TempDataDir::new("dl3-fail-ptr");
+    let target_parent = TempDataDir::new("dl3-fail-dst");
+    let target_root = target_parent.join("Kedai-Data");
+
+    std::fs::write(source.join("settings.json"), r#"{"ok":1}"#).unwrap();
+    let locked_file = imports.join("locked.json");
+    std::fs::write(&locked_file, b"archive-bytes").unwrap();
+
+    // 预置旧指针
+    let pointer_path = pointer_dir.join("data-location.json");
+    let old_root = source.path().parent().unwrap().join("old-Kedai-Data");
+    let old_pointer = data_location::DataLocationPointer::new(old_root.clone());
+    data_location::write_pointer_to(&pointer_path, &old_pointer).unwrap();
+    let pointer_before = std::fs::read(&pointer_path).unwrap();
+
+    // 在 Windows 用 share_mode(0) 独占锁制造读取失败；在 Unix 用 chmod 000（root 下跳过此子断言）
+    #[cfg(windows)]
+    let _lock_guard = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&locked_file)
+            .expect("独占锁住源归档文件")
+    };
+    #[cfg(unix)]
+    let should_assert_io_fail = {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&locked_file, std::fs::Permissions::from_mode(0o000));
+        // 若以 root 运行（如某些容器）chmod 000 仍可读，检查是否确实不可读
+        std::fs::File::open(&locked_file).is_err()
+    };
+    #[cfg(windows)]
+    let should_assert_io_fail = true;
+
+    if should_assert_io_fail {
+        let mut cfg = crate::config::test_config();
+        cfg.data_dir = source.path().to_path_buf();
+        cfg.images_dir = source.join("images");
+        cfg.imports_dir = imports.path().to_path_buf();
+        cfg.task_scratch_dir = source.join("scratch");
+        let svc = DataLocationService::with_pointer_path(cfg, pointer_path.clone(), Arc::default());
+        let res = svc.apply_to_root(&target_root);
+        assert!(
+            matches!(res, Err(DataLocationError::Internal(_))),
+            "归档复制失败必须中止迁移并返回 Internal，实际: {res:?}"
+        );
+        assert_eq!(
+            std::fs::read(&pointer_path).unwrap(),
+            pointer_before,
+            "迁移失败时旧指针内容不得被改写"
+        );
+        assert!(
+            !data_location::has_migrated_marker(source.path()),
+            "迁移失败时不得写入源迁移标记"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&locked_file, std::fs::Permissions::from_mode(0o644));
+    }
+}

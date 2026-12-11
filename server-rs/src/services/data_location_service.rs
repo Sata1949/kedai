@@ -225,8 +225,8 @@ impl DataLocationService {
         let source_imports = self.config.imports_dir.clone();
         // DATA-LOC-3:旧布局的归档就住在 <data>/imports 里。通用复制必须排除它，
         // 否则归档会落到 data/imports（不是有效目录）且下面还会再搬一次。
-        let legacy_imports_inside_data = source_imports == source_data.join("imports");
-        let legacy_images_inside_data = source_images == source_data.join("images");
+        let legacy_imports_inside_data = same_path(&source_imports, &source_data.join("imports"));
+        let legacy_images_inside_data = same_path(&source_images, &source_data.join("images"));
         let mut migrated = false;
 
         if source_data.is_dir() && source_data != target_data {
@@ -246,9 +246,12 @@ impl DataLocationService {
         }
 
         // DATA-LOC-3:归档单独按 `imports_dir` 搬进新根的有效归档目录。
-        // 归档名是用户原文件名，不适用数据库、日志与备份残留过滤。
+        // 归档名是用户原文件名，不适用数据库、日志与备份残留过滤，不跟随符号链接、不覆盖同名文件。
         let target_imports = root.join(IMPORTS_DIR_NAME);
-        if source_imports.is_dir() && source_imports != target_imports {
+        if source_imports.is_dir()
+            && !is_symlink_path(&source_imports)
+            && !same_path(&source_imports, &target_imports)
+        {
             copy_tree_inner(&source_imports, &target_imports, false, false, true)
                 .map_err(DataLocationError::Internal)?;
             migrated = true;
@@ -319,6 +322,43 @@ fn copy_tree_with(
     copy_tree_inner(source, target, skip_images, skip_imports, false)
 }
 
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => a == b,
+    }
+}
+
+fn is_symlink_path(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+/// 归档文件独占复制：先打开源文件再以 `create_new` 创建目标，遇同名绝不覆盖；
+/// 中途拷贝失败则清理本请求新建的残件。
+fn copy_file_no_overwrite(from: &Path, to: &Path) -> Result<(), String> {
+    let mut src =
+        fs::File::open(from).map_err(|e| format!("读取源归档 {} 失败: {e}", from.display()))?;
+    let mut dst = match fs::OpenOptions::new().write(true).create_new(true).open(to) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("目标归档文件已存在,拒绝覆盖: {}", to.display()));
+        }
+        Err(e) => return Err(format!("创建目标归档 {} 失败: {e}", to.display())),
+    };
+    if let Err(e) = std::io::copy(&mut src, &mut dst) {
+        drop(dst);
+        let _ = fs::remove_file(to);
+        return Err(format!(
+            "复制 {} → {} 失败: {e}",
+            from.display(),
+            to.display()
+        ));
+    }
+    Ok(())
+}
+
 fn copy_tree_inner(
     source: &Path,
     target: &Path,
@@ -326,18 +366,18 @@ fn copy_tree_inner(
     skip_imports: bool,
     archive_files: bool,
 ) -> Result<u64, String> {
-    if !source.is_dir() {
+    if !source.is_dir() || is_symlink_path(source) {
         return Ok(0);
     }
     fs::create_dir_all(target).map_err(|e| format!("创建目录 {} 失败: {e}", target.display()))?;
     let entries =
         fs::read_dir(source).map_err(|e| format!("读取目录 {} 失败: {e}", source.display()))?;
     let mut copied = 0u64;
-    for entry in entries.flatten() {
-        let file_type = match entry.file_type() {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("遍历目录 {} 失败: {e}", source.display()))?;
+        let file_type = entry
+            .file_type()
+            .map_err(|e| format!("读取路径类型 {} 失败: {e}", entry.path().display()))?;
         // 不跟随符号链接/junction:既防循环,也避免把链接指向的外部数据复制进来
         if file_type.is_symlink() {
             continue;
@@ -360,6 +400,9 @@ fn copy_tree_inner(
         let to = target.join(&name);
         if file_type.is_dir() {
             copied += copy_tree_inner(&from, &to, false, false, archive_files)?;
+        } else if archive_files {
+            copy_file_no_overwrite(&from, &to)?;
+            copied += 1;
         } else {
             fs::copy(&from, &to)
                 .map_err(|e| format!("复制 {} → {} 失败: {e}", from.display(), to.display()))?;
