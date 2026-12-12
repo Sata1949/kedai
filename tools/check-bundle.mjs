@@ -154,7 +154,11 @@ const CHUNK_BUDGETS_GZ = {
   //   TaskBoardEmpty 居中发起台 / TaskTraceItem 语义摘要 / FileChangesPanel 红绿 diff 着色 /
   //   TaskAuthorizationPanel 倒计时与「本任务允许/全部允许」/ TaskResultPanel sticky 追问与一键修复。
   //   TaskBoard 仍为懒加载 chunk,不进首屏(首屏实测 194KB / 317KB)。
-  'TaskBoard.js': 24500,
+  //   2026-12-12 遗留精修批上调:经前端 V4 + RTSPLIT-R1(TaskFlowBindPanel 模式过滤)+ ATTFIX-L8/L9
+  //   (TaskTranscript observer 归属守卫 / TaskTraceItem 展开态跟随补全)三批正常功能累积,
+  //   实测 24,512(raw 68,990),无新增外部重依赖,按协议上调至实测 + 10% ≈ 27,000;
+  //   TaskBoard 仍为懒加载 chunk,首屏同批复核 203,093 / 317,030(余量 113.9KB)。
+  'TaskBoard.js': 27000,
 };
 
 /**

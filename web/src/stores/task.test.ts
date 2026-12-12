@@ -399,6 +399,25 @@ describe('任务事件 SSE 订阅(WP5)', () => {
     expect(memStorage.get('kedai.currentTaskId.v1'), '删除当前任务必须清持久化选择').toBeUndefined();
   });
 
+  it('TMSHOW-L1:deleteTask 清理该任务的档位覆盖键,切任务不误清其它任务记忆', async () => {
+    const store = useTaskStore();
+    store.appMode = 'task';
+    store.startTaskEvents();
+    await store.selectTask('t1');
+    store.setTaskTranscriptMode('legacy');
+    memStorage.set('kedai.task-transcript-mode.v1.t2', 'condensed');
+    expect(memStorage.get('kedai.task-transcript-mode.v1.t1')).toBe('legacy');
+
+    // 切到 t2 不得删掉 t1 的记忆
+    await store.selectTask('t2');
+    expect(memStorage.get('kedai.task-transcript-mode.v1.t1')).toBe('legacy');
+
+    // 删除 t1 必须清理 t1 的档位覆盖键,同时保留 t2 的覆盖键
+    await store.deleteTask('t1');
+    expect(memStorage.has('kedai.task-transcript-mode.v1.t1')).toBe(false);
+    expect(memStorage.get('kedai.task-transcript-mode.v1.t2')).toBe('condensed');
+  });
+
   it('连接持续失败时按指数退避重连(1→2→4s),断开期间 5s 兜底轮询生效', async () => {
     vi.useFakeTimers();
     const store = useTaskStore();

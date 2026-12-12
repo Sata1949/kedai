@@ -4,7 +4,7 @@
 // 文件大小基线(`tools/check-file-size.mjs`)。本端点自成一块(查询体 + 单个 handler),
 // 拆出后 `tasks.rs` 侧只需一行 `mod trace;` 与路由登记,不动既有代码。
 use crate::api::app_state::AppState;
-use crate::api::{db_err, not_found};
+use crate::api::{db_err, not_found, validation};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -41,6 +41,10 @@ pub async fn list_trace(
     }
     let svc = state.tasks.clone();
     let after = q.after.unwrap_or(0);
+    // ATTFIX-L4:负 after 会落入窗口下界判定误报 truncated,入口层直接 400 拒绝(服务层亦夹取兜底)
+    if after < 0 {
+        return validation("after 不能为负数");
+    }
     let limit = q.limit.unwrap_or(500).clamp(1, 1000);
     match state
         .db_call(move || svc.list_trace(&id, after, limit))

@@ -204,3 +204,20 @@ async fn trace_is_scoped_to_own_task() {
         "乙不应读到甲的行: {json}"
     );
 }
+
+/// ATTFIX-L4:负 `after` 必须返回 400 明确拒绝(而非传入 `after + 1 < min_seq` 误报 `truncated`)。
+#[tokio::test]
+async fn trace_negative_after_returns_400() {
+    let _guard = test_lock().await;
+    let app = test_app();
+    let id = create_task(app, "负 after 校验任务").await;
+    seed_trace(&id, &[("reasoning", None, "第一条")]);
+
+    let (status, json) = get_trace(app, &id, "after=-1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "负 after 应 400: {json}");
+    assert_eq!(json["code"], json!("VALIDATION"));
+    assert!(
+        json["error"].as_str().unwrap_or("").contains("after"),
+        "错误文案应点名 after: {json}"
+    );
+}

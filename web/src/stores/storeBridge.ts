@@ -8,6 +8,7 @@
 //   单向指向叶子模块,环被拆解。`KNOWN_CYCLES` 因此为空数组,规则 A 实测 0 环。
 // 纪律: 新增跨 store 调用必须走本桥(owner 必填 + 显式降级 + 配对测试),不得直接 import。
 import type * as api from '../api';
+import { removeTaskTranscriptOverride } from '../utils/taskTranscriptPreference';
 
 // ---------- 桥的通用结构 ----------
 
@@ -227,4 +228,9 @@ export function forgetTaskCaches(
   seqCaches.last.delete(taskId);
   seqCaches.pullAfter.delete(taskId);
   forgetTaskAttachments(taskId);
+  // TMSHOW-L1:任务删除(deleteTask 与 SSE deleted)时一并清理单任务档位覆盖键;
+  // 切任务走 resetCurrentTaskState 不经本入口,原任务记忆完好保留。
+  if (typeof localStorage !== 'undefined') {
+    removeTaskTranscriptOverride(localStorage, taskId);
+  }
 }

@@ -248,12 +248,17 @@ function resolveScrollRoot(el: HTMLElement | null): HTMLElement | null {
   return null; // 退回视口:整页滚动时 IO 默认行为正确
 }
 
+let alive = true;
+let observerEpoch = 0;
+
 function setupObserver(): void {
   observer?.disconnect();
   observer = null;
-  if (typeof IntersectionObserver === 'undefined' || mode.value !== 'full' || !scrollArea.value) return;
+  if (!alive || typeof IntersectionObserver === 'undefined' || mode.value !== 'full' || !scrollArea.value) return;
+  const boundTaskId = taskId.value;
   observer = new IntersectionObserver(
     (entries) => {
+      if (!alive || taskId.value !== boundTaskId) return;
       for (const entry of entries) {
         const el = entry.target as HTMLElement;
         const seq = Number((el.dataset.kdVmId ?? '').replace('n:', ''));
@@ -270,6 +275,13 @@ function setupObserver(): void {
   for (const el of observedRows.values()) observer.observe(el);
 }
 
+/** ATTFIX-L8:await nextTick 后按 epoch 与存活态校验归属(taskId/mode/unmount 均推进 epoch) */
+async function scheduleObserver(): Promise<void> {
+  const epoch = ++observerEpoch;
+  await nextTick();
+  if (alive && epoch === observerEpoch) setupObserver();
+}
+
 /** 上提手动展开态(按 seq),避免虚拟滚动卸载行后把用户手动点开的卡片洗回折叠态 */
 const traceExpandedOverride = ref<Map<number, boolean>>(new Map());
 function isTraceExpanded(row: { seq: number; kind: string; content: string }): boolean {
@@ -283,19 +295,17 @@ function toggleTraceItem(seq: number, row: { seq: number; kind: string; content:
   traceExpandedOverride.value = next;
 }
 
-onMounted(async () => {
-  await nextTick();
-  setupObserver();
+onMounted(() => {
+  void scheduleObserver();
 });
 
 /** 档位由 legacy 切入 full 或 scrollArea 晚就位时自动重建观察器 */
-watch([mode, scrollArea], async () => {
-  await nextTick();
-  setupObserver();
+watch([mode, scrollArea], () => {
+  void scheduleObserver();
 });
 
 /** 切任务时整体重置窗口与展开态(旧任务的折叠/高度缓存对新任务无意义) */
-watch(taskId, async () => {
+watch(taskId, () => {
   vmState.reset();
   observedRows.clear();
   expandedSteps.value = new Set();
@@ -304,8 +314,7 @@ watch(taskId, async () => {
   traceExpandedOverride.value = new Map();
   observer?.disconnect();
   observer = null;
-  await nextTick();
-  setupObserver();
+  void scheduleObserver();
 });
 
 // ===== 档 3:分组折叠 =====
@@ -388,6 +397,8 @@ watch(() => fullRows.value.length, () => {
 });
 
 onUnmounted(() => {
+  alive = false;
+  observerEpoch += 1;
   if (liveTimer) clearTimeout(liveTimer);
   observer?.disconnect();
   observer = null;
