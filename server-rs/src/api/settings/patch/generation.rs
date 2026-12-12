@@ -1,4 +1,4 @@
-//! 生成参数与上下文压缩(roleplay 写扁平;task 写覆盖层——`for_mode` 会合并)。
+//! 生成参数(按模式覆盖)与聊天上下文压缩/调试开关(RTSPLIT-R2 档二起直写扁平)。
 use crate::services::settings_service::RuntimeSettings;
 
 use super::super::UpdateSettingsBody;
@@ -46,11 +46,11 @@ pub(super) fn apply(
         }
         apply_mode!(s, is_task, max_context_tokens, v);
     }
-    // HTML 渲染开关
+    // HTML 渲染开关(RTSPLIT-R2 档二:仅聊天侧消费,直写扁平)
     if let Some(v) = body.render_html {
-        apply_mode!(s, is_task, render_html, v);
+        s.render_html = v;
     }
-    // 上下文压缩模式:仅接受 off / manual / auto(非法值 400,不再静默忽略)
+    // 上下文压缩模式:仅接受 off / manual / auto(非法值 400,不再静默忽略;仅聊天消费,直写扁平)
     if let Some(v) = &body.compaction_mode {
         let t = v.trim().to_string();
         if !matches!(t.as_str(), "off" | "manual" | "auto") {
@@ -59,9 +59,9 @@ pub(super) fn apply(
                 "compaction_mode 仅支持 off / manual / auto",
             ));
         }
-        apply_mode!(s, is_task, compaction_mode, t);
+        s.compaction_mode = t;
     }
-    // 上下文压缩阈值:仅接受 0.5..=0.95
+    // 上下文压缩阈值:仅接受 0.5..=0.95(直写扁平)
     if let Some(v) = body.compaction_threshold {
         if !(0.5..=0.95).contains(&v) {
             return Err(PatchError::new(
@@ -69,9 +69,9 @@ pub(super) fn apply(
                 "compaction_threshold 必须在 0.5..=0.95",
             ));
         }
-        apply_mode!(s, is_task, compaction_threshold, v);
+        s.compaction_threshold = v;
     }
-    // 压缩保留条数(缓存感知管线):2..=200
+    // 压缩保留条数(缓存感知管线):2..=200(直写扁平)
     if let Some(v) = body.compaction_keep_recent {
         if !(2..=200).contains(&v) {
             return Err(PatchError::new(
@@ -79,9 +79,9 @@ pub(super) fn apply(
                 "compaction_keep_recent 必须在 2..=200",
             ));
         }
-        apply_mode!(s, is_task, compaction_keep_recent, v);
+        s.compaction_keep_recent = v;
     }
-    // snip 零成本裁剪阈值(字节):0 = 禁用,上限 1MB
+    // snip 零成本裁剪阈值(字节):0 = 禁用,上限 1MB(直写扁平)
     if let Some(v) = body.compaction_snip_bytes {
         if v > 1_048_576 {
             return Err(PatchError::new(
@@ -89,11 +89,11 @@ pub(super) fn apply(
                 "compaction_snip_bytes 必须在 0..=1048576",
             ));
         }
-        apply_mode!(s, is_task, compaction_snip_bytes, v);
+        s.compaction_snip_bytes = v;
     }
-    // LLM 请求快照开关
+    // LLM 请求快照开关(消费点读全局 settings_snapshot,直写扁平)
     if let Some(v) = body.llm_request_log {
-        apply_mode!(s, is_task, llm_request_log, v);
+        s.llm_request_log = v;
     }
     // HB-7:变量两步生成的独立模型/温度档。清除语义用哨兵值表达,避免引入
     // 「Option<Option<T>>」这类与既有 PATCH 体例不符的写法:

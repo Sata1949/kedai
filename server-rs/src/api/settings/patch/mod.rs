@@ -78,7 +78,7 @@ pub(crate) fn apply(
     generation::apply(s, body, is_task)?;
     agent::apply(s, body, is_task)?;
     tools::apply(s, body, is_task)?;
-    memory::apply(s, body, is_task)?;
+    memory::apply(s, body)?;
     task::apply(s, body, is_task)?;
     bundles::apply(s, body, is_task)?;
     Ok(PatchOutcome { cleared_key_ids })

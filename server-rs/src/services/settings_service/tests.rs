@@ -1893,3 +1893,104 @@ fn team_budget_default_is_unlimited_and_finite_range_stays_available() {
         "有限档上限须仍可用"
     );
 }
+
+/// RTSPLIT-R2 档二:已从 `ModeSettings` 移除的 21 个零消费字段，旧 `settings.json`
+/// `"task"` 块里若残留对应键，load 须静默忽略（不覆盖扁平值、再序列化不落盘）；
+/// 同时 `max_context_tokens` 已被任务侧 `task_input_token_budget` 消费，须保留覆盖能力。
+#[test]
+fn rtsplit_r2_legacy_zero_consumption_task_overlay_keys_are_ignored_and_pruned() {
+    let cfg = test_cfg();
+    let dir = tmp_dir("rtsplit-r2-legacy-overlay");
+    let mut base = RuntimeSettings::from_config(&cfg);
+    base.max_context_tokens = 131_072;
+    base.max_tool_rounds = 32;
+    base.mvu_vars_position = "system".into();
+    base.reflect_prompt = "FLAT-REFLECT".into();
+    base.preset_tail_prompt = "FLAT-TAIL".into();
+    base.preset_tail_role = "user".into();
+    base.reflect_advice_prompt = "FLAT-ADVICE".into();
+    base.reflect_advice_role = "user".into();
+    base.render_html = false;
+    base.compaction_mode = "off".into();
+    base.compaction_threshold = 0.8;
+    base.compaction_keep_recent = 4;
+    base.compaction_snip_bytes = 8192;
+    base.llm_request_log = false;
+    base.memory_distill_enabled = false;
+    base.memory_inject_limit = 8;
+    base.memory_inject_char_budget = 2000;
+    base.memory_max_entries = 200;
+    base.worldbook_sync_character_enabled = true;
+    base.worldbook_sync_global_enabled = false;
+    base.skill_progressive_disclosure = true;
+
+    let mut raw = serde_json::to_value(&base).unwrap();
+    raw.as_object_mut().unwrap().insert(
+        "task".into(),
+        serde_json::json!({
+            "max_context_tokens": 262_144,
+            "mvu_vars_position": "user_tail",
+            "reflect_prompt": "STALE-TASK-REFLECT",
+            "preset_tail_prompt": "STALE-TASK-TAIL",
+            "preset_tail_role": "assistant",
+            "reflect_advice_prompt": "STALE-TASK-ADVICE",
+            "reflect_advice_role": "assistant",
+            "bypass_mode": true,
+            "max_tool_rounds": 99,
+            "render_html": true,
+            "compaction_mode": "auto",
+            "compaction_threshold": 0.6,
+            "compaction_keep_recent": 12,
+            "compaction_snip_bytes": 4096,
+            "llm_request_log": true,
+            "memory_distill_enabled": true,
+            "memory_inject_limit": 25,
+            "memory_inject_char_budget": 9000,
+            "memory_max_entries": 500,
+            "worldbook_sync_character_enabled": false,
+            "worldbook_sync_global_enabled": true,
+            "skill_progressive_disclosure": false
+        }),
+    );
+    std::fs::write(
+        dir.join("settings.json"),
+        serde_json::to_string_pretty(&raw).unwrap(),
+    )
+    .unwrap();
+
+    let loaded = RuntimeSettings::load(&dir, &cfg);
+    let task_view = loaded.for_mode(AppMode::Task);
+
+    // 保留项：max_context_tokens 仍按任务覆盖生效
+    assert_eq!(task_view.max_context_tokens, 262_144);
+    assert_eq!(loaded.max_context_tokens, 131_072);
+
+    // 移除项：旧 task 块里的残留键不得再覆盖扁平值
+    assert_eq!(task_view.mvu_vars_position, "system");
+    assert_eq!(task_view.reflect_prompt, "FLAT-REFLECT");
+    assert_eq!(task_view.preset_tail_prompt, "FLAT-TAIL");
+    assert_eq!(task_view.preset_tail_role, "user");
+    assert_eq!(task_view.reflect_advice_prompt, "FLAT-ADVICE");
+    assert_eq!(task_view.reflect_advice_role, "user");
+    assert_eq!(task_view.max_tool_rounds, 32);
+    assert!(!task_view.render_html);
+    assert_eq!(task_view.compaction_mode, "off");
+    assert!((task_view.compaction_threshold - 0.8).abs() < 1e-6);
+    assert_eq!(task_view.compaction_keep_recent, 4);
+    assert_eq!(task_view.compaction_snip_bytes, 8192);
+    assert!(!task_view.llm_request_log);
+    assert!(!task_view.memory_distill_enabled);
+    assert_eq!(task_view.memory_inject_limit, 8);
+    assert_eq!(task_view.memory_inject_char_budget, 2000);
+    assert_eq!(task_view.memory_max_entries, 200);
+    assert!(task_view.worldbook_sync_character_enabled);
+    assert!(!task_view.worldbook_sync_global_enabled);
+    assert!(task_view.skill_progressive_disclosure);
+
+    // 再序列化 task 块只剩合法保留字段，不留 21 个死键
+    let task_obj = serde_json::to_value(&loaded.task).unwrap();
+    assert_eq!(
+        task_obj,
+        serde_json::json!({ "max_context_tokens": 262_144 })
+    );
+}
