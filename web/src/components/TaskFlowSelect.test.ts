@@ -95,4 +95,19 @@ describe('TaskFlowSelect:任务绑定流程选择器(二维批次 5a)', () => {
     const ok = await render(TaskFlowSelect, seed('custom', 'f1', library));
     expect(ok).not.toContain('已失效');
   });
+
+  it('RTSPLIT-R1:任务选择器过滤纯 roleplay 流程,保留 task 与通用流程', async () => {
+    const scopedLib: AgentFlowLibrary = {
+      current_flow_id: 'builtin-coordination',
+      flows: [
+        { id: 'builtin-coordination', name: '文学创作协调流程', enabled: true, steps: [], mode_scope: 'roleplay' },
+        { id: 'builtin-task-general', name: '通用任务执行流程', enabled: true, steps: [], mode_scope: 'task' },
+        { id: 'builtin-research-demo', name: '多路调研示范流程', enabled: true, steps: [] },
+      ],
+    };
+    const html = await render(TaskFlowSelect, seed('custom', '', scopedLib));
+    expect(html).not.toContain('文学创作协调流程');
+    expect(html).toContain('流程：通用任务执行流程');
+    expect(html).toContain('流程：多路调研示范流程');
+  });
 });

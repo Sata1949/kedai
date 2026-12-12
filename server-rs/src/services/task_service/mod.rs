@@ -445,28 +445,14 @@ impl TaskService {
         let flow = self.agent_flow();
         let guard = flow.lock().unwrap_or_else(|e| e.into_inner());
         // 对比模式名单(二维批次 7b):未绑定任务走「当时的当前流程 + 名单」,
-        // 名单成员此刻按宽松口径解析(见 `current_snapshot` 的说明);绑定任务用冻结快照,
+        // 名单成员此刻按宽松口径解析(见 `current_task_snapshot` 的说明);绑定任务用冻结快照,
         // 快照里本就含名单闭包,这里取出的 extra_ids 只为保持两个分支入口一致。
         let extra_ids: Vec<String> = task.and_then(|t| t.flow_ids.clone()).unwrap_or_default();
         let Some(flow_id) = task.and_then(|t| t.flow_id.clone()) else {
-            let snapshot = guard.current_snapshot(&extra_ids)?;
-            // RTSPLIT-R1:未显式绑定流程的 custom 任务若落到角色扮演内置的「文学创作协调流程」,
-            // 自动切到任务模式通用内置流程,防止跑出文学角色口吻与被过滤为空的工具面;
-            // 用户显式绑定 flow_id="builtin-coordination" 或自建/切换了其它流程时原样放行。
-            if snapshot.root_id == "builtin-coordination" {
-                let general = crate::services::agent_flow_service::builtin_task_flow();
-                let mut flows = vec![general.clone()];
-                for f in snapshot.flows {
-                    if f.id != snapshot.root_id && f.id != general.id {
-                        flows.push(f);
-                    }
-                }
-                return Ok(FlowSnapshot {
-                    root_id: general.id,
-                    flows,
-                });
-            }
-            return Ok(snapshot);
+            // RTSPLIT-R1:未显式绑定流程的 custom 任务走单一出处 `current_task_snapshot`,
+            // 校验 mode_scope——当前命中 roleplay 专属流程时改选首个启用 task/all 流程,
+            // 找不到则返回明确中文错误(绝不静默跑创作流程)。
+            return guard.current_task_snapshot(&extra_ids);
         };
         let task_id = task.map(|t| t.id.as_str()).unwrap_or_default();
         let snapshot = self

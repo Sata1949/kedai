@@ -43,23 +43,28 @@ async fn set_coding_bundle(app: &axum::Router, enabled: bool) -> Value {
 async fn coding_pack_flows_follow_the_switch() {
     let app = test_app();
 
-    // ① 关包(默认):内置协调流程 + 内置示范流程(FLOW-DEMO-1;示范不随任何包)
+    // ① 关包(默认):内置协调流程 + 内置任务流程 + 内置示范流程(不随任何能力包开关)
     assert_eq!(
         flow_ids(app).await,
-        vec!["builtin-coordination", "builtin-research-demo"],
-        "关包时内置集 = 协调 + 示范两条(包流程一条都不在)"
+        vec![
+            "builtin-coordination",
+            "builtin-task-general",
+            "builtin-research-demo"
+        ],
+        "关包时内置集 = 协调 + 任务通用 + 示范三条(包流程一条都不在)"
     );
 
     // 记下既有条目与库文件形态(后面比对「逐字不变」)
     let (_, before) = send_json(app, "GET", "/api/agent-flows", json!({})).await;
     let builtin_before = before["library"]["flows"][0].clone();
 
-    // ② 开包(PUT 设置):**立即**可见 2+2 条 —— 走的是运行期钩子,不需要重启
+    // ② 开包(PUT 设置):**立即**可见 3+2 条 —— 走的是运行期钩子,不需要重启
     set_coding_bundle(app, true).await;
     assert_eq!(
         flow_ids(app).await,
         vec![
             "builtin-coordination",
+            "builtin-task-general",
             "builtin-research-demo",
             "builtin-code-review",
             "builtin-code-impl"
@@ -80,11 +85,11 @@ async fn coding_pack_flows_follow_the_switch() {
 
     // ④ 幂等:重复开包不重复注入
     set_coding_bundle(app, true).await;
-    assert_eq!(flow_ids(app).await.len(), 4, "重复开包不得重复注入");
+    assert_eq!(flow_ids(app).await.len(), 5, "重复开包不得重复注入");
 
     // ⑤ 关包不回收已注入副本(既定边界,同 LIT-5 Q2)
     set_coding_bundle(app, false).await;
-    assert_eq!(flow_ids(app).await.len(), 4, "关包不回收已注入的副本");
+    assert_eq!(flow_ids(app).await.len(), 5, "关包不回收已注入的副本");
 
     // ⑥ 可导出:注入进库后就是普通流程,导出闭包应当带上它(LIT-5 同款断言)
     let (status, bundle) = send_json(app, "GET", "/api/agent-flows/export", json!({})).await;
@@ -118,6 +123,7 @@ async fn coding_pack_flows_follow_the_switch() {
         flow_ids(app).await,
         vec![
             "builtin-coordination",
+            "builtin-task-general",
             "builtin-research-demo",
             "builtin-code-impl"
         ],

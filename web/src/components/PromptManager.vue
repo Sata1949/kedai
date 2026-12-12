@@ -16,6 +16,7 @@ import { storeToRefs } from 'pinia';
 import * as api from '../api';
 import SkeletonBlock from './SkeletonBlock.vue';
 import { diffEntryIds } from '../utils/worldBookEntryDiff';
+import { resolveFlowForMode } from '../utils/flowCandidates';
 import { useDialogFocus } from '../composables/useDialogFocus';
 
 const store = useAppStore();
@@ -74,12 +75,8 @@ function rawCardField(key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** 位置4 agent 执行流程摘要(只读,编辑在设置面板) */
-const currentFlow = computed(() => {
-  const lib = store.agentFlowLibrary;
-  if (!lib) return null;
-  return lib.flows.find((f) => f.id === lib.current_flow_id) ?? lib.flows[0] ?? null;
-});
+/** 位置4 agent 执行流程摘要(只读,编辑在设置面板;按角色扮演模式过滤纯 task 流程) */
+const currentFlow = computed(() => resolveFlowForMode(store.agentFlowLibrary, 'roleplay'));
 
 // ===== 位置3/位置1 世界书条目分组 =====
 /** 当前角色卡内嵌世界书(character_book)条目 */

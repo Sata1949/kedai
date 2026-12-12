@@ -7,7 +7,13 @@ import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAppStore } from '../../store';
 import { askConfirm } from '../../composables/useFeedback';
-import { flowCandidates, staleMembers, type FlowCandidate } from '../../utils/flowCandidates';
+import {
+  filterFlowsForMode,
+  flowCandidates,
+  resolveFlowForMode,
+  staleMembers,
+  type FlowCandidate,
+} from '../../utils/flowCandidates';
 import type { TaskDetail, TaskRunMode } from '../../api';
 
 const props = defineProps<{
@@ -39,12 +45,12 @@ const bindSaving = ref(false);
 /** 保存失败的后端原文(400 文案点名原因,如「任务已在执行中」) */
 const bindError = ref('');
 
-/** 候选数据源(与创建选择器同一份库) */
-const bindFlows = computed(() => agentFlowLibrary.value?.flows ?? []);
+/** 候选数据源(与创建选择器同源:按任务模式过滤纯 roleplay 流程) */
+const bindFlows = computed(() => filterFlowsForMode(agentFlowLibrary.value?.flows ?? [], 'task'));
 
-/** 根流程 id(与 TaskFlowSelect 同口径:显式绑定优先,否则「跟随当前流程」= 库的当前流程) */
+/** 根流程 id(与 TaskFlowSelect 同口径:显式绑定优先,否则按任务模式解析有效流程) */
 const bindRootId = computed(
-  () => bindRoot.value || agentFlowLibrary.value?.current_flow_id || '',
+  () => bindRoot.value || resolveFlowForMode(agentFlowLibrary.value, 'task')?.id || '',
 );
 
 /** 绑定的流程库里已不存在 → 保位选项(与选择器同款,避免静默改绑到别的流程) */

@@ -205,6 +205,7 @@ pub fn coding_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: FLOW_MODE_SCOPE_TASK.into(),
             steps: vec![
                 PlanStep {
                     id: "scope".into(),
@@ -268,6 +269,7 @@ pub fn coding_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: FLOW_MODE_SCOPE_TASK.into(),
             steps: vec![
                 PlanStep {
                     id: "plan".into(),
@@ -364,6 +366,7 @@ pub fn literary_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: String::new(),
             steps: vec![
                 PlanStep {
                     id: "outline".into(),
@@ -426,6 +429,7 @@ pub fn literary_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: String::new(),
             steps: vec![
                 PlanStep {
                     id: "locate".into(),
@@ -489,6 +493,7 @@ pub fn literary_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: String::new(),
             steps: vec![
                 PlanStep {
                     id: "extract".into(),
@@ -539,6 +544,7 @@ pub fn literary_pack_flows() -> Vec<AgentFlowConfig> {
             enabled: true,
             max_parallel_nodes: None,
             folder: String::new(),
+            mode_scope: String::new(),
             steps: vec![
                 PlanStep {
                     id: "sample".into(),
@@ -603,6 +609,7 @@ pub fn builtin_task_flow() -> AgentFlowConfig {
         enabled: true,
         max_parallel_nodes: None,
         folder: String::new(),
+        mode_scope: FLOW_MODE_SCOPE_TASK.into(),
         steps: vec![
             PlanStep {
                 id: "execute".into(),
@@ -644,6 +651,7 @@ pub fn builtin_flow() -> AgentFlowConfig {
         // 并发度无实际影响,留 None 以便跟随默认值演进
         max_parallel_nodes: None,
         folder: String::new(),
+        mode_scope: FLOW_MODE_SCOPE_ROLEPLAY.into(),
         steps: vec![
             PlanStep {
                 id: "draft".into(),
@@ -722,6 +730,16 @@ pub fn builtin_flow() -> AgentFlowConfig {
 ///
 /// 三条并入纪律与包流程一致(幂等、「删过/改过不复活」、关包不回收——同一 merge 缝);
 /// 由 `tests.rs::builtin_demo_flow_passes_validate_flow` 等用例用**真实注册工具集**锁死。
+/// 构造期随内置簇一次性幂等并入的基础流程(不随能力包开关):
+/// - `builtin-task-general`(RTSPLIT-R1):排在示范流程之前,保证全新安装未绑定 custom 任务
+///   从 roleplay 专属的 `builtin-coordination` 改选时优先落入轻量双步任务通用流程,而非 5 步并行示范;
+/// - `builtin-research-demo`(FLOW-DEMO-1):二维画布示范流程。
+pub(crate) fn builtin_seeded_flows() -> Vec<AgentFlowConfig> {
+    let mut seeded = vec![builtin_task_flow()];
+    seeded.extend(builtin_demo_flows());
+    seeded
+}
+
 pub fn builtin_demo_flows() -> Vec<AgentFlowConfig> {
     // 工具名从单一出处常量取(agent_tools_fs 逐工具名),不写字面量二次
     use crate::tools::agent_tools_fs::{GLOB_TOOL, GREP_TOOL, READ_TOOL};
@@ -743,6 +761,7 @@ pub fn builtin_demo_flows() -> Vec<AgentFlowConfig> {
         // 两条支路天然并行;缺省 = DEFAULT_MAX_PARALLEL_NODES(2),留 None 跟随默认演进
         max_parallel_nodes: None,
         folder: String::new(),
+        mode_scope: String::new(),
         steps: vec![
             PlanStep {
                 id: "decompose".into(),

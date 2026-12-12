@@ -15,6 +15,7 @@ import { useAgentFlow } from '../../composables/useAgentFlow';
 import { useFlowConnections } from '../../composables/useFlowConnections';
 import { graphHint, isLinearCompat, subFlowSummary, upstreamSummary } from '../../utils/agentFlowGraph';
 import { connectionSummary } from '../../utils/agentFlowConnections';
+import { FLOW_MODE_SCOPE_LABELS, FLOW_MODE_SCOPE_ORDER } from '../../utils/flowCandidates';
 import type { ToolPolicyCtx } from '../../utils/agentFlowTools';
 import { loadFlowCanvas } from './flowCanvasChunk';
 import AgentFlowStepEditor from './AgentFlowStepEditor.vue';
@@ -56,8 +57,8 @@ const props = withDefaults(defineProps<{
 });
 
 const {
-  flowDraft, flowSaving, flowMsg, editingStepId, dragStepId, flowId, flowName, flowDesc,
-  flowLibFlows,
+  flowDraft, flowSaving, flowMsg, editingStepId, dragStepId, flowId, flowName, flowDesc, flowModeScope,
+  flowLibFlows, flowVisibleFlows,
   loadFlowConfig, onFlowSelect, newFlow, duplicateFlow, deleteFlowNow,
   exportFlowNow, saveFlowNow, addStep, removeStep, moveStep, onStepActionChange,
   onStepDragStart, onStepDragOver, onStepDrop, onStepDragEnd,
@@ -100,16 +101,16 @@ onMounted(async () => {
   <div v-show="show" class="sv-field">
     <div class="sv-field-label"><span class="sv-supreme orange" /> Agent 执行流程</div>
     <div class="sv-stack">
-      <!-- 流程库管理:选择 / 新建 / 复制 / 删除 / 导入 / 导出 -->
+      <!-- 流程库管理:选择 / 新建 / 复制 / 删除 / 导入 / 导出(按当前模式过滤对方专属流程) -->
       <div class="sv-inp-row">
         <label class="sv-inp-tag">当前流程</label>
         <select
           v-model="flowId"
           class="sv-select"
-          :disabled="!flowLibFlows.length"
+          :disabled="!flowVisibleFlows.length"
           @change="onFlowSelect"
         >
-          <option v-for="f in flowLibFlows" :key="f.id" :value="f.id">
+          <option v-for="f in flowVisibleFlows" :key="f.id" :value="f.id">
             {{ f.name || '未命名流程' }}{{ f.enabled ? '' : '(未启用)' }}
           </option>
         </select>
@@ -128,6 +129,20 @@ onMounted(async () => {
           <label class="sv-inp-tag flow-meta-gap">说明</label>
           <input v-model="flowDesc" type="text" class="sv-input" placeholder="流程说明(可选)" spellcheck="false" />
         </span>
+      </div>
+      <div v-if="flowDraft" class="sv-inp-row">
+        <label class="sv-inp-tag">适用模式</label>
+        <select
+          v-model="flowModeScope"
+          class="sv-select"
+          aria-label="适用模式"
+          title="控制该流程出现在角色扮演还是任务模式的流程选择器中"
+        >
+          <option v-for="scope in FLOW_MODE_SCOPE_ORDER" :key="scope" :value="scope">
+            {{ FLOW_MODE_SCOPE_LABELS[scope] }}
+          </option>
+        </select>
+        <span class="sv-note">角色扮演与任务模式的选择器互不显示对方专属流程。</span>
       </div>
       <div class="sv-btn-row">
         <button class="sv-btn ghost sv-btn-fill" :disabled="!flowDraft" @click="exportFlowNow">

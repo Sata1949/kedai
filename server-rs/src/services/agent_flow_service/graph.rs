@@ -154,6 +154,8 @@ pub fn validate_flow(
     cfg: &AgentFlowConfig,
     registered_tools: &BTreeSet<String>,
 ) -> Result<(), String> {
+    // 适用模式(RTSPLIT-R1):即使草稿未启用也必须合法,避免未知枚举值静默混入流程库
+    validate_mode_scope(&cfg.mode_scope)?;
     // 未启用(开关关闭):允许保存任意状态(用户可先编辑、后启用);启用时才校验
     if !cfg.enabled {
         return Ok(());

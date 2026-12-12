@@ -27,9 +27,32 @@ impl AgentFlowService {
         literary_bundle_enabled: bool,
     ) -> Self {
         let mut library = AgentFlowLibrary::load(&data_dir);
-        let mut seeded = builtin_demo_flows();
+        let mut dirty = false;
+        // RTSPLIT-R1 一次性升级补标:仅在老库从未并入 builtin-task-general 的升级窗口内,
+        // 若原内置 builtin-coordination 步骤一字未改且缺 mode_scope,自动补标为 roleplay;
+        // 升级记账后若用户显式改回通用,绝不覆盖用户选择。
+        if !library
+            .seeded_pack_ids
+            .iter()
+            .any(|id| id == "builtin-task-general")
+        {
+            let default_rp = builtin_flow();
+            if let Some(rp) = library
+                .flows
+                .iter_mut()
+                .find(|f| f.id == default_rp.id && f.mode_scope.trim().is_empty())
+            {
+                if serde_json::to_value(&rp.steps).ok()
+                    == serde_json::to_value(&default_rp.steps).ok()
+                {
+                    rp.mode_scope = FLOW_MODE_SCOPE_ROLEPLAY.into();
+                    dirty = true;
+                }
+            }
+        }
+        let mut seeded = builtin_seeded_flows();
         seeded.extend(pack_flows(coding_bundle_enabled, literary_bundle_enabled));
-        if merge_pack_flows(&mut library, seeded) {
+        if merge_pack_flows(&mut library, seeded) || dirty {
             // 落盘失败只记错误:流程库已在内存里可用,下次启动会再试一次(不静默吞掉)
             if let Err(e) = library.save(&data_dir) {
                 tracing::error!(error = e, "内置/能力包流程并入后写入失败");
@@ -92,27 +115,72 @@ impl AgentFlowService {
         validate_snapshot(snapshot, &self.registered_tools)
     }
 
-    /// 当前流程 → 任务用快照(二维批次 5a:未绑定任务的执行前解析口径;7b 携对比模式名单)。
-    ///
-    /// 与 [`snapshot_for`] 的差别只在「取哪一份流程」:本方法是「跟随当前流程」分支,
-    /// 故保留 current_flow 的既有语义(**要求 enabled**),校验与闭包收集同一套。
-    ///
-    /// 名单成员按**当时的库**解析且取**宽松**口径(二维批次 7b):未绑定任务的快照本就是
-    /// 「执行时才捕获」的语义,成员在创建后被删/停用/改坏时从可调用集里剔除并告警即可
-    /// ——「根流程照常执行」是主语义,不该因为一个成员坏了整任务都跑不起来。
-    pub fn current_snapshot(&self, extra_ids: &[String]) -> Result<FlowSnapshot, String> {
-        let cfg = self.get().ok_or("请先在设置中启用一个 Agent 流程")?;
-        if !cfg.enabled {
-            return Err("当前 Agent 流程未启用,请在设置中开启后再运行 custom 模式".into());
-        }
+    /// 任务侧未绑定解析(RTSPLIT-R1 + 二维批次 5a/7b 单一出处):
+    /// - 当前选中流程允许任务(`all`/`task`):沿用原语义(未启用即明确报错,不静默跳过);
+    /// - 当前选中为 `roleplay` 专属(或尚未选中):自动改选库内首个已启用的 `task`/`all` 流程;
+    ///   找不到则返回明确中文错误(绝不静默跑创作流程);
+    /// - 对比模式名单成员按宽松口径解析,同时剔除 `roleplay` 专属流程并记 `warn`。
+    pub fn current_task_snapshot(&self, extra_ids: &[String]) -> Result<FlowSnapshot, String> {
+        let root = match self.get() {
+            Some(cfg) if cfg.allows_task() => {
+                if !cfg.enabled {
+                    return Err("当前 Agent 流程未启用,请在设置中开启后再运行 custom 模式".into());
+                }
+                cfg
+            }
+            Some(rp_only) => self
+                .library
+                .flows
+                .iter()
+                .find(|f| f.enabled && f.allows_task())
+                .ok_or_else(|| {
+                    format!(
+                        "当前流程「{}」仅限角色扮演模式,且流程库中没有已启用的任务或通用流程;请先在设置中启用或新建任务模式流程",
+                        flow_label(rp_only)
+                    )
+                })?,
+            None => self
+                .library
+                .flows
+                .iter()
+                .find(|f| f.enabled && f.allows_task())
+                .ok_or_else(|| "请先在设置中启用一个适用于任务模式的 Agent 流程".to_string())?,
+        };
         let extras = self.resolve_members(extra_ids, false)?;
-        self.build_snapshot(cfg, &extras)
+        self.build_snapshot(root, &extras)
+    }
+
+    /// 角色扮演/聊天侧解析(RTSPLIT-R1 单一出处,供 `/api/chat/send` 与 `/api/agent/plan` 共用):
+    /// - 当前选中流程允许角色扮演(`all`/`roleplay`):沿用原语义(未启用或空步骤报错);
+    /// - 当前选中为 `task` 专属(如刚在任务模式编辑保存了任务流程):自动改选库内首个已启用且非空的
+    ///   `roleplay`/`all` 流程;找不到则返回明确中文错误(绝不在聊天侧跑任务专属流程)。
+    pub fn resolve_roleplay_flow(&self) -> Result<&AgentFlowConfig, String> {
+        match self.get() {
+            Some(cfg) if cfg.allows_roleplay() => {
+                if !cfg.enabled || cfg.steps.is_empty() {
+                    return Err("自定义模式需要先在设置中启用并保存执行流程".into());
+                }
+                Ok(cfg)
+            }
+            Some(task_only) => self
+                .library
+                .flows
+                .iter()
+                .find(|f| f.enabled && !f.steps.is_empty() && f.allows_roleplay())
+                .ok_or_else(|| {
+                    format!(
+                        "当前流程「{}」仅限任务模式,且流程库中没有已启用的角色扮演或通用流程;请先在设置中启用或切换角色扮演流程",
+                        flow_label(task_only)
+                    )
+                }),
+            None => Err("未选择执行流程:请先在设置中新建或选择一个 Agent 执行流程".into()),
+        }
     }
 
     /// 绑定流程 id → 任务用快照(二维批次 5a:任务创建期与绑定任务的执行前解析)。
     ///
-    /// 与「当前流程」同一取用纪律:要求该流程存在且**已启用**(未启用即拒绝绑定,
-    /// 避免任务建好一跑就 error),校验口径与 [`validate`] 一致(结构 + 从入口起可达的
+    /// 与「当前流程」同一取用纪律:要求该流程存在、**已启用**且允许用于任务模式(`allows_task`),
+    /// 避免任务建好一跑就错配或 error,校验口径与 [`validate`] 一致(结构 + 从入口起可达的
     /// 引用链,不看库里无关流程的脏数据)。
     ///
     /// 名单成员(`extra_ids`,二维批次 7b)取**严格**口径:创建期逐项点名报错,不接受
@@ -129,6 +197,12 @@ impl AgentFlowService {
         if !cfg.enabled {
             return Err(format!(
                 "所选流程「{}」未启用,请先在设置中开启后再绑定",
+                flow_label(cfg)
+            ));
+        }
+        if !cfg.allows_task() {
+            return Err(format!(
+                "所选流程「{}」仅限角色扮演模式,不能用于任务模式",
                 flow_label(cfg)
             ));
         }
@@ -176,6 +250,10 @@ impl AgentFlowService {
             let reason = match self.flow_by_id(id) {
                 None => Some(format!("流程不存在:{id}")),
                 Some(cfg) if !cfg.enabled => Some(format!("流程「{}」未启用", flow_label(cfg))),
+                Some(cfg) if !cfg.allows_task() => Some(format!(
+                    "流程「{}」仅限角色扮演模式,不能用于任务模式",
+                    flow_label(cfg)
+                )),
                 Some(cfg) => validate_flow(cfg, &self.registered_tools)
                     .err()
                     .map(|e| format!("流程「{}」结构不合法:{e}", flow_label(cfg))),
@@ -268,6 +346,7 @@ impl AgentFlowService {
     /// 把关,执行期才能只查入口可达链(见 `validate`)。
     pub fn set(&mut self, mut config: AgentFlowConfig) -> Result<(), String> {
         validate_flow(&config, &self.registered_tools)?;
+        normalize_mode_scope_field(&mut config.mode_scope);
         if config.id.trim().is_empty() {
             config.id = Uuid::new_v4().to_string();
         }
@@ -459,6 +538,9 @@ impl AgentFlowService {
         for mut cfg in flows {
             let old_id = cfg.id.trim().to_string();
             cfg.id = old_id.clone();
+            validate_mode_scope(&cfg.mode_scope)
+                .map_err(|e| format!("导入的流程「{}」无效:{}", flow_label(&cfg), e))?;
+            normalize_mode_scope_field(&mut cfg.mode_scope);
             let fingerprint = flow_fingerprint(&cfg)?;
             if let Some(kept_id) = known.get(&fingerprint).cloned() {
                 // 内容已存在 → 跳过;id 与文件不同则把引用改指向已存在的那份(防悬空)
