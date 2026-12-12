@@ -25,6 +25,7 @@ const TASK_OVERRIDE_PREFIX = 'kedai.task-transcript-mode.v1.';
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 /**
@@ -98,6 +99,20 @@ export function writeTaskTranscriptOverride(
   if (!key) return;
   try {
     storage.setItem(key, mode);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/**
+ * 删除某任务的档位覆盖键(TMSHOW-L1):仅在删除任务时调用,不在切任务时调用;
+ * 空 id / 存储无 removeItem / 隐私模式异常均静默跳过。
+ */
+export function removeTaskTranscriptOverride(storage: StorageLike, taskId: string): void {
+  const key = transcriptModeKey(taskId);
+  if (!key) return;
+  try {
+    storage.removeItem?.(key);
   } catch {
     /* 忽略 */
   }

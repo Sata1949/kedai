@@ -208,6 +208,8 @@ impl TaskService {
         after: i64,
         limit: usize,
     ) -> Result<TracePage, String> {
+        // ATTFIX-L4:seq 从 1 起递增,负值夹取到 0 避免 `after + 1 < min_seq` 误报 truncated
+        let after = after.max(0);
         // 窗口边界先读:同时决定 truncated 与「无新行」短路。
         // 聚合查询恒返回一行(NULL 表示无轨迹),真正的 SQL 错误必须向上抛。
         let (min_seq, max_seq): (Option<i64>, Option<i64>) = conn
@@ -464,5 +466,37 @@ mod tests {
             "起点正好等于窗口下界时不应标 truncated:更早的条目确实不存在了,不是缺失"
         );
         assert_eq!(inside.rows[0].seq, 2);
+    }
+
+    /// ATTFIX-L4:负数 after 不能触发 `after + 1 < min_seq` 的假截断(服务层纵深兜底夹取到 0)。
+    #[test]
+    fn scan_trace_clamps_negative_after_without_false_truncated() {
+        use crate::utils::test_support::TempDataDir;
+        let dir = TempDataDir::new("task-trace-neg-after");
+        let db_path = dir.join("kedai.db");
+        let db = crate::models::db::Db::open(&db_path, &dir).expect("开库失败");
+        let conn = db.write();
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, created_at, updated_at) \
+             VALUES ('t1', '目标', 'running', 'c', 'u')",
+            [],
+        )
+        .expect("建任务行");
+        TaskService::insert_trace(
+            &conn,
+            "t1",
+            "agent",
+            None,
+            TaskTraceKind::Reasoning,
+            None,
+            "首条思考",
+            false,
+        )
+        .expect("写轨迹");
+
+        let page = TaskService::scan_trace(&conn, "t1", -5, 10).expect("读取失败");
+        assert!(!page.truncated, "窗口未被清理时负 after 不得误报 truncated");
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].seq, 1);
     }
 }

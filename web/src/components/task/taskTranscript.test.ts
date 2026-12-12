@@ -444,4 +444,87 @@ describe('TaskTraceItem 单条卡', () => {
     });
     expect(wrapper.find('.sv-trace-sub').text()).toBe('主Agent #3 · bash');
   });
+
+  it('ATTFIX-L9:未手动切换时展开态跟随轨迹补全更新;手动切换后保留手选并在换 seq 时重置', async () => {
+    // 初始为短思考(>120 且 <=600):可折叠但默认展开
+    const wrapper = mount(TaskTraceItem, {
+      props: { trace: traceRow(1, { kind: 'reasoning', content: '思'.repeat(200) }) },
+    });
+    expect(wrapper.find('.sv-trace-head').attributes('aria-expanded')).toBe('true');
+
+    // 轨迹补全到超长(>600):用户尚未手点,应自动跟随变为收起
+    await wrapper.setProps({ trace: traceRow(1, { kind: 'reasoning', content: '思'.repeat(700) }) });
+    expect(wrapper.find('.sv-trace-head').attributes('aria-expanded')).toBe('false');
+
+    // 用户手动展开后,内容再次变化不覆写手选态
+    await wrapper.find('.sv-trace-head').trigger('click');
+    expect(wrapper.find('.sv-trace-head').attributes('aria-expanded')).toBe('true');
+    await wrapper.setProps({ trace: traceRow(1, { kind: 'reasoning', content: '思'.repeat(800) }) });
+    expect(wrapper.find('.sv-trace-head').attributes('aria-expanded')).toBe('true');
+
+    // 复用到新 seq 轨迹时重置手选,回到新轨迹的默认展开判定(长内容 → 收起)
+    await wrapper.setProps({ trace: traceRow(2, { kind: 'reasoning', content: '新'.repeat(800) }) });
+    expect(wrapper.find('.sv-trace-head').attributes('aria-expanded')).toBe('false');
+    wrapper.unmount();
+  });
+});
+
+describe('TaskTranscript observer 归属校验(ATTFIX-L8)', () => {
+  it('组件在 nextTick 前卸载时不创建孤儿 IntersectionObserver;切任务后旧回调不污染新任务', async () => {
+    const created: Array<{
+      cb: IntersectionObserverCallback;
+      disconnect: ReturnType<typeof vi.fn>;
+      observe: ReturnType<typeof vi.fn>;
+    }> = [];
+    class FakeIO {
+      cb: IntersectionObserverCallback;
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+        created.push(this);
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIO);
+    try {
+      const detail = makeDetail({}, { id: 't-unmount' });
+      seed(detail, [traceRow(1)], 'full');
+      // 排空前面未 unmount 测试可能留下的微任务,只计本用例自己挂载的实例
+      await nextTick();
+      created.length = 0;
+
+      const wrapper = mount(TaskTranscript, { props: { detail } });
+      wrapper.unmount();
+      await nextTick();
+      await Promise.resolve();
+      expect(created, '卸载后不该再实例化 IntersectionObserver').toHaveLength(0);
+
+      // 快速切换 taskId:仅保留最新任务的观察器,且旧观察器在卸载/切走前已断开
+      const d1 = makeDetail({}, { id: 't-switch-1' });
+      const d2 = makeDetail({}, { id: 't-switch-2' });
+      seed(d1, [traceRow(1)], 'full');
+      await nextTick();
+      created.length = 0;
+      const w2 = mount(TaskTranscript, { props: { detail: d1 } });
+      await w2.setProps({ detail: d2 });
+      await nextTick();
+      await Promise.resolve();
+      expect(created, '同 tick 内连续切任务只应为最新 taskId 创建 1 个 observer').toHaveLength(1);
+      w2.unmount();
+      expect(created[0].disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal('localStorage', {
+        getItem: (k: string) => memStorage.get(k) ?? null,
+        setItem: (k: string, v: string) => void memStorage.set(k, String(v)),
+        removeItem: (k: string) => void memStorage.delete(k),
+        clear: () => memStorage.clear(),
+        key: (i: number) => [...memStorage.keys()][i] ?? null,
+        get length() {
+          return memStorage.size;
+        },
+      });
+    }
+  });
 });

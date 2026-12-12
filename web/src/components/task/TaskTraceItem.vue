@@ -43,14 +43,21 @@ const initialOpen = computed(() => {
   return props.trace.kind === 'reasoning' && props.trace.content.length <= COLLAPSE_THRESHOLD;
 });
 
-const localOpen = ref(initialOpen.value);
-const open = computed(() => (props.expanded !== undefined ? props.expanded : localOpen.value));
+// ATTFIX-L9:未手动点击前跟随 initialOpen 响应轨迹补全;手选绑定到 seq,切到新轨迹自动失效。
+const userOpen = ref<{ seq: number; value: boolean } | null>(null);
+const open = computed(() =>
+  props.expanded !== undefined
+    ? props.expanded
+    : userOpen.value?.seq === props.trace.seq
+      ? userOpen.value.value
+      : initialOpen.value,
+);
 
 function onToggle(): void {
   if (props.expanded !== undefined) {
     emit('toggle', props.trace.seq);
   } else {
-    localOpen.value = !localOpen.value;
+    userOpen.value = { seq: props.trace.seq, value: !open.value };
   }
 }
 

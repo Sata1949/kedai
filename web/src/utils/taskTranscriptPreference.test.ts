@@ -7,6 +7,7 @@ import {
   DEFAULT_TRANSCRIPT_MODE_KEY,
   readDefaultTaskTranscriptMode,
   readTaskTranscriptOverride,
+  removeTaskTranscriptOverride,
   transcriptModeKey,
   writeDefaultTaskTranscriptMode,
   writeTaskTranscriptOverride,
@@ -106,5 +107,26 @@ describe('单任务覆盖', () => {
     expect(() => readTaskTranscriptOverride(throwingStorage, 'task-a')).not.toThrow();
     expect(readTaskTranscriptOverride(throwingStorage, 'task-a')).toBeNull();
     expect(() => writeTaskTranscriptOverride(throwingStorage, 'task-a', 'legacy')).not.toThrow();
+    expect(() => removeTaskTranscriptOverride(throwingStorage, 'task-a')).not.toThrow();
+  });
+
+  it('TMSHOW-L1:removeTaskTranscriptOverride 只删目标任务覆盖键,保留默认档与其它任务', () => {
+    const raw = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (k) => raw.get(k) ?? null,
+      setItem: (k, v) => void raw.set(k, v),
+      removeItem: (k) => void raw.delete(k),
+    };
+    writeDefaultTaskTranscriptMode(storage, 'condensed');
+    writeTaskTranscriptOverride(storage, 'task-a', 'legacy');
+    writeTaskTranscriptOverride(storage, 'task-b', 'full');
+
+    removeTaskTranscriptOverride(storage, 'task-a');
+    removeTaskTranscriptOverride(storage, '   ');
+
+    expect(raw.has('kedai.task-transcript-mode.v1.task-a')).toBe(false);
+    expect(readTaskTranscriptOverride(storage, 'task-a')).toBeNull();
+    expect(readTaskTranscriptOverride(storage, 'task-b')).toBe('full');
+    expect(readDefaultTaskTranscriptMode(storage)).toBe('condensed');
   });
 });
