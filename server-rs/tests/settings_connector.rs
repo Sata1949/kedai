@@ -1339,3 +1339,110 @@ async fn flipping_literary_bundle_rehydrates_reflect_prompt_without_restart() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// RTSPLIT-R2 档二端到端回归:
+/// ① 已从 ModeSettings 移除的字段（如 llm_request_log / memory_inject_limit / compaction_mode）
+///    经 PUT ?mode=task 写入时直写扁平，roleplay 与 task 两视角读到一致值（消除静默死写）；
+/// ② 仍被任务侧消费的 max_context_tokens 经 PUT ?mode=task 仍写入覆盖层，不污染 roleplay。
+#[tokio::test]
+async fn rtsplit_r2_task_put_writes_flat_for_non_task_fields_and_preserves_max_context_overlay() {
+    let _guard = test_lock().await;
+    let app = test_app();
+
+    let (status, before_rp) = send_json(app, "GET", "/api/settings?mode=roleplay", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, before_task) = send_json(app, "GET", "/api/settings?mode=task", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let rp_log_before = before_rp["llm_request_log"].clone();
+    let rp_mem_before = before_rp["memory_inject_limit"].clone();
+    let rp_compaction_before = before_rp["compaction_mode"].clone();
+    let rp_ctx_before = before_rp["max_context_tokens"].clone();
+    let task_ctx_before = before_task["max_context_tokens"].clone();
+
+    let next_log = !rp_log_before.as_bool().unwrap_or(false);
+    let next_mem = if rp_mem_before.as_u64() == Some(17) {
+        19
+    } else {
+        17
+    };
+    let next_compaction = if rp_compaction_before.as_str() == Some("manual") {
+        "off"
+    } else {
+        "manual"
+    };
+    let next_task_ctx = if rp_ctx_before.as_u64() == Some(262_144) {
+        196_608
+    } else {
+        262_144
+    };
+
+    let (status, resp) = send_json(
+        app,
+        "PUT",
+        "/api/settings?mode=task",
+        json!({
+            "llm_request_log": next_log,
+            "memory_inject_limit": next_mem,
+            "compaction_mode": next_compaction,
+            "max_context_tokens": next_task_ctx
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "PUT ?mode=task 失败: {resp}");
+
+    let (_, after_rp) = send_json(app, "GET", "/api/settings?mode=roleplay", json!({})).await;
+    let (_, after_task) = send_json(app, "GET", "/api/settings?mode=task", json!({})).await;
+
+    assert_eq!(
+        after_rp["llm_request_log"],
+        json!(next_log),
+        "llm_request_log 应直写扁平"
+    );
+    assert_eq!(after_task["llm_request_log"], json!(next_log));
+    assert_eq!(
+        after_rp["memory_inject_limit"],
+        json!(next_mem),
+        "memory_inject_limit 应直写扁平"
+    );
+    assert_eq!(after_task["memory_inject_limit"], json!(next_mem));
+    assert_eq!(
+        after_rp["compaction_mode"],
+        json!(next_compaction),
+        "compaction_mode 应直写扁平"
+    );
+    assert_eq!(after_task["compaction_mode"], json!(next_compaction));
+
+    assert_eq!(
+        after_task["max_context_tokens"],
+        json!(next_task_ctx),
+        "max_context_tokens 应写入 task 覆盖层"
+    );
+    assert_eq!(
+        after_rp["max_context_tokens"], rp_ctx_before,
+        "max_context_tokens 不得污染 roleplay 扁平值"
+    );
+
+    // 卫生复位
+    let (status, _) = send_json(
+        app,
+        "PUT",
+        "/api/settings?mode=roleplay",
+        json!({
+            "llm_request_log": rp_log_before,
+            "memory_inject_limit": rp_mem_before,
+            "compaction_mode": rp_compaction_before,
+            "max_context_tokens": rp_ctx_before
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send_json(
+        app,
+        "PUT",
+        "/api/settings?mode=task",
+        json!({ "max_context_tokens": task_ctx_before }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}

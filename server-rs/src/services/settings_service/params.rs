@@ -46,6 +46,14 @@ pub use crate::models::tool_policy::McpServerConfig;
 /// 它们的运行期消费点都读**全局设置快照**(非 `for_mode`),模式覆盖永不生效,
 /// 写覆盖层是静默死写;UI 也改为「全局设置,两模式共用」呈现。
 ///
+/// **RTSPLIT-R2 档二(2026-12-12)**:继续移除 21 个任务侧零消费覆盖字段
+/// (`mvu_vars_position` / `reflect_*` / `preset_tail_*` / `bypass_mode` /
+/// `max_tool_rounds` / `render_html` / `compaction_*` / `llm_request_log` /
+/// `memory_*` / `worldbook_sync_*` / `skill_progressive_disclosure`),统一改为
+/// 扁平直写;旧 `settings.json` 的 `"task"` 块残留键由 serde 静默忽略、再保存自动清理。
+/// `max_context_tokens` 已被任务引擎 4 处 `task_input_token_budget` 经 `for_mode(Task)`
+/// 真实消费,与 `max_flow_call_*` / `default_node_max_context` 一并保留。
+///
 /// **例外(TM-GEN-1 / TM-SET-1)**:`default_temperature` / `default_top_p` /
 /// `default_max_tokens` 的 `None` 不是纯沿用——合并时取任务向缺省(见
 /// [`TASK_DEFAULT_TEMPERATURE`] 一组常量),`default_max_tokens` 只抬不压;
@@ -58,33 +66,18 @@ pub struct ModeSettings {
     pub default_top_p: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_max_tokens: Option<u32>,
+    /// 任务侧上下文窗口上限(被 task_engine 4 处 `task_input_token_budget` 消费)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_context_tokens: Option<u32>,
     /// task 覆盖层的 Agent 系统提示词(类型化为 TaskPromptConfig,与 roleplay 扁平值类型隔离)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_system_prompt: Option<TaskPromptConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mvu_vars_position: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reflect_prompt: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset_tail_prompt: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset_tail_role: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reflect_advice_prompt: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reflect_advice_role: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bypass_mode: Option<bool>,
     /// task 覆盖层的任务工具策略
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_tool_policy: Option<String>,
     /// task 覆盖层的任务工具白名单
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_tool_allowlist: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tool_rounds: Option<u32>,
     /// task 覆盖层的流程动态调用深度上限(A 批 A3;None 沿用扁平值)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_flow_call_depth: Option<u32>,
@@ -94,41 +87,6 @@ pub struct ModeSettings {
     /// task 覆盖层的「节点默认上下文上限」(A 批 A4;None 沿用扁平值,0 = 不裁剪)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_node_max_context: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub render_html: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compaction_mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compaction_threshold: Option<f32>,
-    /// 压缩后保留的最近消息条数(缓存感知管线,默认 4)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compaction_keep_recent: Option<u32>,
-    /// snip 零成本裁剪的消息长度阈值(字节;0 = 禁用 snip,默认 8192)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compaction_snip_bytes: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub llm_request_log: Option<bool>,
-    /// 跨会话记忆蒸馏开关(落地项 2;默认关闭)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_distill_enabled: Option<bool>,
-    /// 记忆槽注入条数上限(0 = 关闭注入;默认 8,钳 0..=50)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_inject_limit: Option<u32>,
-    /// 记忆槽字符预算(通道 1+2 合计,默认 2000;0 = 不限制,钳 0..=20000)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_inject_char_budget: Option<u32>,
-    /// 每角色记忆容量上限(默认 200;0 = 不淘汰,钳 0..=10000)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_max_entries: Option<u32>,
-    /// 剧情推演词条同步·角色档开关(RPFLOW-2;默认 true = 开启)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worldbook_sync_character_enabled: Option<bool>,
-    /// 剧情推演词条同步·全局档开关(RPFLOW-2;默认 false = 关闭)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worldbook_sync_global_enabled: Option<bool>,
-    /// 技能渐进披露开关(落地项 3;默认 true)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skill_progressive_disclosure: Option<bool>,
     // MCP 的 mcp_enabled / mcp_servers **不提供模式覆盖层**（PLGM 3.4 / DC-2 / 展望 CFG-2
     // 收口,2026-10-07 删除）:MCP 是进程级全局能力,装配与 restart 端点读的都是扁平权威值,
     // 覆盖层只会制造「看似可配、实际无效」的双事实源。原两字段与 `for_mode` 合并点已移除。
@@ -910,35 +868,11 @@ impl RuntimeSettings {
                 default_task_agent_prompt()
             }),
         };
-        if let Some(v) = &ov.mvu_vars_position {
-            out.mvu_vars_position = v.clone();
-        }
-        if let Some(v) = &ov.reflect_prompt {
-            out.reflect_prompt = v.clone();
-        }
-        if let Some(v) = &ov.preset_tail_prompt {
-            out.preset_tail_prompt = v.clone();
-        }
-        if let Some(v) = &ov.preset_tail_role {
-            out.preset_tail_role = v.clone();
-        }
-        if let Some(v) = &ov.reflect_advice_prompt {
-            out.reflect_advice_prompt = v.clone();
-        }
-        if let Some(v) = &ov.reflect_advice_role {
-            out.reflect_advice_role = v.clone();
-        }
-        if let Some(v) = ov.bypass_mode {
-            out.bypass_mode = v;
-        }
         if let Some(v) = &ov.task_tool_policy {
             out.task_tool_policy = v.clone();
         }
         if let Some(v) = &ov.task_tool_allowlist {
             out.task_tool_allowlist = v.clone();
-        }
-        if let Some(v) = ov.max_tool_rounds {
-            out.max_tool_rounds = v;
         }
         if let Some(v) = ov.max_flow_call_depth {
             out.max_flow_call_depth = v;
@@ -948,45 +882,6 @@ impl RuntimeSettings {
         }
         if let Some(v) = ov.default_node_max_context {
             out.default_node_max_context = v;
-        }
-        if let Some(v) = ov.render_html {
-            out.render_html = v;
-        }
-        if let Some(v) = &ov.compaction_mode {
-            out.compaction_mode = v.clone();
-        }
-        if let Some(v) = ov.compaction_threshold {
-            out.compaction_threshold = v;
-        }
-        if let Some(v) = ov.compaction_keep_recent {
-            out.compaction_keep_recent = v;
-        }
-        if let Some(v) = ov.compaction_snip_bytes {
-            out.compaction_snip_bytes = v;
-        }
-        if let Some(v) = ov.llm_request_log {
-            out.llm_request_log = v;
-        }
-        if let Some(v) = ov.memory_distill_enabled {
-            out.memory_distill_enabled = v;
-        }
-        if let Some(v) = ov.worldbook_sync_character_enabled {
-            out.worldbook_sync_character_enabled = v;
-        }
-        if let Some(v) = ov.worldbook_sync_global_enabled {
-            out.worldbook_sync_global_enabled = v;
-        }
-        if let Some(v) = ov.memory_inject_limit {
-            out.memory_inject_limit = v;
-        }
-        if let Some(v) = ov.memory_inject_char_budget {
-            out.memory_inject_char_budget = v;
-        }
-        if let Some(v) = ov.memory_max_entries {
-            out.memory_max_entries = v;
-        }
-        if let Some(v) = ov.skill_progressive_disclosure {
-            out.skill_progressive_disclosure = v;
         }
         if let Some(v) = &ov.task_default_connection_id {
             out.task_default_connection_id = v.clone();

@@ -63,9 +63,9 @@ pub(super) fn apply(
     if let Some(v) = &body.task_tool_allowlist {
         apply_mode!(s, is_task, task_tool_allowlist, v.clone());
     }
-    // 技能渐进披露开关(落地项 3)
+    // 技能渐进披露开关(落地项 3;RTSPLIT-R2 档二:仅聊天侧直读全局快照,直写扁平)
     if let Some(v) = body.skill_progressive_disclosure {
-        apply_mode!(s, is_task, skill_progressive_disclosure, v);
+        s.skill_progressive_disclosure = v;
     }
     // 回退快照开关(批次 6.1)。TM-SET-3:直写扁平(全局字段)——UndoService
     // 直接读基础值,模式覆盖永不生效。

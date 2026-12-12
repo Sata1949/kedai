@@ -47,8 +47,8 @@ fn roleplay_patch_writes_flat_fields() {
     assert!(!s.undo_enabled);
     // roleplay 写入不得在 task 覆盖层留下影子值
     assert!(s.task.default_temperature.is_none());
-    assert!(s.task.max_tool_rounds.is_none());
-    assert!(s.task.memory_inject_limit.is_none());
+    assert!(s.task.max_context_tokens.is_none());
+    assert!(s.task.task_tool_policy.is_none());
 }
 
 #[test]
@@ -241,4 +241,76 @@ fn task_default_connection_must_exist_and_be_enabled() {
     )
     .expect_err("已停用的连接应被拒绝");
     assert_eq!(disabled.field, "task_default_connection_id");
+}
+
+/// RTSPLIT-R2 档二:已从 ModeSettings 移除的 21 个字段在 task 模式下必须直写扁平，
+/// 不得在 s.task 制造静默死写；`max_context_tokens` 仍被任务侧消费，保持覆盖语义。
+#[test]
+fn rtsplit_r2_task_patch_writes_zero_consumption_fields_flat() {
+    let mut s = settings();
+    let flat_ctx_before = s.max_context_tokens;
+
+    apply(
+        &mut s,
+        &body(json!({
+            "mvu_vars_position": "user_tail",
+            "reflect_prompt": "DIRECT-REFLECT",
+            "preset_tail_prompt": "DIRECT-TAIL",
+            "preset_tail_role": "assistant",
+            "reflect_advice_prompt": "DIRECT-ADVICE",
+            "reflect_advice_role": "assistant",
+            "max_tool_rounds": 15,
+            "render_html": true,
+            "compaction_mode": "manual",
+            "compaction_threshold": 0.7,
+            "compaction_keep_recent": 8,
+            "compaction_snip_bytes": 4096,
+            "llm_request_log": true,
+            "memory_distill_enabled": true,
+            "memory_inject_limit": 12,
+            "memory_inject_char_budget": 3500,
+            "memory_max_entries": 350,
+            "worldbook_sync_character_enabled": false,
+            "worldbook_sync_global_enabled": true,
+            "skill_progressive_disclosure": false
+        })),
+        AppMode::Task,
+    )
+    .expect("合法 patch 应通过");
+
+    assert_eq!(s.mvu_vars_position, "user_tail");
+    assert_eq!(s.reflect_prompt, "DIRECT-REFLECT");
+    assert_eq!(s.preset_tail_prompt, "DIRECT-TAIL");
+    assert_eq!(s.preset_tail_role, "assistant");
+    assert_eq!(s.reflect_advice_prompt, "DIRECT-ADVICE");
+    assert_eq!(s.reflect_advice_role, "assistant");
+    assert_eq!(s.max_tool_rounds, 15);
+    assert!(s.render_html);
+    assert_eq!(s.compaction_mode, "manual");
+    assert!((s.compaction_threshold - 0.7).abs() < 1e-6);
+    assert_eq!(s.compaction_keep_recent, 8);
+    assert_eq!(s.compaction_snip_bytes, 4096);
+    assert!(s.llm_request_log);
+    assert!(s.memory_distill_enabled);
+    assert_eq!(s.memory_inject_limit, 12);
+    assert_eq!(s.memory_inject_char_budget, 3500);
+    assert_eq!(s.memory_max_entries, 350);
+    assert!(!s.worldbook_sync_character_enabled);
+    assert!(s.worldbook_sync_global_enabled);
+    assert!(!s.skill_progressive_disclosure);
+    assert_eq!(
+        serde_json::to_value(&s.task).unwrap(),
+        json!({}),
+        "已移出 ModeSettings 的字段不得向 task 覆盖层写死值"
+    );
+
+    // 保留项：max_context_tokens 仍在 ModeSettings，task 写入不污染扁平值
+    apply(
+        &mut s,
+        &body(json!({ "max_context_tokens": 262_144 })),
+        AppMode::Task,
+    )
+    .expect("max_context_tokens 应合法");
+    assert_eq!(s.task.max_context_tokens, Some(262_144));
+    assert_eq!(s.max_context_tokens, flat_ctx_before);
 }

@@ -38,6 +38,7 @@ pub(super) fn apply(
         };
         s.search_endpoint = endpoint;
     }
+    // 以下聊天专属字段(RTSPLIT-R2 档二):任务侧零消费,统一直写扁平(不再写入死覆盖层)
     // mvu 变量注入位置:仅接受 system / user_tail
     if let Some(v) = &body.mvu_vars_position {
         let t = v.trim().to_string();
@@ -47,15 +48,15 @@ pub(super) fn apply(
                 "mvu_vars_position 仅支持 system / user_tail",
             ));
         }
-        apply_mode!(s, is_task, mvu_vars_position, t);
+        s.mvu_vars_position = t;
     }
     // 反思提示词:允许清空(空 = 回退机械规则检查)
     if let Some(v) = &body.reflect_prompt {
-        apply_mode!(s, is_task, reflect_prompt, v.clone());
+        s.reflect_prompt = v.clone();
     }
     // 预设尾部提示词:允许清空(空 = 禁用位置0 预设尾部)
     if let Some(v) = &body.preset_tail_prompt {
-        apply_mode!(s, is_task, preset_tail_prompt, v.clone());
+        s.preset_tail_prompt = v.clone();
     }
     // 预设尾部注入角色:仅接受 user / assistant
     if let Some(v) = &body.preset_tail_role {
@@ -66,11 +67,11 @@ pub(super) fn apply(
                 "preset_tail_role 仅支持 user / assistant",
             ));
         }
-        apply_mode!(s, is_task, preset_tail_role, t);
+        s.preset_tail_role = t;
     }
     // 反思失败建议提示词:允许清空(空 = 禁用)
     if let Some(v) = &body.reflect_advice_prompt {
-        apply_mode!(s, is_task, reflect_advice_prompt, v.clone());
+        s.reflect_advice_prompt = v.clone();
     }
     // 反思建议注入角色:仅接受 user / assistant
     if let Some(v) = &body.reflect_advice_role {
@@ -81,9 +82,9 @@ pub(super) fn apply(
                 "reflect_advice_role 仅支持 user / assistant",
             ));
         }
-        apply_mode!(s, is_task, reflect_advice_role, t);
+        s.reflect_advice_role = t;
     }
-    // 工具循环轮次上限:仅接受 1..=200(防止误填 0 或超大值打爆模型请求)
+    // 聊天 AGENT 工具循环轮次上限:仅接受 1..=200(任务侧不消费本字段,直写扁平)
     if let Some(v) = body.max_tool_rounds {
         if !(1..=200).contains(&v) {
             return Err(PatchError::new(
@@ -91,7 +92,7 @@ pub(super) fn apply(
                 "max_tool_rounds 必须在 1..=200",
             ));
         }
-        apply_mode!(s, is_task, max_tool_rounds, v);
+        s.max_tool_rounds = v;
     }
     // 流程调用闸(A 批 A3):动态调用深度与每任务调用次数。
     // 上限刻意保守——两条都是**成本**闸,调大等于允许更长的模型自主链。
