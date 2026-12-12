@@ -164,6 +164,40 @@ describe('档位切换条(UIFIX-8 起独立挂载于常驻表头)', () => {
     const wrapper = mount(TaskTranscriptModes);
     expect(wrapper.find('.sv-transcript-badge').text()).toBe('思考 1 · 工具 2 · bash 1');
   });
+
+  it('TMSHOW-L2/L3:未覆盖时隐藏「跟随默认」且标注跟随默认;覆盖后出现按钮与覆盖标识,点击后恢复跟随默认', async () => {
+    const detail = makeDetail({}, { id: 't-override' });
+    const store = seed(detail, [traceRow(1)], null);
+    store.setDefaultTaskTranscriptMode('condensed');
+    const wrapper = mount(TaskTranscriptModes);
+
+    // 未覆盖态:无「跟随默认」按钮,分段控件不带 overridden 类,激活项 title 注明跟随默认
+    expect(wrapper.find('.sv-transcript-reset').exists()).toBe(false);
+    expect(wrapper.find('.sv-transcript-modes').classes()).not.toContain('overridden');
+    expect(wrapper.find('.sv-transcript-mode.active').attributes('title')).toContain('跟随默认');
+
+    // 点击切换到「步骤」→ 进入本任务覆盖态:出现「跟随默认」按钮、overridden 类与覆盖 title
+    await wrapper.findAll('.sv-transcript-mode')[0].trigger('click');
+    expect(store.taskTranscriptOverride).toBe('legacy');
+    expect(memStorage.get('kedai.task-transcript-mode.v1.t-override')).toBe('legacy');
+    expect(wrapper.find('.sv-transcript-modes').classes()).toContain('overridden');
+    expect(wrapper.find('.sv-transcript-mode.active').attributes('title')).toContain('本任务已单独覆盖');
+    const resetBtn = wrapper.find('.sv-transcript-reset');
+    expect(resetBtn.exists()).toBe(true);
+    expect(resetBtn.text()).toBe('跟随默认');
+
+    // 点击「跟随默认」→ 清除内存与 localStorage 覆盖键,立刻切回默认档(压缩),后续改默认档也自动跟随
+    await resetBtn.trigger('click');
+    expect(store.taskTranscriptOverride).toBeNull();
+    expect(memStorage.has('kedai.task-transcript-mode.v1.t-override')).toBe(false);
+    expect(wrapper.find('.sv-transcript-reset').exists()).toBe(false);
+    expect(wrapper.find('.sv-transcript-mode.active').text()).toBe('压缩');
+
+    store.setDefaultTaskTranscriptMode('full');
+    await nextTick();
+    expect(wrapper.find('.sv-transcript-mode.active').text()).toBe('全消息');
+    wrapper.unmount();
+  });
 });
 
 describe('档 2 full:扁平时间线', () => {

@@ -32,6 +32,16 @@ const requestedMode = computed<TranscriptMode>(() =>
   requestedTranscriptMode(taskTranscriptOverride.value, taskTranscriptMode.value),
 );
 
+/** 本任务是否处于单任务覆盖态（TMSHOW-L2/L3：null = 跟随设置页默认） */
+const isOverridden = computed(() => taskTranscriptOverride.value !== null);
+
+/** 按钮提示文案：激活项注明来源（本任务覆盖 vs 跟随默认） */
+function modeTitle(m: TranscriptMode): string {
+  const base = TRANSCRIPT_MODE_TITLES[m];
+  if (requestedMode.value !== m) return base;
+  return isOverridden.value ? `${base}（本任务已单独覆盖）` : `${base}（跟随默认）`;
+}
+
 /** 全量角标（一行总览：思考 N · 工具 N · bash N） */
 const totalBadge = computed(() => formatTraceCounts(countTrace(taskTrace.value)));
 
@@ -39,11 +49,21 @@ const totalBadge = computed(() => formatTraceCounts(countTrace(taskTrace.value))
 function pickMode(next: TranscriptMode): void {
   store.setTaskTranscriptMode(next);
 }
+
+/** 恢复跟随设置页默认档（TMSHOW-L2：删单任务覆盖键并清内存态） */
+function resetToDefault(): void {
+  store.setTaskTranscriptMode(null);
+}
 </script>
 
 <template>
   <div class="sv-transcript-bar">
-    <div class="sv-transcript-modes" role="group" aria-label="执行过程显示档位">
+    <div
+      class="sv-transcript-modes"
+      :class="{ overridden: isOverridden }"
+      role="group"
+      aria-label="执行过程显示档位"
+    >
       <button
         v-for="m in TRANSCRIPT_MODES"
         :key="m"
@@ -51,12 +71,21 @@ function pickMode(next: TranscriptMode): void {
         class="sv-transcript-mode"
         :class="{ active: requestedMode === m }"
         :aria-pressed="requestedMode === m"
-        :title="TRANSCRIPT_MODE_TITLES[m]"
+        :title="modeTitle(m)"
         @click="pickMode(m)"
       >
         {{ TRANSCRIPT_MODE_LABELS[m] }}
       </button>
     </div>
+    <button
+      v-if="isOverridden"
+      type="button"
+      class="sv-transcript-reset"
+      :title="`当前仅本任务覆盖为「${TRANSCRIPT_MODE_LABELS[requestedMode]}」，点击恢复跟随设置页默认（${TRANSCRIPT_MODE_LABELS[taskTranscriptMode]}）`"
+      @click="resetToDefault"
+    >
+      跟随默认
+    </button>
     <span v-if="totalBadge" class="sv-transcript-badge">{{ totalBadge }}</span>
   </div>
 </template>
@@ -74,6 +103,7 @@ function pickMode(next: TranscriptMode): void {
   gap: var(--space-2);
 }
 .sv-transcript-mode {
+  position: relative;
   min-height: var(--control-h-sm);
   padding: var(--space-1) var(--space-2);
   border: 0;
@@ -87,8 +117,37 @@ function pickMode(next: TranscriptMode): void {
 }
 .sv-transcript-mode:hover { background: var(--sv-pink-light); }
 .sv-transcript-mode.active { border-bottom-color: var(--sv-accent); color: var(--sv-ink); font-weight: 650; }
+/* TMSHOW-L3：本任务已单独覆盖时，在激活档位右上角缀 5px 原色圆点区分「覆盖中」与「跟随默认」 */
+.sv-transcript-modes.overridden .sv-transcript-mode.active::after {
+  content: '';
+  position: absolute;
+  top: var(--space-1);
+  right: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sv-accent);
+}
+.sv-transcript-reset {
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--sv-line);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--sv-ink-dim);
+  font: 500 var(--text-xs)/var(--lh-ui) var(--font-reading-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.sv-transcript-reset:hover {
+  background: var(--sv-pink-light);
+  border-color: var(--sv-accent);
+  color: var(--sv-ink);
+}
 @media (max-width: 767px) {
   .sv-transcript-mode { min-width: 44px; min-height: 44px; }
+  .sv-transcript-reset { min-height: 44px; }
 }
 .sv-transcript-badge {
   margin-left: auto;
