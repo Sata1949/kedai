@@ -83,6 +83,9 @@ export interface AgentFlowStep {
   max_retries?: number | null;
 }
 
+/** 流程适用模式(RTSPLIT-R1):双模式通用 / 仅角色扮演 / 仅任务模式 */
+export type FlowModeScope = 'all' | 'roleplay' | 'task';
+
 /** 自定义执行流程配置(单个流程,data/agent_flows.json 流程库中的一项) */
 export interface AgentFlowConfig {
   /** 流程 id(库内唯一;空 = 新建,由后端分配) */
@@ -100,6 +103,11 @@ export interface AgentFlowConfig {
    * 后端空值**省略序列化**(保 flow_fingerprint 逐字节不变),故本字段可缺省。
    */
   folder?: string;
+  /**
+   * 适用模式(RTSPLIT-R1):缺省/空串/'all'=双模式通用;'roleplay'=仅角色扮演/聊天;'task'=仅任务模式。
+   * 后端默认/空值**省略序列化**(保 flow_fingerprint 逐字节不变),故本字段可缺省。
+   */
+  mode_scope?: FlowModeScope | '';
 }
 
 /** 流程库(全局):当前选中的流程 + 全部流程 */

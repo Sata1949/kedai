@@ -20,7 +20,9 @@ import { useAppStore } from '../store';
 import { FLOW_MODE_OPTION_LABELS, FLOW_MODE_ORDER } from '../api/labels';
 import type { TaskFlowMode } from '../api/labels';
 import {
+  filterFlowsForMode,
   flowCandidates,
+  resolveFlowForMode,
   staleMembers,
   usableCandidates,
   type FlowCandidate,
@@ -33,11 +35,11 @@ const { taskRunMode, taskFlowId, taskFlowMode, taskFlowIds, agentFlowLibrary } =
 /** 仅自定义流程模式需要选流程(其余模式下后端会拒绝 flow_id / flow_ids) */
 const visible = computed(() => taskRunMode.value === 'custom');
 
-/** 库内流程(未加载 = 空数组,只显示「跟随当前流程」) */
-const flows = computed(() => agentFlowLibrary.value?.flows ?? []);
+/** 库内适用于任务模式的流程(RTSPLIT-R1:过滤纯 roleplay 流程;未加载 = 空数组) */
+const flows = computed(() => filterFlowsForMode(agentFlowLibrary.value?.flows ?? [], 'task'));
 
 /**
- * 持久化的绑定在库里找不到(流程被删 / 库还没加载完)→ 保留一条占位项,
+ * 持久化的绑定在库里找不到(流程被删 / 仅限角色扮演 / 库还没加载完)→ 保留一条占位项,
  * 让 v-model 的值仍然可渲染,避免静默改绑到第一个流程。
  * 库加载完若命中,占位项自动消失(computed 依赖 agentFlowLibrary)。
  */
@@ -48,11 +50,13 @@ const staleId = computed(() => {
 });
 
 /**
- * 根流程 id:显式绑定优先,否则「跟随当前流程」= 库里的当前流程。
- * 运行期根流程由后端解析(未绑定任务跟随当时的当前流程),这里只是给 UI 一个
- * 「哪个不能被勾选」的展示口径——与后端「可调用集扣除根流程」同源。
+ * 根流程 id:显式绑定优先,否则「跟随当前流程」= 按任务模式解析后的有效流程。
+ * 运行期根流程由后端 `current_task_snapshot` 解析,这里与其保持同源——
+ * 避免全局 current_flow_id 指向 roleplay 流程时对比名单错误放开实际任务根流程。
  */
-const rootId = computed(() => taskFlowId.value || agentFlowLibrary.value?.current_flow_id || '');
+const rootId = computed(
+  () => taskFlowId.value || resolveFlowForMode(agentFlowLibrary.value, 'task')?.id || '',
+);
 
 /** 勾选行:启用的库内流程(根流程禁用)+ 已失效的持久化项(可取消勾选)。
  *  判定与任务改绑的入选区**共用同一实现**(utils/flowCandidates),不各写一份 */

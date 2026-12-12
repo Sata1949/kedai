@@ -214,39 +214,18 @@ pub async fn send(
             state.settings_snapshot().vision_screenshot_enabled,
         );
     }
-    // 自定义流程(custom 模式):校验启用与合法性,步骤快照随请求传入引擎
+    // 自定义流程(custom 模式):校验适用模式(RTSPLIT-R1)、启用与合法性,步骤快照随请求传入引擎
     let mut flow_steps: Vec<PlanStep> = Vec::new();
     if mode == "custom" {
-        let flow = match state.flow.lock().unwrap_or_else(|e| e.into_inner()).get() {
-            Some(f) => f.clone(),
-            // 流程库为空或未选中(仅删除全部流程后出现)
-            None => {
-                return err_status(
-                    "未选择执行流程:请先在设置中新建或选择一个 Agent 执行流程",
-                    StatusCode::BAD_REQUEST,
-                );
-            }
+        let guard = state.flow.lock().unwrap_or_else(|e| e.into_inner());
+        let flow = match guard.resolve_roleplay_flow() {
+            Ok(f) => f.clone(),
+            Err(e) => return err_status(e, StatusCode::BAD_REQUEST),
         };
-        if !flow.enabled || flow.steps.is_empty() {
-            return err_status(
-                "自定义模式需要先在设置中启用并保存执行流程",
-                StatusCode::BAD_REQUEST,
-            );
-        }
-        if let Err(e) = state
-            .flow
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .validate(&flow)
-        {
+        if let Err(e) = guard.validate(&flow) {
             return err_status(format!("执行流程配置无效:{e}"), StatusCode::BAD_REQUEST);
         }
-        flow_steps = match state
-            .flow
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .chat_flow_steps(&flow)
-        {
+        flow_steps = match guard.chat_flow_steps(&flow) {
             Ok(steps) => steps,
             Err(e) => {
                 return err_status(format!("执行流程配置无效:{e}"), StatusCode::BAD_REQUEST);

@@ -593,4 +593,73 @@ describe('AgentFlowSection 流程搬运', () => {
   });
 });
 
+describe('AgentFlowSection 双模式流程作用域(RTSPLIT-R1)', () => {
+  const scopedFlows = (): AgentFlowConfig[] => [
+    { ...sampleFlow(), id: 'builtin-coordination', name: '文学创作协调流程', mode_scope: 'roleplay' },
+    { ...sampleFlow(), id: 'builtin-task-general', name: '通用任务执行流程', mode_scope: 'task' },
+    { ...sampleFlow(), id: 'builtin-research-demo', name: '多路调研示范流程' },
+  ];
+
+  it('角色扮演模式下隐藏纯 task 流程;任务模式下隐藏纯 roleplay 流程,并自动切到本模式可用草稿', async () => {
+    const { useTaskStore } = await import('../../stores/task');
+    mockFetchLibrary([], scopedFlows());
+    const wrapper = mount(AgentFlowSection);
+    await flushPromises();
+
+    // 默认 roleplay 模式:不出现「通用任务执行流程」
+    const rpOptions = wrapper.findAll('select').at(0)!.findAll('option').map((o) => o.text());
+    expect(rpOptions.some((t) => t.includes('文学创作协调流程'))).toBe(true);
+    expect(rpOptions.some((t) => t.includes('多路调研示范流程'))).toBe(true);
+    expect(rpOptions.some((t) => t.includes('通用任务执行流程'))).toBe(false);
+
+    // 切到 task 模式:不出现「文学创作协调流程」,且当前编辑草稿自动定位到「通用任务执行流程」
+    useTaskStore().appMode = 'task';
+    await flushPromises();
+    const taskOptions = wrapper.findAll('select').at(0)!.findAll('option').map((o) => o.text());
+    expect(taskOptions.some((t) => t.includes('通用任务执行流程'))).toBe(true);
+    expect(taskOptions.some((t) => t.includes('多路调研示范流程'))).toBe(true);
+    expect(taskOptions.some((t) => t.includes('文学创作协调流程'))).toBe(false);
+    expect((wrapper.find('input[placeholder="流程名称(保存时生效)"]').element as HTMLInputElement).value).toBe(
+      '通用任务执行流程',
+    );
+  });
+
+  it('可在设置页修改适用模式并随保存请求落盘', async () => {
+    const lib = scopedFlows();
+    const puts: Array<{ config: AgentFlowConfig }> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/bootstrap')) return new Response(JSON.stringify({ token: 't' }), { status: 200 });
+      if (url.includes('/api/connections')) return new Response(JSON.stringify({ ok: true, connections: [] }), { status: 200 });
+      if (url.includes('/api/agent-flows') && init?.method === 'PUT' && typeof init.body === 'string') {
+        const body = JSON.parse(init.body) as { config: AgentFlowConfig };
+        puts.push(body);
+        const saved = body.config;
+        const next = lib.map((f) => (f.id === saved.id ? saved : f));
+        return new Response(
+          JSON.stringify({ ok: true, library: { current_flow_id: saved.id ?? null, flows: next }, config: saved }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/agent-flows')) {
+        return new Response(
+          JSON.stringify({ ok: true, library: { current_flow_id: 'builtin-research-demo', flows: lib }, config: null }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const wrapper = mount(AgentFlowSection);
+    await flushPromises();
+    const scopeSelect = wrapper.find('select[aria-label="适用模式"]');
+    expect(scopeSelect.exists()).toBe(true);
+    await scopeSelect.setValue('roleplay');
+    await wrapper.findAll('button').find((b) => b.text().includes('保存执行流程'))?.trigger('click');
+    await flushPromises();
+    expect(puts).toHaveLength(1);
+    expect(puts[0].config.mode_scope).toBe('roleplay');
+  });
+});
+
 

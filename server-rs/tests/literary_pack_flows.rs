@@ -63,20 +63,28 @@ const LIT_IDS: [&str; 4] = [
 async fn literary_pack_flows_follow_either_switch() {
     let app = test_app();
 
-    // ① 两侧都关(默认):内置协调 + 内置示范,文学流程一条都不在
+    // ① 两侧都关(默认):内置协调 + 内置任务通用 + 内置示范,文学流程一条都不在
     assert_eq!(
         flow_ids(app).await,
-        vec!["builtin-coordination", "builtin-research-demo"],
-        "关包时内置集 = 协调 + 示范两条"
+        vec![
+            "builtin-coordination",
+            "builtin-task-general",
+            "builtin-research-demo"
+        ],
+        "关包时内置集 = 协调 + 任务通用 + 示范三条"
     );
 
     // 记下既有条目与库文件形态(后面比对「逐字不变」)
     let (_, before) = send_json(app, "GET", "/api/agent-flows", json!({})).await;
     let builtin_before = before["library"]["flows"][0].clone();
 
-    // ② **只开角色扮演侧** → 立刻 2+4 条:OR 语义(任务侧仍关)
+    // ② **只开角色扮演侧** → 立刻 3+4 条:OR 语义(任务侧仍关)
     set_roleplay_bundle(app, true).await;
-    let mut expect = vec!["builtin-coordination", "builtin-research-demo"];
+    let mut expect = vec![
+        "builtin-coordination",
+        "builtin-task-general",
+        "builtin-research-demo",
+    ];
     expect.extend(LIT_IDS);
     assert_eq!(
         flow_ids(app).await,
@@ -97,11 +105,11 @@ async fn literary_pack_flows_follow_either_switch() {
 
     // ④ 幂等:重复开包不重复注入
     set_roleplay_bundle(app, true).await;
-    assert_eq!(flow_ids(app).await.len(), 6, "重复开包不得重复注入");
+    assert_eq!(flow_ids(app).await.len(), 7, "重复开包不得重复注入");
 
     // ⑤ 关掉角色扮演侧 → 不回收已注入副本(既定边界,同 Q2=(a) 裁定)
     set_roleplay_bundle(app, false).await;
-    assert_eq!(flow_ids(app).await.len(), 6, "关包不回收已注入的副本");
+    assert_eq!(flow_ids(app).await.len(), 7, "关包不回收已注入的副本");
 
     // ⑥ 用户删过的不复活:删掉一条 → 只开**任务侧**也不得把它加回来
     let (status, del) = send_json(
@@ -114,7 +122,7 @@ async fn literary_pack_flows_follow_either_switch() {
     assert_eq!(status, StatusCode::OK, "删除包流程失败: {del}");
     set_task_bundle(app, true).await;
     let ids = flow_ids(app).await;
-    assert_eq!(ids.len(), 5, "用户删过的包流程不得复活: {ids:?}");
+    assert_eq!(ids.len(), 6, "用户删过的包流程不得复活: {ids:?}");
     assert!(!ids.iter().any(|i| i == "builtin-lit-voice"));
 
     // ⑦ 可导出:注入进库后就是普通流程,导出闭包应带上其余三条

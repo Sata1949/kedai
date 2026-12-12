@@ -45,35 +45,22 @@ pub async fn plan(State(state): State<Arc<AppState>>, Json(body): Json<PlanBody>
         "fast"
     };
     let plan = if mode == "custom" {
-        // 自定义流程:从设置读取当前选中流程生成计划(未选择/未启用/非法 → 400)
-        let flow = match state.flow.lock().unwrap_or_else(|e| e.into_inner()).get() {
-            Some(f) => f.clone(),
-            None => {
-                return validation("未选择执行流程:请先在设置中新建或选择一个 Agent 执行流程");
-            }
+        // 自定义流程:经 resolve_roleplay_flow 解析角色扮演可用流程(未选择/未启用/仅限任务模式 → 400)
+        let guard = state.flow.lock().unwrap_or_else(|e| e.into_inner());
+        let flow = match guard.resolve_roleplay_flow() {
+            Ok(f) => f.clone(),
+            Err(e) => return validation(e),
         };
-        if !flow.enabled {
-            return validation("自定义模式需要先在设置中启用并保存执行流程");
-        }
-        if let Err(e) = state
-            .flow
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .validate(&flow)
-        {
+        if let Err(e) = guard.validate(&flow) {
             return validation(e);
         }
         // 预览 plan 与实际执行同一出口(chat_flow_steps):启用步骤 + 子流程展开,
         // 否则预览看不到子图节点、与实际执行的 plan 不一致
-        let steps = match state
-            .flow
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .chat_flow_steps(&flow)
-        {
+        let steps = match guard.chat_flow_steps(&flow) {
             Ok(steps) => steps,
             Err(e) => return validation(e),
         };
+        drop(guard);
         match make_custom_plan(&steps) {
             Ok(p) => p,
             Err(e) => {

@@ -173,6 +173,25 @@ describe('C-2A 任务面板拆分', () => {
     expect(wrapper.find('.sv-task-flow-bind').exists()).toBe(false);
   });
 
+  it('TaskFlowBindPanel:RTSPLIT-R1 改绑面板隐藏纯 roleplay 流程,保留 task 与通用流程', async () => {
+    const detail = makeDetail({}, { task_mode: 'custom', status: 'done' });
+    const store = seed(detail);
+    store.agentFlowLibrary = {
+      current_flow_id: 'builtin-coordination',
+      flows: [
+        { id: 'builtin-coordination', name: '文学创作协调流程', enabled: true, steps: [], mode_scope: 'roleplay' },
+        { id: 'builtin-task-general', name: '通用任务执行流程', enabled: true, steps: [], mode_scope: 'task' },
+        { id: 'builtin-research-demo', name: '多路调研示范流程', enabled: true, steps: [] },
+      ],
+    };
+    const wrapper = mount(TaskFlowBindPanel, { props: { detail } });
+    await wrapper.find('button[title^="改绑本任务执行的流程"]').trigger('click');
+    const panelText = wrapper.find('.sv-task-flow-bind-panel').text();
+    expect(panelText).not.toContain('文学创作协调流程');
+    expect(panelText).toContain('通用任务执行流程');
+    expect(panelText).toContain('多路调研示范流程');
+  });
+
   it('TaskApprovalPanel:planned 态渲染批准区,批准调用 store.approveTask', async () => {
     const plan: TaskStep[] = [{ name: '第一步', goal: '做调研', status: 'pending', result: '' }];
     const detail = makeDetail({}, { task_mode: 'plan', status: 'planned', plan });

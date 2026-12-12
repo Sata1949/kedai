@@ -2,11 +2,17 @@
 // IMPHUB 步骤 C:导入流程与「导出全部流程」收编「综合导入 / 导出」窗口——本 composable
 // 只保留编辑与单流程导出;归一/报告等纯函数迁入 utils/importBundle(此处 re-export,
 // 既有测试与调用方零改动)。
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useAppStore } from '../store';
 import * as api from '../api';
 import { downloadBlob } from '../exportFile';
 import { askConfirm } from './useFeedback';
+import {
+  filterFlowsForMode,
+  flowAllowsMode,
+  normalizeFlowModeScope,
+  resolveFlowForMode,
+} from '../utils/flowCandidates';
 import {
   cleanStepsTools,
   normalizeStepAction,
@@ -60,23 +66,48 @@ export function useAgentFlow() {
   const flowId = ref<string | null>(null);
   const flowName = ref('');
   const flowDesc = ref('');
+  /** 当前草稿的适用模式(RTSPLIT-R1:'all' | 'roleplay' | 'task') */
+  const flowModeScope = ref<api.FlowModeScope>('all');
 
-  /** 流程库全部流程(选择器选项) */
+  /** 流程库全部流程(子流程摘要查找与引用解析用全库) */
   const flowLibFlows = computed(() => store.agentFlowLibrary?.flows ?? []);
+  /** 当前顶层模式下可见的流程列表(RTSPLIT-R1:角色扮演不出现纯 task,任务模式不出现纯 roleplay) */
+  const flowVisibleFlows = computed(() => filterFlowsForMode(flowLibFlows.value, store.appMode));
 
-  /** 从服务端加载流程库并克隆当前选中流程为可编辑草稿(保存时才提交) */
-  async function loadFlowConfig(): Promise<void> {
-    await store.loadAgentFlow();
+  /** 按当前顶层模式把流程库同步到草稿(不发网络请求,供初次加载与 appMode 切换共用) */
+  function syncDraftFromLibrary(): void {
     const lib = store.agentFlowLibrary;
     if (!lib) {
       flowDraft.value = null;
+      flowId.value = null;
+      flowName.value = '';
+      flowDesc.value = '';
+      flowModeScope.value = 'all';
       return;
     }
-    const cur = lib.flows.find((f) => f.id === lib.current_flow_id) ?? lib.flows[0] ?? null;
+    const cur = resolveFlowForMode(lib, store.appMode);
     flowDraft.value = cur ? (JSON.parse(JSON.stringify(cur)) as api.AgentFlowConfig) : null;
     flowId.value = cur?.id ?? null;
     flowName.value = cur?.name ?? '';
     flowDesc.value = cur?.description ?? '';
+    flowModeScope.value = normalizeFlowModeScope(cur?.mode_scope);
+  }
+
+  // 顶层模式(角色扮演 / 任务)切换时,若当前草稿不再属于新模式可见集,自动切到新模式可用流程
+  watch(
+    () => store.appMode,
+    () => {
+      if (!store.agentFlowLibrary) return;
+      if (flowDraft.value && flowAllowsMode(flowDraft.value, store.appMode)) return;
+      editingStepId.value = null;
+      syncDraftFromLibrary();
+    },
+  );
+
+  /** 从服务端加载流程库并克隆当前模式下有效流程为可编辑草稿(保存时才提交) */
+  async function loadFlowConfig(): Promise<void> {
+    await store.loadAgentFlow();
+    syncDraftFromLibrary();
   }
 
   /** 切换流程:确认后改选中并重载草稿(丢弃未保存修改) */
@@ -210,17 +241,18 @@ export function useAgentFlow() {
     const stored = store.agentFlowLibrary?.flows.find((f) => f.id === flowId.value);
     const draft = flowDraft.value;
     if (!stored || !draft) return false;
-    const norm = (f: api.AgentFlowConfig, name: string, desc: string): string =>
+    const norm = (f: api.AgentFlowConfig, name: string, desc: string, scope: api.FlowModeScope): string =>
       JSON.stringify({
         name,
         description: desc || null,
         enabled: f.enabled,
         steps: f.steps,
         max_parallel_nodes: f.max_parallel_nodes ?? null,
+        mode_scope: scope,
       });
     return (
-      norm(stored, stored.name ?? '', stored.description ?? '') !==
-      norm(draft, flowName.value, flowDesc.value)
+      norm(stored, stored.name ?? '', stored.description ?? '', normalizeFlowModeScope(stored.mode_scope)) !==
+      norm(draft, flowName.value, flowDesc.value, flowModeScope.value)
     );
   }
 
@@ -232,11 +264,18 @@ export function useAgentFlow() {
       flowDraft.value.id = flowId.value ?? undefined;
       flowDraft.value.name = flowName.value;
       flowDraft.value.description = flowDesc.value || null;
+      const savedScope = flowModeScope.value;
+      flowDraft.value.mode_scope = savedScope === 'all' ? '' : savedScope;
       // 保存前清洗各步骤 tools:去空白项;白名单仅剩占位空串 → 不使用;显式 [] (全部)保留
       cleanStepsTools(flowDraft.value.steps);
       await store.saveAgentFlowConfig(flowDraft.value);
       await loadFlowConfig();
-      flowMsg.value = '执行流程已保存';
+      if (savedScope !== 'all' && savedScope !== store.appMode) {
+        const targetLabel = savedScope === 'task' ? '任务模式' : '角色扮演模式';
+        flowMsg.value = `执行流程已保存(已设为仅${targetLabel}可见，请切到${targetLabel}查看)`;
+      } else {
+        flowMsg.value = '执行流程已保存';
+      }
       setTimeout(() => (flowMsg.value = ''), 2500);
     } catch (e) {
       flowMsg.value = `保存失败:${(e as Error).message}`;
@@ -345,8 +384,8 @@ export function useAgentFlow() {
   }
 
   return {
-    flowDraft, flowSaving, flowMsg, editingStepId, dragStepId, flowId, flowName, flowDesc,
-    flowLibFlows,
+    flowDraft, flowSaving, flowMsg, editingStepId, dragStepId, flowId, flowName, flowDesc, flowModeScope,
+    flowLibFlows, flowVisibleFlows,
     loadFlowConfig, onFlowSelect, newFlow, duplicateFlow, deleteFlowNow,
     exportFlowNow, saveFlowNow, addStep, removeStep, moveStep, onStepActionChange,
     onStepDragStart, onStepDragOver, onStepDrop, onStepDragEnd,

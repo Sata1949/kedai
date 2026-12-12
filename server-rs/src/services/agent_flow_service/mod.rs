@@ -34,7 +34,7 @@ pub use library::{builtin_flow, builtin_task_flow};
 
 /// 首启空壳的默认流程库形态（DATA-LOC-2 单一出处）：
 /// - 仅经 `AgentFlowLibrary::load` 写入：`builtin_flow()`；
-/// - 经 `AgentFlowService::new(..., false, false)` 并入内置示范流程：`builtin_flow()` + `builtin_demo_flows()`。
+/// - 经 `AgentFlowService::new(..., false, false)` 并入内置初始流程：`builtin_flow()` + `builtin_seeded_flows()`。
 pub(crate) fn is_default_shell_library(lib: &AgentFlowLibrary) -> bool {
     let builtin = builtin_flow();
     let base = AgentFlowLibrary {
@@ -42,19 +42,19 @@ pub(crate) fn is_default_shell_library(lib: &AgentFlowLibrary) -> bool {
         flows: vec![builtin],
         seeded_pack_ids: Vec::new(),
     };
-    let mut with_demo = base.clone();
-    library::merge_pack_flows(&mut with_demo, library::builtin_demo_flows());
+    let mut with_seeded = base.clone();
+    library::merge_pack_flows(&mut with_seeded, library::builtin_seeded_flows());
     let actual = serde_json::to_value(lib).ok();
     actual.is_some()
         && (actual == serde_json::to_value(&base).ok()
-            || actual == serde_json::to_value(&with_demo).ok())
+            || actual == serde_json::to_value(&with_seeded).ok())
 }
-// 内置流程并入缝(CODE-5 包流程 + FLOW-DEMO-1 示范流程 + LIT-5 文学包流程):
-// 生产侧由 service.rs 经 super::* 使用;`coding_pack_flows` / `literary_pack_flows`
-// 只有测试直接引用(生产只经 pack_flows 间接消费),故单独标 cfg(test) 免 unused 告警
-pub(crate) use library::{builtin_demo_flows, merge_pack_flows, pack_flows};
+// 内置流程并入缝(CODE-5 包流程 + FLOW-DEMO-1 示范流程 + LIT-5 文学包流程 + RTSPLIT-R1 内置任务流程):
+// 生产侧由 service.rs 经 super::* 使用;`coding_pack_flows` / `literary_pack_flows` / `builtin_demo_flows`
+// 只有测试或本模块内部引用,按可见性收口免 unused 告警
 #[cfg(test)]
-pub(crate) use library::{coding_pack_flows, literary_pack_flows};
+pub(crate) use library::{builtin_demo_flows, coding_pack_flows, literary_pack_flows};
+pub(crate) use library::{builtin_seeded_flows, merge_pack_flows, pack_flows};
 pub use subflow::{expand_sub_flows, flow_label, validate_sub_flows};
 
 #[cfg(test)]
@@ -117,6 +117,66 @@ pub struct AgentFlowConfig {
     /// `tests.rs::empty_folder_keeps_fingerprint_bytewise_stable` 逐字节锁定。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+    /// 适用模式(RTSPLIT-R1):`""` / `"all"` = 双模式通用(默认);`"roleplay"` = 仅角色扮演/聊天;
+    /// `"task"` = 仅任务模式。
+    ///
+    /// **默认值省略序列化是硬要求(与 `folder` 同纪律)**:保证旧搬运包与本机副本的
+    /// `flow_fingerprint` 逐字节不变,旧 `agent_flows.json`(无 `mode_scope` 键)读入后
+    /// 按 `"all"` 保持既有行为。由 `tests.rs::default_mode_scope_keeps_fingerprint_bytewise_stable` 锁定。
+    #[serde(default, skip_serializing_if = "is_default_mode_scope")]
+    pub mode_scope: String,
+}
+
+/// 流程适用模式常量(RTSPLIT-R1):双模式通用 / 仅角色扮演 / 仅任务模式。
+pub const FLOW_MODE_SCOPE_ALL: &str = "all";
+pub const FLOW_MODE_SCOPE_ROLEPLAY: &str = "roleplay";
+pub const FLOW_MODE_SCOPE_TASK: &str = "task";
+
+/// 是否为默认通用适用模式(空串或 `"all"` 均省略序列化,保指纹逐字节稳定)。
+pub(crate) fn is_default_mode_scope(scope: &str) -> bool {
+    matches!(scope.trim(), "" | FLOW_MODE_SCOPE_ALL)
+}
+
+/// 校验流程适用模式字段(空串/`all`/`roleplay`/`task` 合法,其余 400)。
+pub(crate) fn validate_mode_scope(scope: &str) -> Result<(), String> {
+    match scope.trim() {
+        "" | FLOW_MODE_SCOPE_ALL | FLOW_MODE_SCOPE_ROLEPLAY | FLOW_MODE_SCOPE_TASK => Ok(()),
+        other => Err(format!(
+            "流程适用模式「{}」非法(仅支持 all / roleplay / task)",
+            other
+        )),
+    }
+}
+
+/// 写路径规整适用模式:去空白,并将 `"all"` 归一为空串以与省略序列化语义对齐。
+pub(crate) fn normalize_mode_scope_field(scope: &mut String) {
+    let trimmed = scope.trim();
+    if trimmed.is_empty() || trimmed == FLOW_MODE_SCOPE_ALL {
+        scope.clear();
+    } else if trimmed.len() != scope.len() {
+        *scope = trimmed.to_string();
+    }
+}
+
+impl AgentFlowConfig {
+    /// 归一化后的适用模式:`"roleplay"` / `"task"` / `"all"`。
+    pub fn normalized_mode_scope(&self) -> &'static str {
+        match self.mode_scope.trim() {
+            FLOW_MODE_SCOPE_ROLEPLAY => FLOW_MODE_SCOPE_ROLEPLAY,
+            FLOW_MODE_SCOPE_TASK => FLOW_MODE_SCOPE_TASK,
+            _ => FLOW_MODE_SCOPE_ALL,
+        }
+    }
+
+    /// 是否允许在任务模式使用(非 `roleplay` 专属)。
+    pub fn allows_task(&self) -> bool {
+        self.normalized_mode_scope() != FLOW_MODE_SCOPE_ROLEPLAY
+    }
+
+    /// 是否允许在角色扮演/聊天模式使用(非 `task` 专属)。
+    pub fn allows_roleplay(&self) -> bool {
+        self.normalized_mode_scope() != FLOW_MODE_SCOPE_TASK
+    }
 }
 
 /// **流程搬运包**(二维批次 7a):导出文件的线格式。

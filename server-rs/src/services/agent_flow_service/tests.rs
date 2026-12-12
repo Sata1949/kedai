@@ -36,6 +36,7 @@ fn flow(name: &str, steps: Vec<PlanStep>) -> AgentFlowConfig {
         steps,
         max_parallel_nodes: None,
         folder: String::new(),
+        mode_scope: String::new(),
     }
 }
 
@@ -204,8 +205,8 @@ fn service_set_select_remove_roundtrip() {
         false,
         false,
     );
-    // 首次加载注入内置簇:协调 + 示范(FLOW-DEMO-1;示范与包开关无关)
-    assert_eq!(svc.get_library().flows.len(), 2);
+    // 首次加载注入内置簇:协调 + 任务通用 + 示范(RTSPLIT-R1 + FLOW-DEMO-1;与包开关无关)
+    assert_eq!(svc.get_library().flows.len(), 3);
 
     // 新建流程(set 空 id → 自动分配)
     let cfg = flow("my", vec![step("生成", "direct", Some(true))]);
@@ -213,7 +214,7 @@ fn service_set_select_remove_roundtrip() {
     new_cfg.id = String::new();
     svc.set(new_cfg).unwrap();
     let lib = svc.get_library();
-    assert_eq!(lib.flows.len(), 3);
+    assert_eq!(lib.flows.len(), 4);
     let mine = lib.flows.iter().find(|f| f.name == "my").unwrap();
     assert!(!mine.id.is_empty());
     assert_eq!(lib.current_flow_id.as_deref(), Some(mine.id.as_str()));
@@ -224,20 +225,20 @@ fn service_set_select_remove_roundtrip() {
 
     // 删除当前流程 → 回退到第一个
     svc.remove("builtin-coordination").unwrap();
-    assert_eq!(svc.get_library().flows.len(), 2);
+    assert_eq!(svc.get_library().flows.len(), 3);
     assert_eq!(
         svc.get_library().current_flow_id.as_deref(),
         Some(svc.get_library().flows[0].id.as_str())
     );
 
-    // 重新加载(持久化验证):删过的协调流程不复活(并入账目已有其 id)
+    // 重新加载(持久化验证):删过的协调流程不复活
     let svc2 = AgentFlowService::new(
         dir.path().to_path_buf(),
         tools().into_iter().collect(),
         false,
         false,
     );
-    assert_eq!(svc2.get_library().flows.len(), 2);
+    assert_eq!(svc2.get_library().flows.len(), 3);
     assert!(svc2.flow_by_id("builtin-coordination").is_none());
 }
 
@@ -1164,7 +1165,7 @@ fn runtime_snapshot_drops_unavailable_members() {
     }
     let svc = service(&dir);
     let snap = svc
-        .current_snapshot(&[member.clone(), "flow-不存在".into()])
+        .current_task_snapshot(&[member.clone(), "flow-不存在".into()])
         .unwrap();
     let ids: Vec<&str> = snap.flows.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, vec![main.as_str()], "不可用的成员不进闭包: {ids:?}");
@@ -1756,28 +1757,31 @@ fn pack_service(dir: &TempDataDir, coding: bool, literary: bool) -> AgentFlowSer
     )
 }
 
-/// 关包:内置集 = 协调 + 示范(FLOW-DEMO-1 起示范流程随构造期并入、与包无关);
-/// 库文件只多出内置示范流程的 id 账目,包流程一条都不在。
+/// 关包:内置集 = 协调 + 任务通用 + 示范(RTSPLIT-R1 + FLOW-DEMO-1 随构造期并入、与包无关);
+/// 库文件只多出内置任务与示范流程的 id 账目,包流程一条都不在。
 #[test]
 fn pack_flows_absent_when_disabled() {
     let dir = TempDataDir::new("pack-off");
     let svc = pack_service(&dir, false, false);
-    assert_eq!(svc.get_library().flows.len(), 2);
+    assert_eq!(svc.get_library().flows.len(), 3);
     assert_eq!(svc.get_library().flows[0].id, "builtin-coordination");
-    assert_eq!(svc.get_library().flows[1].id, "builtin-research-demo");
+    assert_eq!(svc.get_library().flows[1].id, "builtin-task-general");
+    assert_eq!(svc.get_library().flows[2].id, "builtin-research-demo");
     assert_eq!(
         svc.get_library().seeded_pack_ids,
-        vec!["builtin-research-demo"],
-        "关包时账目只记内置示范流程,不记包 id"
+        vec!["builtin-task-general", "builtin-research-demo"],
+        "关包时账目只记内置任务与示范流程,不记包 id"
     );
     let text = std::fs::read_to_string(dir.join("agent_flows.json")).unwrap();
     assert!(
-        text.contains("builtin-research-demo") && !text.contains("builtin-code-review"),
-        "库文件应含示范流程与其 id 账目、不得含包流程:{text}"
+        text.contains("builtin-task-general")
+            && text.contains("builtin-research-demo")
+            && !text.contains("builtin-code-review"),
+        "库文件应含任务通用/示范流程与其 id 账目、不得含包流程:{text}"
     );
 }
 
-/// 开包:2+2 条(协调 + 示范 + 两条包流程),且**既有条目各字段逐字不变**(按序列化
+/// 开包:3+2 条(协调 + 任务通用 + 示范 + 两条包流程),且**既有条目各字段逐字不变**(按序列化
 /// 形态比对,比字段级更严),`current_flow_id` 不因并入而改变(`seeded_pack_ids` 是
 /// 顺序化「改过/删过不复活」的凭据)。
 #[test]
@@ -1789,11 +1793,12 @@ fn pack_flows_merged_when_enabled_and_builtin_untouched() {
         lib.flows.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(),
         vec![
             "builtin-coordination",
+            "builtin-task-general",
             "builtin-research-demo",
             "builtin-code-review",
             "builtin-code-impl"
         ],
-        "内置簇位置不变(示范排协调之后),包流程按常量表追加"
+        "内置簇位置不变(任务通用与示范排协调之后),包流程按常量表追加"
     );
     let builtin = lib
         .flows
@@ -1808,6 +1813,7 @@ fn pack_flows_merged_when_enabled_and_builtin_untouched() {
     assert_eq!(
         lib.seeded_pack_ids,
         vec![
+            "builtin-task-general",
             "builtin-research-demo",
             "builtin-code-review",
             "builtin-code-impl"
@@ -1820,7 +1826,7 @@ fn pack_flows_merged_when_enabled_and_builtin_untouched() {
     );
 }
 
-/// 升级路径:库文件已存在(旧版本时代建的)时构造 → 注入内置示范 + 包流程并落盘;
+/// 升级路径:库文件已存在(旧版本时代建的)时构造 → 注入内置任务通用 + 示范 + 包流程并落盘;
 /// 重载后仍在。
 #[test]
 fn pack_flows_merge_into_existing_library_and_persist() {
@@ -1833,11 +1839,11 @@ fn pack_flows_merge_into_existing_library_and_persist() {
     lib.save(dir.path()).unwrap();
 
     let svc = pack_service(&dir, true, false);
-    assert_eq!(svc.get_library().flows.len(), 4);
+    assert_eq!(svc.get_library().flows.len(), 5);
     // 落盘验证:重新 load 而不是只看内存
     let reloaded = AgentFlowLibrary::load(dir.path());
-    assert_eq!(reloaded.flows.len(), 4, "注入结果必须已落盘");
-    assert_eq!(reloaded.seeded_pack_ids.len(), 3);
+    assert_eq!(reloaded.flows.len(), 5, "注入结果必须已落盘");
+    assert_eq!(reloaded.seeded_pack_ids.len(), 4);
 }
 
 /// 幂等 + 不复活 + 不回收:重复 sync 不重复注入;用户删过的再 sync 不复活;
@@ -1846,23 +1852,23 @@ fn pack_flows_merge_into_existing_library_and_persist() {
 fn pack_sync_is_idempotent_and_respects_user_changes() {
     let dir = TempDataDir::new("pack-idem");
     let mut svc = pack_service(&dir, true, false);
-    assert_eq!(svc.get_library().flows.len(), 4);
+    assert_eq!(svc.get_library().flows.len(), 5);
 
     svc.sync_pack_flows(true, false);
     svc.sync_pack_flows(true, false);
-    assert_eq!(svc.get_library().flows.len(), 4, "重复 sync 不重复注入");
+    assert_eq!(svc.get_library().flows.len(), 5, "重复 sync 不重复注入");
 
     // 删过不复活
     svc.remove("builtin-code-review").unwrap();
-    assert_eq!(svc.get_library().flows.len(), 3);
+    assert_eq!(svc.get_library().flows.len(), 4);
     svc.sync_pack_flows(true, false);
-    assert_eq!(svc.get_library().flows.len(), 3, "用户删过的包流程不得复活");
+    assert_eq!(svc.get_library().flows.len(), 4, "用户删过的包流程不得复活");
 
     // 关包不回收
     svc.sync_pack_flows(false, false);
     assert_eq!(
         svc.get_library().flows.len(),
-        3,
+        4,
         "关包不回收已注入副本(既定边界);被用户删掉的那条当然也不回来"
     );
 }
@@ -1988,7 +1994,7 @@ fn literary_pack_flows_pass_validate_flow() {
 fn literary_pack_flows_merge_and_respect_user_changes() {
     let dir = TempDataDir::new("litpack-off");
     let svc = pack_service(&dir, false, false);
-    assert_eq!(svc.get_library().flows.len(), 2, "关包时只有内置簇两条");
+    assert_eq!(svc.get_library().flows.len(), 3, "关包时只有内置簇三条");
     assert!(svc.flow_by_id("builtin-lit-chapter").is_none());
 
     let dir2 = TempDataDir::new("litpack-on");
@@ -2001,6 +2007,7 @@ fn literary_pack_flows_merge_and_respect_user_changes() {
             .collect::<Vec<_>>(),
         vec![
             "builtin-coordination",
+            "builtin-task-general",
             "builtin-research-demo",
             "builtin-lit-chapter",
             "builtin-lit-polish",
@@ -2027,37 +2034,38 @@ fn literary_pack_flows_merge_and_respect_user_changes() {
     );
     assert_eq!(
         svc2.get_library().seeded_pack_ids.len(),
-        1 + 4,
-        "账目 = 示范 1 + 文学 4"
+        2 + 4,
+        "账目 = 任务通用 1 + 示范 1 + 文学 4"
     );
 
     // 幂等:重复同步不重复注入
     svc2.sync_pack_flows(false, true);
-    assert_eq!(svc2.get_library().flows.len(), 6, "重复同步不重复注入");
+    assert_eq!(svc2.get_library().flows.len(), 7, "重复同步不重复注入");
 
     // 删过不复活
     svc2.remove("builtin-lit-polish").unwrap();
     svc2.sync_pack_flows(false, true);
     assert_eq!(
         svc2.get_library().flows.len(),
-        5,
+        6,
         "用户删过的包流程不得复活"
     );
 
     // 关包不回收已注入副本(既定边界)
     svc2.sync_pack_flows(false, false);
-    assert_eq!(svc2.get_library().flows.len(), 5, "关包不回收已注入副本");
+    assert_eq!(svc2.get_library().flows.len(), 6, "关包不回收已注入副本");
 
-    // 两包同开:编码 2 + 文学 4 各自追加,内置簇仍是前两条
+    // 两包同开:编码 2 + 文学 4 各自追加,内置簇仍是前三条
     let dir3 = TempDataDir::new("litpack-both");
     let svc3 = pack_service(&dir3, true, true);
     assert_eq!(
         svc3.get_library().flows.len(),
-        8,
-        "两包同开 → 内置 2 + 编码 2 + 文学 4"
+        9,
+        "两包同开 → 内置 3 + 编码 2 + 文学 4"
     );
     assert_eq!(svc3.get_library().flows[0].id, "builtin-coordination");
-    assert_eq!(svc3.get_library().flows[1].id, "builtin-research-demo");
+    assert_eq!(svc3.get_library().flows[1].id, "builtin-task-general");
+    assert_eq!(svc3.get_library().flows[2].id, "builtin-research-demo");
 
     // 导出 → 导入闭包往返:注入进库后就是普通流程,可搬运且逐字不变
     let dir4 = TempDataDir::new("litpack-roundtrip");
@@ -2276,5 +2284,255 @@ fn move_to_folder_keeps_selection_and_persists() {
     assert!(
         err.contains("不存在") && err.contains("no-such-flow"),
         "{err}"
+    );
+}
+
+// ==================== RTSPLIT-R1:双模式流程作用域(mode_scope) ====================
+
+/// 旧格式(无 mode_scope 键)与显式 `"all"` 均省略序列化,保证 flow_fingerprint 逐字节稳定;
+/// 专属作用域(`roleplay` / `task`)显式落盘并计入指纹。
+#[test]
+fn default_mode_scope_keeps_fingerprint_bytewise_stable() {
+    let old = r#"{"id":"f1","name":"旧流程","enabled":true,"steps":[]}"#;
+    let cfg: AgentFlowConfig = serde_json::from_str(old).unwrap();
+    assert_eq!(cfg.mode_scope, "", "缺 mode_scope 键 → 空串");
+    assert_eq!(cfg.normalized_mode_scope(), FLOW_MODE_SCOPE_ALL);
+    assert!(cfg.allows_task() && cfg.allows_roleplay());
+    assert_eq!(
+        serde_json::to_string(&cfg).unwrap(),
+        old,
+        "缺省 mode_scope 必须省略序列化,保证旧搬运包指纹逐字节不变"
+    );
+
+    let explicit_all: AgentFlowConfig = serde_json::from_str(
+        r#"{"id":"f1","name":"旧流程","enabled":true,"steps":[],"mode_scope":"all"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        flow_fingerprint(&cfg).unwrap(),
+        flow_fingerprint(&explicit_all).unwrap(),
+        "显式 all 与缺键指纹必须完全一致"
+    );
+    assert!(
+        !serde_json::to_string(&explicit_all)
+            .unwrap()
+            .contains("mode_scope"),
+        "显式 all 序列化时也应省略键"
+    );
+
+    let mut roleplay = cfg.clone();
+    roleplay.mode_scope = FLOW_MODE_SCOPE_ROLEPLAY.into();
+    assert!(!roleplay.allows_task() && roleplay.allows_roleplay());
+    assert_ne!(
+        flow_fingerprint(&cfg).unwrap(),
+        flow_fingerprint(&roleplay).unwrap(),
+        "专属 mode_scope 应计入指纹"
+    );
+    assert!(
+        serde_json::to_string(&roleplay)
+            .unwrap()
+            .contains("\"mode_scope\":\"roleplay\""),
+        "非默认 mode_scope 应正常序列化"
+    );
+
+    let mut task_only = cfg.clone();
+    task_only.mode_scope = FLOW_MODE_SCOPE_TASK.into();
+    assert!(task_only.allows_task() && !task_only.allows_roleplay());
+    assert_ne!(
+        flow_fingerprint(&roleplay).unwrap(),
+        flow_fingerprint(&task_only).unwrap()
+    );
+}
+
+/// 非法 mode_scope 即使在未启用(草稿)流程上也必须被校验拒绝(保存与导入同一口径)。
+#[test]
+fn validate_flow_rejects_unknown_mode_scope_even_when_disabled() {
+    let mut cfg = flow("坏作用域", vec![]);
+    cfg.enabled = false;
+    cfg.mode_scope = "coding".into();
+    let err = validate_flow(&cfg, &tools()).unwrap_err();
+    assert!(err.contains("适用模式") && err.contains("coding"), "{err}");
+
+    let dir = TempDataDir::new("bad-mode-scope");
+    let mut svc = service(&dir);
+    let err = svc.set(cfg.clone()).unwrap_err();
+    assert!(
+        err.contains("适用模式"),
+        "set 必须拒绝非法 mode_scope: {err}"
+    );
+    let err = svc
+        .import_bundle(vec![cfg], None, ImportConflictMode::Rename)
+        .unwrap_err();
+    assert!(
+        err.contains("适用模式"),
+        "import_bundle 必须拒绝非法 mode_scope: {err}"
+    );
+}
+
+/// 内置流程与能力包流程的 mode_scope 标注符合双模式边界契约:
+/// - builtin-coordination → roleplay
+/// - builtin-task-general & coding_pack_flows → task
+/// - builtin-research-demo & literary_pack_flows(双开关 OR) → all(省略序列化)
+#[test]
+fn builtin_flows_carry_expected_mode_scopes() {
+    let rp = builtin_flow();
+    assert_eq!(rp.normalized_mode_scope(), FLOW_MODE_SCOPE_ROLEPLAY);
+    assert!(!rp.allows_task() && rp.allows_roleplay());
+
+    let task = builtin_task_flow();
+    assert_eq!(task.normalized_mode_scope(), FLOW_MODE_SCOPE_TASK);
+    assert!(task.allows_task() && !task.allows_roleplay());
+
+    for f in coding_pack_flows() {
+        assert_eq!(
+            f.normalized_mode_scope(),
+            FLOW_MODE_SCOPE_TASK,
+            "编码包流程 {} 应为 task 专属",
+            f.id
+        );
+    }
+    for f in literary_pack_flows() {
+        assert_eq!(
+            f.normalized_mode_scope(),
+            FLOW_MODE_SCOPE_ALL,
+            "文学包流程 {} 具备双模式开关,应保持通用",
+            f.id
+        );
+    }
+    for f in builtin_demo_flows() {
+        assert_eq!(
+            f.normalized_mode_scope(),
+            FLOW_MODE_SCOPE_ALL,
+            "画布示范流程 {} 应保持通用",
+            f.id
+        );
+    }
+}
+
+/// 任务侧未绑定解析:当前选中为 roleplay 流程时自动改选首个启用 task/all 流程;
+/// 库里无任何 task/all 启用流程时返回明确中文错误,绝不静默跑创作流程。
+#[test]
+fn current_task_snapshot_falls_back_from_roleplay_or_errors_when_no_task_flow() {
+    let dir = TempDataDir::new("task-scope-fallback");
+    let mut svc = pack_service(&dir, false, false);
+    assert_eq!(
+        svc.get_library().current_flow_id.as_deref(),
+        Some("builtin-coordination")
+    );
+
+    // 默认全新库:当前是 builtin-coordination(roleplay) → 自动切到 builtin-task-general
+    let snap = svc.current_task_snapshot(&[]).unwrap();
+    assert_eq!(snap.root_id, "builtin-task-general");
+
+    // 若选中一个未启用的通用流程 → 仍按「当前流程未启用」报错(不跳过用户显式停用的任务/通用流程)
+    let mut disabled = flow("停用通用", vec![]);
+    disabled.enabled = false;
+    svc.set(disabled).unwrap();
+    let err = svc.current_task_snapshot(&[]).unwrap_err();
+    assert!(err.contains("未启用"), "{err}");
+
+    // 切回 builtin-coordination,删掉库中所有 task/all 流程 → 明确报错
+    svc.select("builtin-coordination").unwrap();
+    let remove_ids: Vec<String> = svc
+        .get_library()
+        .flows
+        .iter()
+        .filter(|f| f.allows_task())
+        .map(|f| f.id.clone())
+        .collect();
+    for id in remove_ids {
+        svc.remove(&id).unwrap();
+    }
+    let err = svc.current_task_snapshot(&[]).unwrap_err();
+    assert!(
+        err.contains("仅限角色扮演模式") && err.contains("启用"),
+        "无可用任务流程时应返回明确中文错误: {err}"
+    );
+}
+
+/// 任务显式绑定与对比名单必须拒绝纯 roleplay 流程;未绑定宽松名单则剔除不带上。
+#[test]
+fn snapshot_for_and_validate_members_reject_roleplay_only_flows() {
+    let dir = TempDataDir::new("task-scope-reject-rp");
+    let svc = pack_service(&dir, false, false);
+
+    let err = svc.snapshot_for("builtin-coordination", &[]).unwrap_err();
+    assert!(err.contains("仅限角色扮演模式"), "{err}");
+
+    let err = svc
+        .validate_members(&["builtin-coordination".into()])
+        .unwrap_err();
+    assert!(err.contains("仅限角色扮演模式"), "{err}");
+
+    let err = svc
+        .snapshot_for("builtin-task-general", &["builtin-coordination".into()])
+        .unwrap_err();
+    assert!(err.contains("仅限角色扮演模式"), "{err}");
+
+    // 未绑定宽松名单:跳过 roleplay 流程,快照内不得包含 builtin-coordination
+    let snap = svc
+        .current_task_snapshot(&["builtin-coordination".into()])
+        .unwrap();
+    assert_eq!(snap.root_id, "builtin-task-general");
+    assert!(
+        snap.flows.iter().all(|f| f.id != "builtin-coordination"),
+        "任务快照不得夹带角色扮演专属流程"
+    );
+}
+
+/// 角色扮演侧解析:当前选中为纯 task 流程时自动改选首个启用 roleplay/all 流程;
+/// 库里无可用角色扮演/通用流程时返回明确中文错误。
+#[test]
+fn resolve_roleplay_flow_falls_back_from_task_or_errors_when_no_roleplay_flow() {
+    let dir = TempDataDir::new("rp-scope-fallback");
+    let mut svc = pack_service(&dir, false, false);
+
+    // 选中纯 task 流程 → 聊天侧不跑它,自动回退 builtin-coordination
+    svc.select("builtin-task-general").unwrap();
+    let resolved = svc.resolve_roleplay_flow().unwrap();
+    assert_eq!(resolved.id, "builtin-coordination");
+
+    // 删掉所有 roleplay/all 流程,只留 builtin-task-general → 明确报错
+    let remove_ids: Vec<String> = svc
+        .get_library()
+        .flows
+        .iter()
+        .filter(|f| f.allows_roleplay())
+        .map(|f| f.id.clone())
+        .collect();
+    for id in remove_ids {
+        svc.remove(&id).unwrap();
+    }
+    let err = svc.resolve_roleplay_flow().unwrap_err();
+    assert!(
+        err.contains("仅限任务模式") && err.contains("启用"),
+        "无可用角色扮演流程时应返回明确错误: {err}"
+    );
+}
+
+/// 内置任务通用流程(builtin-task-general)走同一幂等并入缝:删过不复活、改过不覆盖。
+#[test]
+fn builtin_task_flow_respects_delete_and_edit_like_packs() {
+    let dir = TempDataDir::new("task-builtin-lifecycle");
+    let mut svc = pack_service(&dir, false, false);
+    assert!(svc.flow_by_id("builtin-task-general").is_some());
+
+    svc.remove("builtin-task-general").unwrap();
+    let svc2 = pack_service(&dir, false, false);
+    assert!(
+        svc2.flow_by_id("builtin-task-general").is_none(),
+        "用户删过的内置任务流程不得复活"
+    );
+
+    let dir2 = TempDataDir::new("task-builtin-edit");
+    let mut svc3 = pack_service(&dir2, false, false);
+    let mut edited = svc3.flow_by_id("builtin-task-general").unwrap().clone();
+    edited.name = "我的任务流程".into();
+    svc3.set(edited).unwrap();
+    let svc4 = pack_service(&dir2, false, false);
+    assert_eq!(
+        svc4.flow_by_id("builtin-task-general").unwrap().name,
+        "我的任务流程",
+        "用户改过的内置任务流程不得被覆盖"
     );
 }
