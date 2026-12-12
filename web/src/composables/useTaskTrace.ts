@@ -18,6 +18,7 @@ import * as api from '../api';
 import { flattenTrace, type TranscriptMode } from '../utils/taskTranscript';
 import {
   readTaskTranscriptOverride,
+  removeTaskTranscriptOverride,
   writeTaskTranscriptOverride,
 } from '../utils/taskTranscriptPreference';
 
@@ -109,19 +110,27 @@ export function useTaskTrace() {
 }
 
 /**
- * 设置某个任务的档位覆盖并立即落盘(TMSHOW-3)。
+ * 设置或清除某个任务的档位覆盖并立即落盘(TMSHOW-3 / TMSHOW-L2)。
  *
- * 写的是**单任务键** `kedai.task-transcript-mode.v1.<taskId>`,不改设置页的默认档:
- * 「这个任务用压缩看」与「我以后都默认压缩」是两件事,混写成一条会让用户在别的
- * 任务上莫名其妙被改了默认。
+ * - `next !== null`:写**单任务键** `kedai.task-transcript-mode.v1.<taskId>`,不改设置页默认档;
+ * - `next === null`:恢复「跟随默认」——清空内存覆盖并删除单任务 localStorage 键,
+ *   此后修改设置页默认档时本任务会自动跟随。
  *
  * `taskId` 由调用方显式传入而**不是**取 `ownerTaskId`:后者只在轨迹开始加载时才就位,
  * 而档位控件在轨迹为空的任务上同样可点(那时用户改的偏好更要能记住)。
  * 空 id 只改内存态不落盘——顶栏控件只在任务详情里出现,这个分支只是防误触。
  */
-export function setTranscriptMode(taskId: string | null | undefined, next: TranscriptMode): void {
+export function setTranscriptMode(
+  taskId: string | null | undefined,
+  next: TranscriptMode | null,
+): void {
   modeOverride.value = next;
-  if (taskId) writeTaskTranscriptOverride(localStorage, taskId, next);
+  if (!taskId) return;
+  if (next === null) {
+    removeTaskTranscriptOverride(localStorage, taskId);
+  } else {
+    writeTaskTranscriptOverride(localStorage, taskId, next);
+  }
 }
 
 /** 档位设置的入参类型(store 侧包装动作复用,免去再 import 一次 TranscriptMode) */

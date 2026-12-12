@@ -385,4 +385,15 @@ describe('clearTaskTrace 与档位', () => {
     expect(useTaskTrace().modeOverride.value).toBe('legacy');
     expect(memStorage.size).toBe(0);
   });
+
+  it('TMSHOW-L2:setTranscriptMode(id, null) 清除内存覆盖并删除 localStorage 单任务键', () => {
+    setTranscriptMode('t1', 'condensed');
+    memStorage.set('kedai.task-transcript-mode.v1', 'full');
+    expect(memStorage.get('kedai.task-transcript-mode.v1.t1')).toBe('condensed');
+
+    setTranscriptMode('t1', null);
+    expect(useTaskTrace().modeOverride.value).toBeNull();
+    expect(memStorage.has('kedai.task-transcript-mode.v1.t1')).toBe(false);
+    expect(memStorage.get('kedai.task-transcript-mode.v1')).toBe('full');
+  });
 });
