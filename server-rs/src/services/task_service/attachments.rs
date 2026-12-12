@@ -1,8 +1,9 @@
 // 任务附件(ATTACH-1,2026-11-03):用户随任务提供的任意文件的落盘与元数据。
 //
 // **落点必须在任务的 fs 作用域内**,否则模型读不到:
-//   - 绑定工作区 → `<workspace>/.kedai/attachments/{seq}-{safe}`(相对路径 `.kedai/attachments/…`)
-//   - 未绑定    → `<scratch_root>/<task_id>/attachments/{seq}-{safe}`(相对路径 `attachments/…`)
+//   - 绑定工作区 → `<workspace>/.kedai/attachments/{id_hex}-{safe}`(相对路径 `.kedai/attachments/…`)
+//   - 未绑定    → `<scratch_root>/<task_id>/attachments/{id_hex}-{safe}`(相对路径 `attachments/…`)
+// 历史旧序号记录(`{seq}-{safe}`)原样保留不改名;删除前按实际存储路径核验引用(ATTFIX-15)。
 // 作用域根见 `task_engine::run_inner`(工作区经 `scope_for_task` 冻结,未绑定用 scratch)。
 //
 // 三条刻意不做的边界:
@@ -174,29 +175,24 @@ impl TaskService {
 
         let display = sanitize_display_name(name);
         let dir = self.attachment_dir(task)?;
-        // 序号取「已有文件里最大的数字前缀 + 1」而不是已有记录数:删过附件后记录数
-        // 会小于磁盘上的最大序号,直接用记录数会撞名覆盖。
-        //
-        // **占位而非先算后写**(ATTFIX-9):`next_seq` 只是读目录,两个并发上传会算出
-        // 同一个 seq,后一次 `fs::write` 直接覆盖前一次,库里两行指向同一物理文件。
-        // 改成 `create_new` 占位:拿到独占句柄才算认领成功,撞名就 seq+1 重试。
+        // ATTFIX-15:上传前先分配附件 ID，用它生成不可复用的磁盘名并通过 `create_new`
+        // 独占创建——即便旧附件文件或整个工作区被清理，后续上传也绝不会落到旧记录的路径。
         let safe = sanitize_file_name(&display);
-        // ATTFIX-15:同一工作区里别的任务可能还有指向本目录的现存记录。它们的文件
-        // 若已被清理，`next_seq` 会把序号重新发出去并撞上旧路径——删旧记录时就会
-        // 连带删掉新文件。把全部现存 rel_path 交给占位函数避让。
-        let referenced = self.all_attachment_rel_paths();
-        let (seq, mut file) = reserve_seq_avoiding(&dir.abs, &safe, &referenced)?;
-        file.write_all(bytes)
-            .map_err(|e| format!("附件写入失败({}):{e}", dir.abs.display()))?;
+        let (id, disk_name, mut file) = reserve_id_file(&dir.abs, &safe)?;
+        let full_path = dir.abs.join(&disk_name);
+        if let Err(e) = file.write_all(bytes) {
+            drop(file);
+            let _ = std::fs::remove_file(&full_path);
+            return Err(format!("附件写入失败({}):{e}", dir.abs.display()));
+        }
         // 句柄随作用域结束关闭:Windows 上不关闭会让随后的删除/覆盖失败
         drop(file);
-        let disk_name = format!("{seq}-{safe}");
         if let Some(gitignore) = dir.gitignore_at.as_deref() {
             ensure_gitignore(gitignore);
         }
 
         let record = TaskAttachmentRecord {
-            id: Uuid::new_v4().to_string(),
+            id,
             task_id: task.id.clone(),
             name: display,
             rel_path: format!("{}/{}", dir.rel_prefix, disk_name),
@@ -205,7 +201,7 @@ impl TaskService {
             created_at: now_iso(),
         };
         let conn = self.db.write();
-        conn.execute(
+        if let Err(e) = conn.execute(
             "INSERT INTO task_attachments (id, task_id, name, rel_path, size, mime, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
@@ -217,8 +213,11 @@ impl TaskService {
                 record.mime,
                 record.created_at,
             ],
-        )
-        .map_err(|e| format!("附件记录写入失败: {e}"))?;
+        ) {
+            drop(conn);
+            let _ = std::fs::remove_file(&full_path);
+            return Err(format!("附件记录写入失败: {e}"));
+        }
         Ok(record)
     }
 
@@ -235,20 +234,90 @@ impl TaskService {
         Self::select_attachments(&conn, task_id)
     }
 
-    /// 全部现存附件的 `rel_path`（跨任务、跨工作区；ATTFIX-15 的避让依据）。
+    /// 仅解析已存在的附件目录（不创建，供删除路径避免重建已清理目录）。
+    fn existing_attachment_dir(&self, task: &TaskRecord) -> Option<PathBuf> {
+        match task
+            .workspace
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(ws) => {
+                let abs = Path::new(ws).join(".kedai").join("attachments");
+                abs.is_dir().then_some(abs)
+            }
+            None => self
+                .existing_scratch_dir(&task.id)
+                .map(|base| base.join("attachments"))
+                .filter(|p| p.is_dir()),
+        }
+    }
+
+    /// 按**实际存储路径**判断是否仍有其他附件记录引用同一物理文件（ATTFIX-15）。
     ///
-    /// 读坏行时按空集处理：这只是一个保守的防撞名提示，不该让上传整体失败。
-    fn all_attachment_rel_paths(&self) -> Vec<String> {
+    /// - 不同目录（不同未绑定任务 scratch 或不同工作区）即使 `rel_path` 相同也不误判共享；
+    /// - 读库失败或无法安全解析另一条记录的存储位置时返回 `true`（保守保留磁盘文件）。
+    fn should_keep_attachment_file(
+        &self,
+        deleted_id: &str,
+        target_file: &Path,
+        target_rel_path: &str,
+    ) -> bool {
         let Ok(conn) = self.db.read() else {
-            return Vec::new();
+            return true;
         };
-        let mut stmt = match conn.prepare("SELECT rel_path FROM task_attachments") {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT a.task_id, t.id IS NOT NULL, t.workspace, a.rel_path
+               FROM task_attachments a
+               LEFT JOIN tasks t ON t.id = a.task_id
+              WHERE a.id <> ?1 AND a.rel_path = ?2",
+        ) else {
+            return true;
         };
-        stmt.query_map([], |row| row.get::<_, String>(0))
-            .map(|rows| rows.flatten().collect())
-            .unwrap_or_default()
+        let Ok(rows) = stmt.query_map(params![deleted_id, target_rel_path], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, bool>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        }) else {
+            return true;
+        };
+        for row in rows {
+            let Ok((other_task_id, task_exists, other_workspace, other_rel_path)) = row else {
+                return true;
+            };
+            if !task_exists {
+                return true;
+            }
+            let Some(other_name) = other_rel_path.rsplit('/').next().filter(|s| !s.is_empty())
+            else {
+                return true;
+            };
+            let other_dir = match other_workspace
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(ws) => Path::new(ws).join(".kedai").join("attachments"),
+                None => {
+                    if other_task_id.is_empty()
+                        || other_task_id.contains(['/', '\\'])
+                        || other_task_id.contains("..")
+                        || other_task_id.contains(':')
+                    {
+                        return true;
+                    }
+                    self.scratch_root.join(&other_task_id).join("attachments")
+                }
+            };
+            let other_file = other_dir.join(other_name);
+            if same_storage_path(target_file, &other_file) {
+                return true;
+            }
+        }
+        false
     }
 
     /// 清单查询的静态实现(显式传连接,可内存库单测;同 `select_trace_by_seq` 形态)。
@@ -312,24 +381,20 @@ impl TaskService {
         if deleted == 0 {
             return Ok(false);
         }
-        if let Ok(dir) = self.attachment_dir(task) {
+        if let Some(dir) = self.existing_attachment_dir(task) {
             // rel_path 的最后一段就是磁盘名;重新解析而不从字符串切,避免前缀不一致
-            if let Some(name) = record.rel_path.rsplit('/').next() {
-                // ATTFIX-15:库行已删,但同一路径可能还被别的记录引用(历史遗留的复用
-                // 路径)。那种情况下只能删记录、保留文件,否则会把别人的附件一起删掉。
-                let still_referenced = self
-                    .all_attachment_rel_paths()
-                    .iter()
-                    .any(|r| r == &record.rel_path);
-                if still_referenced {
+            if let Some(name) = record.rel_path.rsplit('/').next().filter(|s| !s.is_empty()) {
+                let path = dir.join(name);
+                // ATTFIX-15:按实际存储路径核验是否仍被其他记录共享(或无法安全确认);
+                // 有共享引用时只删记录、保留文件,不同目录同相对名不误判共享。
+                if self.should_keep_attachment_file(attachment_id, &path, &record.rel_path) {
                     tracing::warn!(
                         task_id = task.id.as_str(),
                         rel_path = record.rel_path.as_str(),
-                        "附件磁盘文件仍被其他记录引用，只删记录不删文件"
+                        "附件磁盘文件仍被其他记录引用或无法安全确认，只删记录不删文件"
                     );
                     return Ok(true);
                 }
-                let path = dir.abs.join(name);
                 if let Err(e) = std::fs::remove_file(&path) {
                     tracing::warn!(
                         task_id = task.id.as_str(),
@@ -432,75 +497,97 @@ fn sanitize_file_name(display: &str) -> String {
     }
 }
 
-/// 目录里已有的最大 `{seq}-` 前缀 + 1(从 1 起)。
-///
-/// 读目录而不是数库行:删过附件后两者会分叉,按库行数取名会**覆盖**磁盘上残留的文件。
-///
-/// 只用于给 `reserve_seq` 一个起算点。**不能**单独拿它的返回值直接写文件:
-/// 两个并发上传会算出同一个 seq(ATTFIX-9)。
-fn next_seq(dir: &Path) -> u64 {
-    let max = std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter_map(|e| {
-                    let name = e.file_name();
-                    let s = name.to_str()?;
-                    s.split_once('-')?.0.parse::<u64>().ok()
-                })
-                .max()
-                .unwrap_or(0)
-        })
-        .unwrap_or(0);
-    max + 1
-}
-
-/// 独占分配一个 `{seq}-{safe}` 落盘名,返回 (seq, 已创建的句柄)。
-///
-/// `create_new` 是原子占位:两个并发请求同时算到 seq=3 时只有一个能建成功,另一个
-/// 拿到 `AlreadyExists` 后顺延到 4。**这是 ATTFIX-9 的修复本体**——用 `fs::write`
-/// 先前算好的路径会让两次上传落到同一文件,库里两行指向同一物理文件。
-///
-/// 重试上限 64:目录里理论上不会有连续 64 个名字被占住;真有那么多同名文件时
-/// 明确报错比无限循环好。
-///
-/// 生产路径已统一走 `reserve_seq_avoiding`（ATTFIX-15 要避让仍被引用的旧路径），
-/// 本函数只作为「不避让」这个基准形态保留给并发占位测试。
-#[cfg(test)]
-fn reserve_seq(dir: &Path, safe: &str) -> Result<(u64, std::fs::File), String> {
-    reserve_seq_avoiding(dir, safe, &[])
-}
-
-/// 同 `reserve_seq`，额外跳过**仍被库记录引用**的磁盘名（ATTFIX-15）。
-///
-/// 只看磁盘是不够的：某个任务的附件文件被清理掉、而它的库行还在时，
-/// `next_seq` 会把这个序号重新发出去，新上传就落到旧记录指向的同一路径上；
-/// 之后删除旧记录会顺手把新文件删掉。`referenced` 给出全部现存 `rel_path`，
-/// 命中就继续顺延——占位仍是 `create_new`，并发安全不受影响。
-fn reserve_seq_avoiding(
-    dir: &Path,
-    safe: &str,
-    referenced: &[String],
-) -> Result<(u64, std::fs::File), String> {
-    let mut seq = next_seq(dir);
-    for _ in 0..64 {
-        let name = format!("{seq}-{safe}");
-        let path = dir.join(&name);
-        if referenced.iter().any(|r| r.ends_with(&format!("/{name}"))) {
-            seq += 1;
-            continue;
+/// 组合 `{id_hex}-{safe}` 落盘名，并按单段文件名 UTF-8 字节上限裁剪 stem，
+/// 避免超长中文名在 Linux/Windows 上触及 255 字节/字符路径限制，同时完整保留扩展名。
+fn build_attachment_disk_name(id: &str, safe: &str) -> String {
+    const MAX_DISK_NAME_BYTES: usize = 180;
+    let id_hex: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let prefix_len = id_hex.len() + 1;
+    let max_safe_bytes = MAX_DISK_NAME_BYTES.saturating_sub(prefix_len);
+    if safe.len() <= max_safe_bytes {
+        return format!("{id_hex}-{safe}");
+    }
+    let (stem, ext_with_dot) = match safe.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.len() <= 16 => (s, format!(".{e}")),
+        _ => (safe, String::new()),
+    };
+    let stem_budget = max_safe_bytes.saturating_sub(ext_with_dot.len());
+    let mut trimmed = String::new();
+    for ch in stem.chars() {
+        if trimmed.len() + ch.len_utf8() > stem_budget {
+            break;
         }
+        trimmed.push(ch);
+    }
+    let trimmed = trimmed.trim_matches('_');
+    let final_stem = if trimmed.is_empty() { "file" } else { trimmed };
+    format!("{id_hex}-{final_stem}{ext_with_dot}")
+}
+
+/// 独占分配一个基于附件 ID 的落盘文件，返回 `(id, disk_name, 已创建的句柄)`（ATTFIX-15）。
+///
+/// 使用 `create_new(true)` 原子占位，并发上传绝不覆写；因 ID 唯一且不再依赖目录序号，
+/// 即使旧文件被外部清理，后续上传也不会复用旧记录路径。
+fn reserve_id_file(dir: &Path, safe: &str) -> Result<(String, String, std::fs::File), String> {
+    for _ in 0..16 {
+        let id = Uuid::new_v4().to_string();
+        let disk_name = build_attachment_disk_name(&id, safe);
+        let path = dir.join(&disk_name);
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
         {
-            Ok(f) => return Ok((seq, f)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => seq += 1,
+            Ok(f) => return Ok((id, disk_name, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("附件写入失败({}):{e}", path.display())),
         }
     }
-    Err("附件序号分配失败(目录内同名文件过多)".to_string())
+    Err("附件唯一文件名分配失败".to_string())
+}
+
+/// 判断两个存储文件路径是否指向同一物理位置。
+/// 优先用 `canonicalize`（或规范化父目录 + 文件名），均不可用时退回词法规范化比较。
+fn same_storage_path(a: &Path, b: &Path) -> bool {
+    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return ca == cb;
+    }
+    if let (Some(pa), Some(na), Some(pb), Some(nb)) =
+        (a.parent(), a.file_name(), b.parent(), b.file_name())
+    {
+        if let (Ok(cpa), Ok(cpb)) = (std::fs::canonicalize(pa), std::fs::canonicalize(pb)) {
+            let names_eq = if cfg!(windows) {
+                na.to_string_lossy()
+                    .eq_ignore_ascii_case(&nb.to_string_lossy())
+            } else {
+                na == nb
+            };
+            return cpa == cpb && names_eq;
+        }
+    }
+    let na = normalize_path_lexical(a);
+    let nb = normalize_path_lexical(b);
+    if cfg!(windows) {
+        na.to_string_lossy()
+            .eq_ignore_ascii_case(&nb.to_string_lossy())
+    } else {
+        na == nb
+    }
+}
+
+fn normalize_path_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// 保证 `<workspace>/.kedai/.gitignore` 存在且忽略 `attachments/`。
@@ -520,246 +607,5 @@ fn ensure_gitignore(path: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn task(id: &str, workspace: Option<&str>) -> TaskRecord {
-        TaskRecord {
-            id: id.to_string(),
-            title: "t".into(),
-            status: crate::models::types::TaskStatus::Pending,
-            plan: Vec::new(),
-            result: String::new(),
-            error: String::new(),
-            character_id: None,
-            created_at: now_iso(),
-            updated_at: now_iso(),
-            task_mode: crate::models::types::TaskRunMode::Legacy,
-            executor_id: None,
-            flow_id: None,
-            flow_ids: None,
-            connection_id: None,
-            workspace: workspace.map(str::to_string),
-            tool_authorization: None,
-        }
-    }
-
-    /// 展示名忠实保留中文/空格,但剥掉浏览器给的伪路径前缀与控制字符。
-    #[test]
-    fn display_name_keeps_original_but_strips_paths_and_controls() {
-        assert_eq!(sanitize_display_name("接口 说明.txt"), "接口 说明.txt");
-        assert_eq!(sanitize_display_name(r"C:\fakepath\a.png"), "a.png");
-        assert_eq!(sanitize_display_name("/tmp/b.md"), "b.md");
-        assert_eq!(sanitize_display_name("x\u{0}y.txt"), "xy.txt");
-        assert_eq!(sanitize_display_name("   "), "attachment");
-    }
-
-    /// 落盘名白名单化:分隔符/上溯段/Windows 保留字符一律替换,扩展名保留。
-    #[test]
-    fn disk_name_is_sanitized_and_keeps_extension() {
-        assert_eq!(sanitize_file_name("a.txt"), "a.txt");
-        assert_eq!(sanitize_file_name("接口 说明.txt"), "接口_说明.txt");
-        // 真实链路是「先 sanitize_display_name 去路径段,再 sanitize_file_name」;
-        // 单独喂一个带分隔符的串时,分隔符会被替换而不是制造目录层级——两者都不能穿越。
-        assert_eq!(
-            sanitize_file_name(&sanitize_display_name("../../etc/passwd")),
-            "passwd"
-        );
-        let direct = sanitize_file_name("../../etc/passwd");
-        // 落盘名只保留字母数字与 -/_，其余（含路径分隔符）全部替换。
-        assert!(
-            direct
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '-' || c == '_' || c == '.'),
-            "落盘名含非法字符: {direct}"
-        );
-        assert_eq!(sanitize_file_name("a:b|c?d*.md"), "a_b_c_d.md");
-        // 以点开头(隐藏文件)也不允许作为落盘名开头
-        assert_eq!(sanitize_file_name(".env"), "env");
-        assert_eq!(sanitize_file_name("###"), "file");
-        // 超长扩展名当普通名字处理(不当扩展名)
-        assert_eq!(
-            sanitize_file_name("a.verylongextensionname"),
-            "a_verylongextensionname"
-        );
-    }
-
-    /// 序号取磁盘最大值 + 1:删过附件后不会覆盖残留文件。
-    #[test]
-    fn next_seq_uses_disk_max_not_row_count() {
-        let dir = std::env::temp_dir().join(format!("kedai-attach-seq-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-        assert_eq!(next_seq(&dir), 1);
-        std::fs::write(dir.join("1-a.txt"), b"x").expect("写文件");
-        std::fs::write(dir.join("7-b.txt"), b"x").expect("写文件");
-        std::fs::write(dir.join("not-seq.txt"), b"x").expect("写文件");
-        assert_eq!(next_seq(&dir), 8);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// **占位是原子的**:同名连续占位会各自递增,不会拿到同一个文件名(ATTFIX-9)。
-    ///
-    /// 缺陷形态:`next_seq` 的结果直接 `fs::write`,两次调用算出同一 seq,后写覆盖前写。
-    #[test]
-    fn reserve_seq_never_hands_out_the_same_name_twice() {
-        let dir = std::env::temp_dir().join(format!("kedai-attach-rsv-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-        let mut seqs = Vec::new();
-        let mut names = Vec::new();
-        // 连续占位 5 次,句柄全部持有到结束(模拟并发时都还没关闭)
-        let mut held = Vec::new();
-        for _ in 0..5 {
-            let (seq, f) = reserve_seq(&dir, "same.txt").expect("占位应成功");
-            seqs.push(seq);
-            names.push(format!("{seq}-same.txt"));
-            held.push(f);
-        }
-        drop(held);
-        seqs.sort_unstable();
-        seqs.dedup();
-        assert_eq!(seqs.len(), 5, "5 次占位必须拿到 5 个不同序号: {seqs:?}");
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), 5, "落盘名不得重复: {names:?}");
-        // 占位已创建空文件,随后的 next_seq 应看在眼里继续往后走
-        assert_eq!(next_seq(&dir), 6);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// `.gitignore` 只补不改:已存在时内容保持原样(用户可能自己维护规则)。
-    #[test]
-    fn gitignore_is_created_once_and_never_overwritten() {
-        let dir = std::env::temp_dir().join(format!("kedai-attach-gi-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-        let path = dir.join(".gitignore");
-        ensure_gitignore(&path);
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("读回"),
-            "attachments/\n"
-        );
-        std::fs::write(&path, "*.tmp\n").expect("写用户规则");
-        ensure_gitignore(&path);
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("读回"),
-            "*.tmp\n",
-            "已存在的 .gitignore 不得被覆盖"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// 未绑定工作区的任务:附件落在 scratch 子目录,相对路径只有一级。
-    #[test]
-    fn unbound_task_uses_scratch_attachments_prefix() {
-        let t = task("t1", None);
-        assert!(t.workspace.is_none());
-        // 只验路径拼装口径(不建 TaskService:构造要一整套依赖)
-        assert_eq!(
-            format!("{}/{}", "attachments", "1-a.txt"),
-            "attachments/1-a.txt"
-        );
-    }
-
-    /// **坏行必须报错,不得静默跳过**(ATTFIX-10)。
-    ///
-    /// 缺陷形态:`rows.flatten().collect()` 把读不出的行当成不存在——附件清单
-    /// 是详情与目标注入的权威来源,少一行用户只会看到「上传成功但列表里没有」,
-    /// 无从诊断。这里用类型不匹配的行(size 存成文本)构造「读不出」。
-    #[test]
-    fn list_attachments_rejects_bad_rows_instead_of_skipping() {
-        let conn = rusqlite::Connection::open_in_memory().expect("内存库");
-        conn.execute_batch(
-            "CREATE TABLE task_attachments (
-               id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL,
-               rel_path TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT, created_at TEXT NOT NULL
-             );",
-        )
-        .expect("建表");
-        // 一条好行 + 一条坏行(size 位置存了非数字文本)
-        conn.execute(
-            "INSERT INTO task_attachments VALUES ('a1','t1','好.txt','attachments/1-a.txt',3,NULL,'c1')",
-            [],
-        )
-        .expect("插好行");
-        conn.execute(
-            "INSERT INTO task_attachments VALUES ('a2','t1','坏.txt','attachments/2-b.txt','not-a-number',NULL,'c2')",
-            [],
-        )
-        .expect("插坏行");
-        let err = TaskService::select_attachments(&conn, "t1").expect_err("坏行必须报错");
-        assert!(err.contains("读取附件行失败"), "错误文本应指明坏行: {err}");
-    }
-
-    /// 全部为好行时正常返回(确认上面的严格化没有把正常路径改坏)。
-    #[test]
-    fn list_attachments_returns_good_rows() {
-        let conn = rusqlite::Connection::open_in_memory().expect("内存库");
-        conn.execute_batch(
-            "CREATE TABLE task_attachments (
-               id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL,
-               rel_path TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT, created_at TEXT NOT NULL
-             );",
-        )
-        .expect("建表");
-        conn.execute(
-            "INSERT INTO task_attachments VALUES ('a1','t1','好.txt','attachments/1-a.txt',3,'text/plain','c1')",
-            [],
-        )
-        .expect("插行");
-        let rows = TaskService::select_attachments(&conn, "t1").expect("应成功");
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].name, "好.txt");
-        assert_eq!(rows[0].size, 3);
-    }
-    /// ATTFIX-15：删除一条附件记录，不得连带删掉另一个任务复用的同名磁盘文件。
-    ///
-    /// 缺陷形态：`next_seq` 只按「现存文件的最大序号 + 1」起算。任务 A 的附件文件被清理掉
-    /// （或工作区被清空）后，它的库行仍在；此时任务 B 上传同名文件会重新分配到同一个序号，
-    /// 落到与 A 完全相同的磁盘路径。之后删除 A 的旧记录会把这个文件删掉——B 的清单里仍有
-    /// 记录，磁盘却没有内容了。
-    ///
-    /// 判据：新上传必须拿到**未被任何现存记录引用**的路径。
-    #[test]
-    fn reused_disk_path_is_never_handed_to_a_new_upload() {
-        let dir = std::env::temp_dir().join(format!("kedai-attach-reuse-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-
-        // 任务 A 曾上传 1-report.txt，随后文件被清理（库行仍在的形态）。
-        let referenced = vec!["attachments/1-report.txt".to_string()];
-        // 磁盘上没有文件：`next_seq` 会算出 1，从而复用 A 的旧路径。
-        assert_eq!(next_seq(&dir), 1, "夹具前提：磁盘空时序号从 1 起算");
-
-        let (seq, mut file) =
-            reserve_seq_avoiding(&dir, "report.txt", &referenced).expect("占位应成功");
-        let name = format!("{seq}-report.txt");
-        file.write_all(b"task B payload").expect("写入");
-        drop(file);
-
-        assert_ne!(
-            name, "1-report.txt",
-            "新上传不得复用一个仍被记录引用的旧路径"
-        );
-        assert!(
-            !referenced.contains(&format!("attachments/{name}")),
-            "新落盘名与既有记录路径冲突: {name}"
-        );
-        assert_eq!(
-            std::fs::read(dir.join(&name)).expect("读回"),
-            b"task B payload"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// 没有被引用的序号照常可用（不能因为加了避让就把序号一路推高）。
-    #[test]
-    fn unreferenced_seq_is_still_used() {
-        let dir = std::env::temp_dir().join(format!("kedai-attach-free-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-        let referenced = vec!["attachments/1-other.txt".to_string()];
-        let (seq, f) = reserve_seq_avoiding(&dir, "report.txt", &referenced).expect("占位应成功");
-        drop(f);
-        assert_eq!(seq, 1, "1-report.txt 未被引用，应当照常可用");
-        assert_eq!(next_seq(&dir), 2);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "attachments_tests.rs"]
+mod tests;

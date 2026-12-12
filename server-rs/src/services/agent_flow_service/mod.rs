@@ -31,6 +31,24 @@ pub use graph::{
     validate_flow,
 };
 pub use library::{builtin_flow, builtin_task_flow};
+
+/// 首启空壳的默认流程库形态（DATA-LOC-2 单一出处）：
+/// - 仅经 `AgentFlowLibrary::load` 写入：`builtin_flow()`；
+/// - 经 `AgentFlowService::new(..., false, false)` 并入内置示范流程：`builtin_flow()` + `builtin_demo_flows()`。
+pub(crate) fn is_default_shell_library(lib: &AgentFlowLibrary) -> bool {
+    let builtin = builtin_flow();
+    let base = AgentFlowLibrary {
+        current_flow_id: Some(builtin.id.clone()),
+        flows: vec![builtin],
+        seeded_pack_ids: Vec::new(),
+    };
+    let mut with_demo = base.clone();
+    library::merge_pack_flows(&mut with_demo, library::builtin_demo_flows());
+    let actual = serde_json::to_value(lib).ok();
+    actual.is_some()
+        && (actual == serde_json::to_value(&base).ok()
+            || actual == serde_json::to_value(&with_demo).ok())
+}
 // 内置流程并入缝(CODE-5 包流程 + FLOW-DEMO-1 示范流程 + LIT-5 文学包流程):
 // 生产侧由 service.rs 经 super::* 使用;`coding_pack_flows` / `literary_pack_flows`
 // 只有测试直接引用(生产只经 pack_flows 间接消费),故单独标 cfg(test) 免 unused 告警

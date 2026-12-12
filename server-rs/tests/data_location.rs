@@ -62,3 +62,78 @@ async fn imports_archive_writes_file() {
     let name = json["name"].as_str().expect("缺少归档文件名");
     assert!(name.ends_with("-bundle.json"), "文件名应保留扩展名: {name}");
 }
+
+/// DATA-LOC-4：同秒并发归档同名不同内容均 200 且返回独立文件名；空文件与超 20MB 仍被拒绝。
+#[tokio::test]
+async fn imports_archive_concurrent_same_name_and_limits() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let app = test_app();
+    let make_req = |filename: &str, payload: Vec<u8>| {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            format!(
+                "--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/json\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(&payload);
+        body.extend_from_slice(b"\r\n--BOUND--\r\n");
+        Request::builder()
+            .method("POST")
+            .uri("/api/imports/archive")
+            .header("content-type", "multipart/form-data; boundary=BOUND")
+            .body(Body::from(body))
+            .unwrap()
+    };
+
+    // 1) 同秒并发上传两个同名不同内容的归档
+    let f1 = app
+        .clone()
+        .oneshot(make_req("dup.json", b"{\"v\":1}".to_vec()));
+    let f2 = app
+        .clone()
+        .oneshot(make_req("dup.json", b"{\"v\":2}".to_vec()));
+    let (r1, r2) = tokio::join!(f1, f2);
+    let r1 = r1.unwrap();
+    let r2 = r2.unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+    assert_eq!(r2.status(), StatusCode::OK);
+    let j1: Value =
+        serde_json::from_slice(&r1.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let j2: Value =
+        serde_json::from_slice(&r2.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let n1 = j1["name"].as_str().unwrap();
+    let n2 = j2["name"].as_str().unwrap();
+    assert_ne!(n1, n2, "同秒并发归档同名文件必须返回不同落盘名");
+    assert!(n1.ends_with("-dup.json") && n2.ends_with("-dup.json"));
+
+    // 按当前数据位置读回两份文件，校验内容互不覆盖
+    let (_, loc) = send_json(app, "GET", "/api/data-location", json!({})).await;
+    let imports_dir = std::path::PathBuf::from(loc["imports_dir"].as_str().unwrap());
+    let mut contents = vec![
+        std::fs::read(imports_dir.join(n1)).unwrap(),
+        std::fs::read(imports_dir.join(n2)).unwrap(),
+    ];
+    contents.sort();
+    assert_eq!(contents, vec![b"{\"v\":1}".to_vec(), b"{\"v\":2}".to_vec()]);
+
+    // 2) 空文件 → 400
+    let empty_resp = app
+        .clone()
+        .oneshot(make_req("empty.json", Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(empty_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 3) 超过 20MB → 400
+    let over_resp = app
+        .clone()
+        .oneshot(make_req("over.bin", vec![b'a'; 20 * 1024 * 1024 + 1]))
+        .await
+        .unwrap();
+    assert_eq!(over_resp.status(), StatusCode::BAD_REQUEST);
+}

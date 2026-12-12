@@ -19,8 +19,45 @@ use std::sync::Arc;
 
 /// 单个归档文件上限(与前端综合导入件的实际量级匹配;超过直接拒绝,避免塞满磁盘)
 const MAX_IMPORT_ARCHIVE_BYTES: usize = 20 * 1024 * 1024;
+/// 最终归档文件名 UTF-8 字节上限（低于 Linux ext4 255 字节与 Windows 255 UTF-16 限额）。
+const MAX_ARCHIVE_FILENAME_BYTES: usize = 180;
 
-/// 文件名清洗:只留最后一段,替换 Windows 非法字符,限长;保留扩展名。
+/// 按字符数与 UTF-8 字节预算裁剪文件名可读部分，不截断多字节字符，也不丢弃合法扩展名。
+fn trim_preserving_ext(name: &str, max_chars: usize, max_bytes: usize) -> String {
+    let (stem, ext_with_dot) = match name.rsplit_once('.') {
+        Some((s, e))
+            if !s.is_empty()
+                && !e.is_empty()
+                && e.len() <= 16
+                && e.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            (s, format!(".{e}"))
+        }
+        _ => (name, String::new()),
+    };
+    let ext_chars = ext_with_dot.chars().count();
+    let ext_bytes = ext_with_dot.len();
+    if name.chars().count() <= max_chars && name.len() <= max_bytes {
+        return name.to_string();
+    }
+    let char_budget = max_chars.saturating_sub(ext_chars);
+    let byte_budget = max_bytes.saturating_sub(ext_bytes);
+    let mut trimmed = String::new();
+    for (used_chars, ch) in stem.chars().enumerate() {
+        if used_chars + 1 > char_budget || trimmed.len() + ch.len_utf8() > byte_budget {
+            break;
+        }
+        trimmed.push(ch);
+    }
+    let trimmed = trimmed.trim_end_matches([' ', '.']);
+    if trimmed.is_empty() {
+        format!("import{ext_with_dot}")
+    } else {
+        format!("{trimmed}{ext_with_dot}")
+    }
+}
+
+/// 文件名清洗:只留最后一段,替换 Windows 非法字符,限长 120 字符并保留扩展名。
 pub(crate) fn sanitize_import_name(raw: &str) -> String {
     let base = raw
         .rsplit(['/', '\\'])
@@ -36,15 +73,7 @@ pub(crate) fn sanitize_import_name(raw: &str) -> String {
     if out.is_empty() {
         return "import.json".to_string();
     }
-    if out.chars().count() > 120 {
-        let mut cut = String::new();
-        for ch in out.chars().take(120) {
-            cut.push(ch);
-        }
-        cut
-    } else {
-        out
-    }
+    trim_preserving_ext(&out, 120, 120 * 4)
 }
 
 /// POST /api/imports/archive(multipart,字段 `file` 或任意带 filename 的 part)
@@ -99,21 +128,37 @@ pub async fn archive(
 
 /// 归档一次导入文件，返回实际落盘的文件名（DATA-LOC-4）。
 ///
-/// 时间戳只到秒，同秒上传同名文件必然撞名。原实现直接 `fs::write`，
-/// 两次都返回 200 却只剩一份——丢的是用户导入的原始归档。这里改为
-/// `create_new` 独占创建 + 碰撞时追加唯一后缀重试：先到的那份永不改写。
+/// 保留秒级时间戳与可读文件名，并附加 8 位十六进制唯一标识，使用 `create_new` 独占创建并在
+/// 碰撞时有限重试；可读部分按最终文件名字节上限裁剪，不破坏 UTF-8 与扩展名。
 fn write_archive_with_stamp(
     dir: &std::path::Path,
     safe: &str,
     content: &[u8],
     stamp: &str,
 ) -> std::io::Result<String> {
-    for attempt in 0..64u32 {
-        let name = if attempt == 0 {
-            format!("{stamp}-{safe}")
-        } else {
-            format!("{stamp}-{attempt}-{safe}")
-        };
+    write_archive_with_token_gen(dir, safe, content, stamp, || {
+        uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
+    })
+}
+
+fn write_archive_with_token_gen<F>(
+    dir: &std::path::Path,
+    safe: &str,
+    content: &[u8],
+    stamp: &str,
+    mut next_token: F,
+) -> std::io::Result<String>
+where
+    F: FnMut() -> String,
+{
+    for _ in 0..64u32 {
+        let token = next_token();
+        let prefix = format!("{stamp}-{token}-");
+        let readable_budget = MAX_ARCHIVE_FILENAME_BYTES
+            .saturating_sub(prefix.len())
+            .max(16);
+        let readable = trim_preserving_ext(safe, 120, readable_budget);
+        let name = format!("{prefix}{readable}");
         let path = dir.join(&name);
         match std::fs::OpenOptions::new()
             .write(true)
@@ -196,23 +241,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 预置的碰撞文件不得被改写（不能靠先 truncate 再写来让位）。
+    /// 预置的碰撞文件不得被改写（确定性 token 撞名重试，原有字节保持不变）。
     #[test]
     fn colliding_archive_file_is_left_intact() {
-        let dir = std::env::temp_dir().join(format!("kedai-import-clash-{}", next_test_id()));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
+        let dir = crate::utils::test_support::TempDataDir::new("import-clash");
         let stamp = "20260101-130000";
-        let first = write_archive_with_stamp(&dir, "a.txt", b"original", stamp).expect("首次归档");
-        std::fs::write(dir.join(&first), b"external edit").expect("模拟外部改动");
-        let second =
-            write_archive_with_stamp(&dir, "a.txt", b"new content", stamp).expect("再次归档");
-        assert_ne!(first, second);
+        let preset_name = format!("{stamp}-deadbeef-a.txt");
+        std::fs::write(dir.join(&preset_name), b"external edit").expect("预置碰撞文件");
+        let mut tokens = vec!["deadbeef", "cafebabe"].into_iter();
+        let written =
+            super::write_archive_with_token_gen(dir.path(), "a.txt", b"new content", stamp, || {
+                tokens.next().unwrap_or("fallback").to_string()
+            })
+            .expect("碰撞重试后应落盘成功");
+        assert_eq!(written, format!("{stamp}-cafebabe-a.txt"));
         assert_eq!(
-            std::fs::read(dir.join(&first)).expect("读回"),
+            std::fs::read(dir.join(&preset_name)).expect("读回预置文件"),
             b"external edit",
-            "已存在的归档文件不得被新归档覆盖"
+            "预置碰撞文件不得被新归档覆盖"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            std::fs::read(dir.join(&written)).expect("读回新归档"),
+            b"new content"
+        );
     }
 
     #[test]
@@ -220,5 +271,87 @@ mod tests {
         let long = format!("{}.json", "a".repeat(300));
         let out = sanitize_import_name(&long);
         assert_eq!(out.chars().count(), 120);
+        assert!(
+            out.ends_with(".json"),
+            "裁剪长文件名时必须保留扩展名: {out}"
+        );
+    }
+
+    /// DATA-LOC-4：长中文文件名按最终文件名 UTF-8 字节上限裁剪，不破坏字符边界与扩展名且可真实落盘；
+    /// 固定时钟并发归档（含清洗后同名）各自落成含唯一标识的独立文件。
+    #[test]
+    fn data_loc_4_long_chinese_name_and_concurrent_fixed_clock_archives() {
+        use crate::utils::test_support::TempDataDir;
+        use std::sync::{Arc, Barrier};
+
+        let dir = TempDataDir::new("dl4-cn-conc");
+        let stamp = "20261107-120000";
+
+        // 1) 超长中文文件名：120 个汉字 = 360 UTF-8 字节，旧实现会超过 Linux 255 字节上限并截断 .json
+        let long_cn = format!("{}.json", "超长中文综合导入原始归档文件".repeat(12));
+        let safe_cn = sanitize_import_name(&long_cn);
+        assert!(
+            safe_cn.ends_with(".json"),
+            "长中文清洗后必须保留 .json: {safe_cn}"
+        );
+        let written_cn = write_archive_with_stamp(dir.path(), &safe_cn, b"cn-payload", stamp)
+            .expect("长中文文件名必须可落盘");
+        assert!(
+            written_cn.len() <= 200,
+            "最终归档文件名 UTF-8 字节数应受控(≤200)以兼容跨平台文件系统，实际 {} 字节: {written_cn}",
+            written_cn.len()
+        );
+        assert!(
+            written_cn.ends_with(".json"),
+            "最终落盘名必须保留扩展名: {written_cn}"
+        );
+        assert_eq!(
+            std::fs::read(dir.join(&written_cn)).expect("读回长中文归档"),
+            b"cn-payload"
+        );
+
+        // 2) 固定时钟下 8 线程并发归档同名/清洗后同名文件，各自携带独立唯一标识，互不覆盖
+        let barrier = Arc::new(Barrier::new(8));
+        let mut handles = Vec::new();
+        for i in 0..8usize {
+            let b = barrier.clone();
+            let dir_path = dir.path().to_path_buf();
+            let raw_name = if i % 2 == 0 {
+                "a<b>c.json"
+            } else {
+                "a_b_c.json"
+            };
+            let safe = sanitize_import_name(raw_name);
+            handles.push(std::thread::spawn(move || {
+                let payload = format!("payload-{i}").into_bytes();
+                b.wait();
+                let name = write_archive_with_stamp(&dir_path, &safe, &payload, stamp)
+                    .expect("并发归档应成功");
+                (name, payload)
+            }));
+        }
+        let mut names = Vec::new();
+        for h in handles {
+            let (name, payload) = h.join().expect("并发线程不应 panic");
+            assert!(
+                name.starts_with(&format!("{stamp}-")),
+                "应保留时间戳前缀: {name}"
+            );
+            assert!(name.ends_with("-a_b_c.json"), "应保留可读清洗名: {name}");
+            // 除 stamp 与可读文件名外必须含唯一标识段（不能是 bare `{stamp}-a_b_c.json`）
+            let mid = name
+                .strip_prefix(&format!("{stamp}-"))
+                .and_then(|s| s.strip_suffix("-a_b_c.json"))
+                .unwrap_or("");
+            assert!(
+                mid.len() >= 8 && mid.chars().all(|c| c.is_ascii_hexdigit()),
+                "同秒归档名应含唯一十六进制标识以防碰撞，实际: {name}"
+            );
+            assert_eq!(std::fs::read(dir.join(&name)).unwrap(), payload);
+            names.push(name);
+        }
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 8, "8 次并发归档必须产生 8 个独立文件");
     }
 }
