@@ -341,6 +341,35 @@ fn resolve_subagent_max_rounds(is_task_path: bool, configured: u32) -> Option<u3
     }
 }
 
+/// 子 agent 工具面编译（RTSPLIT-R3-L2）：
+/// - 过滤规则：与父循环实际工具面取交，不能从注册表重新扩权；
+/// - 文本描述：任务路径（`is_task_path = true`）按任务模式分叉，聊天路径逐字节保留注册原文。
+fn resolve_subagent_tools(
+    defs: Vec<ToolDefinition>,
+    is_task_path: bool,
+    scope_present: bool,
+    allowed_tools: Option<&[String]>,
+) -> Vec<ToolDefinition> {
+    let filtered: Vec<ToolDefinition> = defs
+        .into_iter()
+        .filter(|tool| {
+            let readonly = crate::tools::tool_sets::SUBAGENT.contains(&tool.name.as_str())
+                || (scope_present
+                    && (crate::tools::tool_sets::WORKSPACE_READONLY_TOOLS
+                        .contains(&tool.name.as_str())
+                        || matches!(
+                            tool.name.as_str(),
+                            "view_image" | "zoom_image" | "image_diff"
+                        )));
+            match allowed_tools {
+                Some(allowed) => readonly && allowed.contains(&tool.name),
+                None => crate::tools::tool_sets::SUBAGENT.contains(&tool.name.as_str()),
+            }
+        })
+        .collect();
+    crate::tools::tool_description::with_task_flag(is_task_path, filtered)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_subtask_with_tools(
     deps: &Arc<ToolDeps>,
@@ -370,25 +399,12 @@ async fn run_subtask_with_tools(
             return;
         }
     };
-    // 子任务的只读能力与父循环实际工具面取交，不能从注册表重新扩权。
-    let tools: Vec<ToolDefinition> = engine
-        .tool_definitions()
-        .into_iter()
-        .filter(|tool| {
-            let readonly = crate::tools::tool_sets::SUBAGENT.contains(&tool.name.as_str())
-                || (scope.is_some()
-                    && (crate::tools::tool_sets::WORKSPACE_READONLY_TOOLS
-                        .contains(&tool.name.as_str())
-                        || matches!(
-                            tool.name.as_str(),
-                            "view_image" | "zoom_image" | "image_diff"
-                        )));
-            match execution {
-                Some(e) => readonly && e.allowed_tools.contains(&tool.name),
-                None => crate::tools::tool_sets::SUBAGENT.contains(&tool.name.as_str()),
-            }
-        })
-        .collect();
+    let tools = resolve_subagent_tools(
+        engine.tool_definitions(),
+        budget.is_some(),
+        scope.is_some(),
+        execution.map(|e| e.allowed_tools.as_slice()),
+    );
     let whitelist: Vec<String> = tools.iter().map(|tool| tool.name.clone()).collect();
     // 子 agent 恒自动放行白名单工具(名单内视为已授权,与改造前一致);
     // 名单外(模型臆造调用)立即拒绝——子 agent 无 UI 授权上下文。
@@ -978,16 +994,5 @@ pub(super) fn register_todo(registry: &ToolRegistry, deps: Arc<ToolDeps>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::resolve_subagent_max_rounds;
-
-    /// TMR-5:任务子 agent 继承「不限轮次」(Some(0) 哨兵),聊天子 agent 仍用设置值。
-    /// 两个方向都钉住,防止只改一侧导致聊天侧失去 32 轮兜底。
-    #[test]
-    fn subagent_rounds_follow_task_path() {
-        assert_eq!(resolve_subagent_max_rounds(true, 32), Some(0));
-        assert_eq!(resolve_subagent_max_rounds(true, 5), Some(0));
-        assert_eq!(resolve_subagent_max_rounds(false, 32), Some(32));
-        assert_eq!(resolve_subagent_max_rounds(false, 5), Some(5));
-    }
-}
+#[path = "agent_tools_agent_tests.rs"]
+mod tests;

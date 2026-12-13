@@ -20,3 +20,8 @@ pub(crate) use backend::{
 pub(crate) use delta::{DeltaBatcher, DELTA_FLUSH_WINDOW};
 pub(crate) use terminal::TaskTerminal;
 pub(crate) use types::{TaskGenOutput, TruncationHeal};
+
+/// 单条任务轨迹正文字符上限（TMSHOW-1 落库截断与 ATTFIX-L3 事件桥思考缓冲的单一真源）。
+///
+/// 归位 `task_core` 而非 `task_service/trace.rs`，以遵守架构规则 C（`task_engine` 不得反向依赖 `task_service`）。
+pub(crate) const TRACE_CONTENT_MAX_CHARS: usize = 8000;

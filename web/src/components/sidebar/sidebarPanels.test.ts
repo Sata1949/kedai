@@ -375,6 +375,30 @@ describe('C-2A 侧栏面板拆分', () => {
     expect(wrapper.find('.sv-feedback.err').exists()).toBe(false);
   });
 
+  it('ATTFIX-L7:SidebarFooter 按当前模式隔离错误显示（角色扮演不串显附件错误，任务模式不串显角色卡错误）', async () => {
+    const store = freshStore();
+    store.appMode = 'roleplay';
+    const { resetTaskAttachmentsForTest, useTaskAttachments } = await import('../../composables/useTaskAttachments');
+    resetTaskAttachmentsForTest();
+    const att = useTaskAttachments();
+    const wrapper = mount(SidebarFooter);
+
+    // 在角色扮演模式下，即使任务附件单例存在错误，也不得串显到侧栏底部
+    att.enqueue([new File([], 'empty.txt')]);
+    await flushPromises();
+    expect(att.lastError.value).toBeTruthy();
+    expect(wrapper.find('.sv-feedback.err').exists()).toBe(false);
+
+    // 切到任务模式后，附件错误正常显示；外部角色卡导入失败不得覆盖任务模式显示
+    store.appMode = 'task';
+    await flushPromises();
+    att.enqueue([new File([], 'empty2.txt')]);
+    await flushPromises();
+    expect(wrapper.find('.sv-feedback.err').exists()).toBe(true);
+    expect(wrapper.find('.sv-feedback.err').text()).toBe(att.lastError.value);
+    wrapper.unmount();
+  });
+
   it('P1-1:TaskComposer 让位态默认折叠冗余大输入框，点击可展开快捷表单', async () => {
     const store = freshStore();
     store.appMode = 'task';

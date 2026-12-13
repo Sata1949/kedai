@@ -7,7 +7,7 @@
 // 转发为 kind=delta 暂态事件,前端任务工作台据此实时显示「正在生成」;
 // 攒批器携带 phase/step_index 调用上下文(与 task_llm_calls 落库行同口径)。
 use crate::models::types::{SseEvent, TaskEventKind, TaskTraceKind};
-use crate::services::task_core::{TaskBackend, DELTA_FLUSH_WINDOW};
+use crate::services::task_core::{TaskBackend, DELTA_FLUSH_WINDOW, TRACE_CONTENT_MAX_CHARS};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -17,6 +17,70 @@ const SINK_CAPACITY: usize = 64;
 
 /// 事件 detail 截断上限(防异常长文本撑大 broadcast 帧)。
 const DETAIL_MAX_CHARS: usize = 200;
+
+/// 思考正文有界缓冲（ATTFIX-L3）：防止长思考流在内存中无界增长。
+///
+/// 口径与 `TaskService::record_trace` 的 `content.trim()` + `TRACE_CONTENT_MAX_CHARS` 逐字对齐：
+/// - 未收到首个非空白字符前跳过前导空白，避免前导换行吃掉配额；
+/// - 最多保留 `max_chars` 个字符，达到上限后不再追加内存；
+/// - 上限之后若再出现任意非空白字符，记 `overflowed = true`，落库取出时补 1 个非空白哨兵
+///   `'…'`（总长 `max_chars + 1`），保证 `record_trace` 逐字保真前 `max_chars` 字符且准确置 `truncated=true`；
+/// - 若上限之后只有空白字符，则不置 `overflowed`，避免虚假截断标记。
+struct BoundedReasoningBuf {
+    buf: String,
+    chars: usize,
+    max_chars: usize,
+    overflowed: bool,
+}
+
+impl BoundedReasoningBuf {
+    fn new(max_chars: usize) -> Self {
+        Self {
+            buf: String::new(),
+            chars: 0,
+            max_chars,
+            overflowed: false,
+        }
+    }
+
+    fn push(&mut self, chunk: &str) {
+        if self.overflowed {
+            return;
+        }
+        for ch in chunk.chars() {
+            if self.chars == 0 && ch.is_whitespace() {
+                continue;
+            }
+            if self.chars < self.max_chars {
+                self.buf.push(ch);
+                self.chars += 1;
+            } else if !ch.is_whitespace() {
+                self.overflowed = true;
+                break;
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.buf.clear();
+        self.chars = 0;
+        self.overflowed = false;
+    }
+
+    fn take_for_trace(&mut self) -> Option<String> {
+        let overflowed = self.overflowed;
+        self.chars = 0;
+        self.overflowed = false;
+        let mut out = std::mem::take(&mut self.buf);
+        if out.trim().is_empty() {
+            return None;
+        }
+        if overflowed {
+            out.push('…');
+        }
+        Some(out)
+    }
+}
 
 /// 启动事件桥:返回 (引擎侧发送端, drain 任务句柄)。
 /// 调用方在引擎循环结束后应先 drop 发送端再 await drain,保证事件全部转发完毕。
@@ -50,7 +114,7 @@ pub(crate) fn spawn(
         // 思考正文累积(TMSHOW-1):Reasoning 分块按**整轮一条**落轨迹,不逐块落库。
         // 为什么整轮一条:逐块会让一次思考变成几十行记录,前端无法成「一条思考消息」,
         // 也会把 64 容量的任务事件通道灌满——落库粒度必须等于展示粒度。
-        let mut reasoning_buf = String::new();
+        let mut reasoning_buf = BoundedReasoningBuf::new(TRACE_CONTENT_MAX_CHARS);
         loop {
             tokio::select! {
                 ev = rx.recv() => {
@@ -61,7 +125,7 @@ pub(crate) fn spawn(
                         }
                         // 思考正文分块(TMSHOW-1):只累积,落库时机见 ToolCall 分支与 drain 收尾
                         Some(SseEvent::Reasoning { text }) => {
-                            reasoning_buf.push_str(&text);
+                            reasoning_buf.push(&text);
                         }
                         // 任务模式单次调用重试(TMR3-1):首次尝试已透出的正文增量收不回来,
                         // 重试会从头再流一遍。先丢弃本批并发 delta_reset,让前端清空该调用
@@ -85,16 +149,17 @@ pub(crate) fn spawn(
                             // 事件边界先落批:保证 delta 先于后续状态/收尾事件到达前端
                             batcher.flush();
                             // 工具调用前先落思考:时间线顺序 == 真实推理顺序
-                            if matches!(ev, SseEvent::ToolCall { .. }) && !reasoning_buf.trim().is_empty() {
-                                svc.record_trace(
-                                    &task_id,
-                                    &phase,
-                                    step_index,
-                                    TaskTraceKind::Reasoning,
-                                    None,
-                                    &reasoning_buf,
-                                );
-                                reasoning_buf.clear();
+                            if matches!(ev, SseEvent::ToolCall { .. }) {
+                                if let Some(reasoning) = reasoning_buf.take_for_trace() {
+                                    svc.record_trace(
+                                        &task_id,
+                                        &phase,
+                                        step_index,
+                                        TaskTraceKind::Reasoning,
+                                        None,
+                                        &reasoning,
+                                    );
+                                }
                             }
                             if let Some(detail) = map_event(&ev, streamed_chars, &label) {
                                 svc.emit_event(TaskEventKind::AgentStatus, &task_id, None, None, Some(detail));
@@ -178,14 +243,14 @@ pub(crate) fn spawn(
             }
         }
         // drain 收尾:末轮思考(其后再无工具调用)与不足一批的尾段都要发出
-        if !reasoning_buf.trim().is_empty() {
+        if let Some(reasoning) = reasoning_buf.take_for_trace() {
             svc.record_trace(
                 &task_id,
                 &phase,
                 step_index,
                 TaskTraceKind::Reasoning,
                 None,
-                &reasoning_buf,
+                &reasoning,
             );
         }
         batcher.flush();
@@ -403,5 +468,50 @@ mod tests {
     #[test]
     fn empty_string_payload_yields_empty_content() {
         assert_eq!(render_payload(&json!("")), "");
+    }
+
+    /// ATTFIX-L3:思考缓冲必须有内存硬上限（防止超长思考 OOM），
+    /// 同时跳过前导空白、保留精确前 max_chars 字符并在确有后续非空白字符时通过 +1 哨兵触发落库截断标记。
+    #[test]
+    fn bounded_reasoning_buf_caps_memory_and_preserves_truncation_boundary() {
+        // ① 超长推送：内存严格封顶，不随输入无限增长
+        let mut buf = BoundedReasoningBuf::new(10);
+        buf.push("   \n\t"); // 前导空白不占配额
+        buf.push("一二三四五六七八九 "); // 恰好 10 字符（第 10 位是空格）
+        buf.push("overflow-tail-".repeat(1000).as_str());
+        assert!(
+            buf.buf.chars().count() <= 10,
+            "内部缓冲不得超过 max_chars，实际: {}",
+            buf.buf.chars().count()
+        );
+        let out = buf.take_for_trace().expect("应产出思考文本");
+        assert_eq!(
+            out.chars().count(),
+            11,
+            "溢出时应带 +1 非空白哨兵以保证 record_trace 标记 truncated=true: {out:?}"
+        );
+        assert_eq!(
+            out.chars().take(10).collect::<String>(),
+            "一二三四五六七八九 ",
+            "前 max_chars 字符须逐字保真"
+        );
+        assert!(
+            !out.chars().last().unwrap().is_whitespace(),
+            "哨兵末尾不得为空白（避免 record_trace.trim() 吃掉截断标记）"
+        );
+
+        // ② 恰好 max_chars 后只跟空白：不得误判溢出
+        let mut exact = BoundedReasoningBuf::new(4);
+        exact.push("  abcd");
+        exact.push("   \n ");
+        let out2 = exact.take_for_trace().expect("应产出文本");
+        assert_eq!(out2, "abcd", "末尾纯空白不得触发虚假溢出");
+
+        // ③ clear 必须彻底复位（Retry 场景）
+        let mut retry = BoundedReasoningBuf::new(4);
+        retry.push("abcdef");
+        retry.clear();
+        retry.push("xy");
+        assert_eq!(retry.take_for_trace().as_deref(), Some("xy"));
     }
 }

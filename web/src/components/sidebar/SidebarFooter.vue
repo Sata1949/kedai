@@ -31,8 +31,8 @@ watch(appMode, () => {
 /** 当前是任务模式吗(决定按钮文案、input 属性与选中后的去向) */
 const isTaskMode = computed(() => appMode.value === 'task');
 
-/** 附件相关的错误(上传失败 / 超限);与会话内的角色卡导入错误分开显示 */
-const attachmentError = computed(() => attachments.lastError.value || uploadError.value);
+/** ATTFIX-L7:按当前模式严格隔离错误显示，任务模式只显示附件错误，角色扮演只显示角色卡导入错误 */
+const footerError = computed(() => (isTaskMode.value ? attachments.lastError.value : uploadError.value));
 
 function pickCharacterFile(): void {
   uploadError.value = '';
@@ -106,7 +106,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sv-side-foot">
-    <div v-if="attachmentError" class="sv-feedback err">{{ attachmentError }}</div>
+    <div v-if="footerError" class="sv-feedback err">{{ footerError }}</div>
     <!-- 角色扮演:导入角色卡(行为与 ATTACH-1 之前逐字一致) -->
     <button
       v-if="!isTaskMode"
