@@ -33,8 +33,8 @@ pub fn tool_description_for(mode: AppMode, name: &str, original: &str) -> String
 
 /// 把一组工具定义按模式重写描述（任务侧工具面的统一出口）。
 ///
-/// 任务侧有四条下发路径（solo / custom 步骤 / team 审计 / 规划器侦察），都在各自的
-/// 定义集装配处调用本函数；放在这里而不是各写一遍，是为了让「哪条路径漏了」在
+/// 任务侧有五条下发路径（solo / custom 步骤 / team 审计 / 规划器侦察 / 任务侧子 agent），都在各自的
+/// 定义集装配处调用本函数或 [`with_task_flag`]；放在这里而不是各写一遍，是为了让「哪条路径漏了」在
 /// 类型层面就只有一个答案可查。
 pub fn with_mode(mode: AppMode, mut defs: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
     if matches!(mode, AppMode::Roleplay) {
@@ -44,6 +44,17 @@ pub fn with_mode(mode: AppMode, mut defs: Vec<ToolDefinition>) -> Vec<ToolDefini
         d.description = tool_description_for(mode, &d.name, &d.description);
     }
     defs
+}
+
+/// 布尔模式入口（RTSPLIT-R3-L2）：供工具层内部（如 `agent_tools_agent`）按 `is_task_path`
+/// 分叉描述，无需在工具模块额外引入 `services::settings_service::AppMode` 跨代依赖。
+pub fn with_task_flag(is_task: bool, defs: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
+    let mode = if is_task {
+        AppMode::Task
+    } else {
+        AppMode::Roleplay
+    };
+    with_mode(mode, defs)
 }
 
 /// 任务向描述。`None` = 该工具不分叉，沿用注册原文。

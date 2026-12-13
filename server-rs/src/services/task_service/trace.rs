@@ -16,11 +16,11 @@ use super::*;
 use crate::models::types::{TaskTraceKind, TaskTraceRecord};
 use rusqlite::Connection;
 
-/// 单条轨迹正文上限(字符)。取值依据:
+/// 单条轨迹正文上限(字符，单一真源在 `task_core::TRACE_CONTENT_MAX_CHARS`):
 /// - 思考正文常见 1k~5k 字,8k 能覆盖绝大多数完整一轮;
 /// - 工具出参可能极大(fs_read 整文件),8k 是「够看懂发生了什么」与「不吃爆库」的折中;
 /// - 前端渲染单条 8k 字符的卡片仍在可接受范围内(虚拟滚动只挂载视口内的行)。
-pub(crate) const TRACE_CONTENT_MAX_CHARS: usize = 8000;
+pub(crate) use crate::services::task_core::TRACE_CONTENT_MAX_CHARS;
 
 /// 每任务轨迹保留条数。与 task_events 的 2000 同口径:
 /// 长任务(team 全题实测主 agent 单步可上百轮、总计数百条工具调用)留足余量,
