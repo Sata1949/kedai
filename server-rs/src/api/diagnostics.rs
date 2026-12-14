@@ -5,6 +5,7 @@
 use crate::api::app_state::AppState;
 use crate::config;
 use crate::services::cache_diagnostics::{summarize, watermark, CachePricing, CacheUsageRow};
+use crate::services::settings_service::AppMode;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -31,10 +32,24 @@ const SQL_BY_SESSION: &str = "SELECT session_id, created_at, prompt_tokens, comp
         prompt_cache_hit_tokens, prompt_cache_miss_tokens
  FROM llm_requests WHERE session_id = ?1 ORDER BY id DESC LIMIT ?2";
 
+/// 任务侧全任务统计（CACHE-TRIM-2）：窗口参数为 `?1`。
+const SQL_ALL_TASKS: &str = "SELECT task_id, created_at, prompt_tokens, completion_tokens,
+        prompt_cache_hit_tokens, prompt_cache_miss_tokens
+ FROM task_llm_calls ORDER BY created_at DESC, rowid DESC LIMIT ?1";
+
+/// 任务侧单任务统计（CACHE-TRIM-2）：`?1` = task_id，`?2` = 窗口。
+const SQL_BY_TASK: &str = "SELECT task_id, created_at, prompt_tokens, completion_tokens,
+        prompt_cache_hit_tokens, prompt_cache_miss_tokens
+ FROM task_llm_calls WHERE task_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2";
+
 #[derive(Deserialize)]
 pub struct CacheQuery {
     /// 会话过滤(缺省 = 全部会话合并统计)
     pub session_id: Option<String>,
+    /// 统计来源(CACHE-TRIM-2):chat(缺省,查 llm_requests)/ task(查 task_llm_calls)
+    pub scope: Option<String>,
+    /// 单任务过滤(CACHE-TRIM-2;提供时自动走任务侧统计)
+    pub task_id: Option<String>,
     /// 统计窗口条数(默认 20,1..=500)
     pub window: Option<usize>,
 }
@@ -42,6 +57,8 @@ pub struct CacheQuery {
 /// GET /api/diagnostics/cache:缓存命中率、费用节省与上下文水位
 pub async fn cache(State(state): State<Arc<AppState>>, Query(q): Query<CacheQuery>) -> Response {
     let window = q.window.unwrap_or(20).clamp(1, 500);
+    let is_task_scope = q.scope.as_deref() == Some("task") || q.task_id.is_some();
+    let scope_label = if is_task_scope { "task" } else { "chat" };
     // 近 N 条请求(时间正序返回,便于前端画趋势)
     let rows: Vec<CacheUsageRow> = {
         let conn = match state.db.read() {
@@ -65,16 +82,29 @@ pub async fn cache(State(state): State<Arc<AppState>>, Query(q): Query<CacheQuer
                 miss: row.get(5)?,
             })
         };
-        // 绑定参数与所选 SQL 的序号一一对应(见两个 SQL 常量的注释)
-        let outcome: rusqlite::Result<Vec<CacheUsageRow>> = match &q.session_id {
-            Some(sid) => conn.prepare(SQL_BY_SESSION).and_then(|mut stmt| {
-                stmt.query_map(rusqlite::params![sid, window as i64], map_row)
-                    .and_then(|rows| rows.collect())
-            }),
-            None => conn.prepare(SQL_ALL_SESSIONS).and_then(|mut stmt| {
-                stmt.query_map(rusqlite::params![window as i64], map_row)
-                    .and_then(|rows| rows.collect())
-            }),
+        // 绑定参数与所选 SQL 的序号一一对应(见四个 SQL 常量的注释)
+        let outcome: rusqlite::Result<Vec<CacheUsageRow>> = if is_task_scope {
+            match &q.task_id {
+                Some(tid) => conn.prepare(SQL_BY_TASK).and_then(|mut stmt| {
+                    stmt.query_map(rusqlite::params![tid, window as i64], map_row)
+                        .and_then(|rows| rows.collect())
+                }),
+                None => conn.prepare(SQL_ALL_TASKS).and_then(|mut stmt| {
+                    stmt.query_map(rusqlite::params![window as i64], map_row)
+                        .and_then(|rows| rows.collect())
+                }),
+            }
+        } else {
+            match &q.session_id {
+                Some(sid) => conn.prepare(SQL_BY_SESSION).and_then(|mut stmt| {
+                    stmt.query_map(rusqlite::params![sid, window as i64], map_row)
+                        .and_then(|rows| rows.collect())
+                }),
+                None => conn.prepare(SQL_ALL_SESSIONS).and_then(|mut stmt| {
+                    stmt.query_map(rusqlite::params![window as i64], map_row)
+                        .and_then(|rows| rows.collect())
+                }),
+            }
         };
         match outcome {
             Ok(mut v) => {
@@ -83,7 +113,7 @@ pub async fn cache(State(state): State<Arc<AppState>>, Query(q): Query<CacheQuer
             }
             Err(e) => {
                 // 原始错误(含 SQLite 文案)只进日志;响应给通用文案,不把内部细节透传给客户端
-                tracing::error!(error = %e, window, "读取缓存统计失败");
+                tracing::error!(error = %e, window, scope = scope_label, "读取缓存统计失败");
                 return err_with_code(
                     ErrorCode::Db,
                     "读取缓存统计失败",
@@ -96,13 +126,20 @@ pub async fn cache(State(state): State<Arc<AppState>>, Query(q): Query<CacheQuer
     let pricing = CachePricing::default();
     let summary = summarize(&rows, &pricing);
     // 水位:以窗口内最新一条请求的 prompt_tokens 为输入侧 token,
-    // 对照设置中的 max_context_tokens(设置快照:不留锁跨 await)
-    let max_context = state.settings_snapshot().max_context_tokens;
+    // 对照对应模式的 max_context_tokens(任务侧取 for_mode(Task) 覆盖值)
+    let settings = state.settings_snapshot();
+    let max_context = if is_task_scope {
+        settings.for_mode(AppMode::Task).max_context_tokens
+    } else {
+        settings.max_context_tokens
+    };
     let latest_prompt = rows.last().map(|r| r.prompt_tokens).unwrap_or(0);
     let level = watermark(latest_prompt, max_context);
     Json(json!({
         "window": window,
+        "scope": scope_label,
         "session_id": q.session_id,
+        "task_id": q.task_id,
         "totals": {
             "count": summary.count,
             "total_prompt": summary.total_prompt,

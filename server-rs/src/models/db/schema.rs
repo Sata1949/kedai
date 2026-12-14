@@ -208,10 +208,12 @@ CREATE TABLE IF NOT EXISTS task_llm_calls (
   prompt_tokens     INTEGER NOT NULL DEFAULT 0,
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens  INTEGER NOT NULL DEFAULT 0,
-  elapsed_ms        INTEGER NOT NULL DEFAULT 0,
-  status            TEXT NOT NULL DEFAULT 'ok',
-  created_at        TEXT NOT NULL,
-  finish_reason     TEXT NOT NULL DEFAULT ''
+  elapsed_ms               INTEGER NOT NULL DEFAULT 0,
+  status                   TEXT NOT NULL DEFAULT 'ok',
+  created_at               TEXT NOT NULL,
+  finish_reason            TEXT NOT NULL DEFAULT '',
+  prompt_cache_hit_tokens  INTEGER NOT NULL DEFAULT 0,
+  prompt_cache_miss_tokens INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_task_llm_calls_task ON task_llm_calls(task_id, created_at);
 -- 任务消息(批次 R2 多轮用户输入):任务全程的用户输入与助手产出按行落库。

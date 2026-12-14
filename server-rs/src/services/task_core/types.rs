@@ -31,6 +31,10 @@ pub(crate) struct TaskGenOutput {
     pub completion_tokens: i64,
     /// completion 中推理消耗的 token(推理模型;0 = 无观测)
     pub reasoning_tokens: i64,
+    /// prompt 缓存命中 token(CACHE-TRIM-2;无缓存字段的提供商恒为 0)
+    pub prompt_cache_hit_tokens: i64,
+    /// prompt 缓存未命中 token(CACHE-TRIM-2;无缓存字段的提供商恒为 0)
+    pub prompt_cache_miss_tokens: i64,
     /// 推理正文字符数(reasoning_content 流;与 reasoning_tokens 互补,部分上游只给其一)
     pub reasoning_chars: usize,
     /// 本次调用模型请求的工具调用(仅下发 tools 的调用可能非空;问题②规划器侦察轮用,
@@ -40,4 +44,37 @@ pub(crate) struct TaskGenOutput {
     /// 聚合层按既有纪律丢弃(不入 `tool_calls`、记 warn),此处只留计数供
     /// 规划器侦察终轮判定「空文本 + tool_call」并触发一次纯文本提醒;其余调用方恒 0。
     pub dropped_tool_calls: usize,
+}
+
+impl TaskGenOutput {
+    /// 由累计 `TokenUsage` 构造落库用产出（CACHE-TRIM-2：保留 prompt 缓存命中/未命中统计）。
+    pub(crate) fn from_token_usage(usage: &crate::models::types::TokenUsage) -> Self {
+        Self::from_counts(
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.prompt_cache_hit_tokens,
+            usage.prompt_cache_miss_tokens,
+        )
+    }
+
+    /// 由基础计数构造空正文产出（供自愈补记 / 重试结转复用）。
+    pub(crate) fn from_counts(
+        prompt_tokens: i64,
+        completion_tokens: i64,
+        prompt_cache_hit_tokens: i64,
+        prompt_cache_miss_tokens: i64,
+    ) -> Self {
+        Self {
+            text: String::new(),
+            finish_reason: None,
+            prompt_tokens,
+            completion_tokens,
+            reasoning_tokens: 0,
+            prompt_cache_hit_tokens,
+            prompt_cache_miss_tokens,
+            reasoning_chars: 0,
+            tool_calls: Vec::new(),
+            dropped_tool_calls: 0,
+        }
+    }
 }

@@ -193,6 +193,8 @@ mod tests {
             elapsed_ms: 0,
             status: "ok".into(),
             finish_reason: String::new(),
+            prompt_cache_hit_tokens: 0,
+            prompt_cache_miss_tokens: 0,
             created_at: "c".into(),
         };
         let v = serde_json::to_value(&rec).unwrap();

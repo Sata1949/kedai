@@ -14,7 +14,6 @@ use crate::services::prompt_kit::{
 use crate::services::task_core::prompt_consts::{
     CUSTOM_REFLECT_PROMPT, EXECUTOR_PROMPT, TASK_INTERNAL_PLAN_PROMPT,
 };
-use crate::services::task_core::TaskGenOutput;
 use crate::services::task_engine::context::TaskRunContext;
 use crate::services::task_engine::flow_call;
 use crate::services::task_engine::sink;
@@ -467,17 +466,10 @@ impl CustomExecutor {
                 );
                 let text = res.content.trim().to_string();
                 let status = if text.is_empty() { "empty" } else { "ok" };
-                let out = TaskGenOutput {
-                    text: text.clone(),
-                    // 上游 finish_reason 经 run_tool_loop 末轮透出(可观测性问题①)
-                    finish_reason: res.finish_reason.clone(),
-                    prompt_tokens: total_usage.prompt_tokens,
-                    completion_tokens: total_usage.completion_tokens,
-                    reasoning_tokens: 0,
-                    reasoning_chars: 0,
-                    tool_calls: Vec::new(),
-                    dropped_tool_calls: 0,
-                };
+                let mut out = crate::services::task_engine::executor::usage_as_output(&total_usage);
+                out.text = text.clone();
+                // 上游 finish_reason 经 run_tool_loop 末轮透出(可观测性问题①)
+                out.finish_reason = res.finish_reason.clone();
                 self.svc.record_llm_call(
                     &ctx.task_id,
                     phase,

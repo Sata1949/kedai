@@ -1789,12 +1789,8 @@ pub struct TaskSubtaskRecord {
     pub finished_at: String,
 }
 
-/// 任务 LLM 调用追踪行(task_llm_calls 表;批次 3「调用情况」面板时间线数据源)。
-/// phase:planner | step | summarize | agent | subagent | audit;
-/// status:ok | empty | error;摘要为截断文本(不携带全量上下文,面板可展开查看)。
-/// finish_reason(可观测性问题①):上游 stop/length/content_filter 等;
-/// '' = 未知/未下发(旧行默认值)。length = max_tokens 截断——修复前截断调用
-/// 与正常完成同为 status=ok,面板无从区分。
+/// 任务 LLM 调用追踪行(task_llm_calls 表;phase:planner/step/summarize/agent/subagent/audit;
+/// status:ok/empty/error;finish_reason '' = 未知/未下发,length = max_tokens 截断)。
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskLlmCallRecord {
     pub id: String,
@@ -1809,8 +1805,10 @@ pub struct TaskLlmCallRecord {
     pub reasoning_tokens: i64,
     pub elapsed_ms: i64,
     pub status: String,
-    /// 上游 finish_reason(stop/length/...);'' = 未知/未下发(旧行兼容)
     pub finish_reason: String,
+    /// prompt 缓存命中/未命中 token（CACHE-TRIM-2；未观测/旧行为 0）
+    pub prompt_cache_hit_tokens: i64,
+    pub prompt_cache_miss_tokens: i64,
     pub created_at: String,
 }
 

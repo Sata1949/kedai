@@ -36,16 +36,7 @@ pub(crate) fn to_self_heals(records: &[SelfHealRecord]) -> Vec<TruncationHeal> {
 /// 由整轮累计 TokenUsage 构造 record_usage 入参(六模式执行器统一口径;
 /// reasoning 无分项观测记 0,详情以 task_llm_calls 行为准)。
 pub(crate) fn usage_as_output(usage: &TokenUsage) -> TaskGenOutput {
-    TaskGenOutput {
-        text: String::new(),
-        finish_reason: None,
-        prompt_tokens: usage.prompt_tokens,
-        completion_tokens: usage.completion_tokens,
-        reasoning_tokens: 0,
-        reasoning_chars: 0,
-        tool_calls: Vec::new(),
-        dropped_tool_calls: 0,
-    }
+    TaskGenOutput::from_token_usage(usage)
 }
 
 /// 六模式共用的终态拼装(C-2D):有可解释原因即 partial,否则 done。

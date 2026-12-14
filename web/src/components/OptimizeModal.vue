@@ -244,7 +244,7 @@ useDialogFocus(modalMask, close);
         </div>
 
         <!-- 缓存健康(近 N 轮加权命中率 / 费用估算 / 四级水位,数据来自 /api/diagnostics/cache) -->
-        <CacheHealthPanel />
+        <CacheHealthPanel :initial-scope="store.appMode === 'task' ? 'task' : 'chat'" />
 
         <!-- 记忆库(当前角色跨会话记忆:蒸馏 / 补录 / 注入开关,数据来自 /api/memory) -->
         <MemoryPanel :character-id="currentCharacterId" :session-id="currentSessionId" />

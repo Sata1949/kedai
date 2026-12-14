@@ -13,6 +13,8 @@ mod context_packs_ddl;
 mod ddl;
 // 任务三档授权的补列(2026-11-06;ddl.rs 已到千行阈值)
 mod ddl_task_authorization;
+// 任务缓存命中统计补列(CACHE-TRIM-2,2026-12-13;ddl.rs 已到千行阈值)
+mod ddl_task_cache;
 mod merge;
 
 pub use backup::{snapshot_before_upgrade, snapshot_database};
@@ -30,6 +32,7 @@ pub use ddl::{
     ensure_tool_calls_snapshot_id_column, ensure_undo_snapshots_restore_columns,
 };
 pub use ddl_task_authorization::ensure_tasks_tool_authorization_column;
+pub use ddl_task_cache::ensure_task_llm_calls_cache_columns;
 pub use merge::{merge_data_dirs, MergeReport, TableReport};
 
 const DATABASE_FILE: &str = "kedai.db";
@@ -695,32 +698,25 @@ mod tests {
             .count();
         assert_eq!(dup, 1, "重复迁移不应产生重复列");
 
-        // 迁移后 schema 与新版 CREATE_TABLES 建出的表 normalize 后一致(合并比对依赖)
-        let migrated = normalize_sql(
-            conn.query_row(
-                "SELECT sql FROM sqlite_schema WHERE type='table' AND name='task_llm_calls'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .unwrap()
-            .as_str(),
-        );
+        // 接续补齐 CACHE-TRIM-2 缓存列，再校验整体 schema 与新版 CREATE_TABLES 一致
+        ensure_task_llm_calls_cache_columns(&conn).unwrap();
+        let read_sql = |c: &Connection| {
+            let s: String = c
+                .query_row(
+                    "SELECT sql FROM sqlite_schema WHERE type='table' AND name='task_llm_calls'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            normalize_sql(&s)
+        };
         let fresh_conn = Connection::open_in_memory().unwrap();
         fresh_conn
             .execute_batch(crate::models::db::create_tables_sql())
             .unwrap();
-        let fresh = normalize_sql(
-            fresh_conn
-                .query_row(
-                    "SELECT sql FROM sqlite_schema WHERE type='table' AND name='task_llm_calls'",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
-                .unwrap()
-                .as_str(),
-        );
         assert_eq!(
-            migrated, fresh,
+            read_sql(&conn),
+            read_sql(&fresh_conn),
             "迁移后 task_llm_calls schema 应与新建库一致"
         );
         drop(conn);

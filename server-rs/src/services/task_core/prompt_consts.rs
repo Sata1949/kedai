@@ -609,6 +609,8 @@ mod tests {
             prompt_tokens: 100,
             completion_tokens: ct,
             reasoning_tokens: rt,
+            prompt_cache_hit_tokens: 0,
+            prompt_cache_miss_tokens: 0,
             reasoning_chars: 0,
             tool_calls: Vec::new(),
             dropped_tool_calls: 0,
