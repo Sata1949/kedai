@@ -302,6 +302,16 @@ pub(crate) fn capability_note(
                      涉及图像判断的步骤应据此核实而不是靠猜。",
                 );
             }
+            // 截图工具(VISION-L11):与视觉工具独立判定——仅开截图或两者兼开均如实告知规划器
+            let has_screenshot = allowed
+                .iter()
+                .any(|n| n == crate::tools::screenshot::TOOL_NAME);
+            if has_screenshot {
+                s.push_str(
+                    "另有截图工具 screenshot:可截取当前屏幕/指定显示器/指定窗口画面\
+                     (涉及桌面或界面实景核验的步骤可调用此工具取证)。",
+                );
+            }
         }
     }
     s
@@ -638,5 +648,43 @@ mod tests {
 
         // 下限兜底:思考占比不得除零(completion 为 0 走未知分支;此处钉住不 panic)
         let _ = empty_output_error("步骤", &mk(Some("stop"), 5, 0), Some(1));
+    }
+
+    /// VISION-L11：规划器能力段必须如实反映 `screenshot` 截图工具（四象限：无/仅视觉/仅截图/两者兼有）。
+    #[test]
+    fn capability_note_reports_screenshot_independently_and_with_vision() {
+        let ws = std::path::Path::new("D:/work");
+        let base = vec!["fs_read".to_string()];
+
+        let none = capability_note(StepCapability::ToolLoop, &base, Some(ws));
+        assert!(!none.contains("view_image"), "{none}");
+        assert!(!none.contains("screenshot"), "{none}");
+
+        let vision_only = capability_note(
+            StepCapability::ToolLoop,
+            &["fs_read".into(), "view_image".into()],
+            Some(ws),
+        );
+        assert!(vision_only.contains("view_image"), "{vision_only}");
+        assert!(!vision_only.contains("screenshot"), "{vision_only}");
+
+        let screenshot_only = capability_note(
+            StepCapability::ToolLoop,
+            &["fs_read".into(), "screenshot".into()],
+            Some(ws),
+        );
+        assert!(
+            screenshot_only.contains("screenshot"),
+            "仅开截图时能力段必须列出 screenshot: {screenshot_only}"
+        );
+        assert!(!screenshot_only.contains("view_image"), "{screenshot_only}");
+
+        let both = capability_note(
+            StepCapability::ToolLoop,
+            &["fs_read".into(), "view_image".into(), "screenshot".into()],
+            Some(ws),
+        );
+        assert!(both.contains("view_image"), "{both}");
+        assert!(both.contains("screenshot"), "{both}");
     }
 }

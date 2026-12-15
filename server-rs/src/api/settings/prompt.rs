@@ -432,6 +432,63 @@ pub async fn prompt_preview(
             .collect::<Vec<_>>()
             .join("\n");
         push_preview_layer(&mut layers, "world_book", "metadata", 3, summary);
+
+        // CARD-L1：角色扮演预览严格只读收集 [GENERATE:BEFORE/AFTER]、[RENDER:*]、@INJECT 与
+        // EJS injectPrompt，与引擎运行期共用归类实现，绝不落库且不触碰聊天正文。
+        if matches!(mode, AppMode::Roleplay) && !preview_entries.is_empty() {
+            let vars_snapshot = match query.session_id.as_deref() {
+                Some(sid) => {
+                    let sessions = state.sessions.clone();
+                    let sid = sid.to_string();
+                    state
+                        .db_call(move || sessions.load_assistant_vars(&sid))
+                        .await
+                        .unwrap_or_default()
+                }
+                None => crate::parsing::assistant::AssistantVars::new(),
+            };
+            let raw_str = |k: &str| {
+                raw.and_then(|r| r.get(k))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+            };
+            let inject_layers = crate::agents::engine::collect_preview_injects(
+                &preview_entries,
+                &vars_snapshot,
+                &character.chara_name,
+                &character.description,
+                raw_str("personality"),
+                raw_str("scenario"),
+                raw_str("mes_example"),
+            );
+            if !inject_layers.generate_before.is_empty() {
+                push_preview_layer(
+                    &mut layers,
+                    "generate_before",
+                    "system",
+                    4,
+                    inject_layers.generate_before.join("\n\n"),
+                );
+            }
+            if !inject_layers.generate_after.is_empty() {
+                push_preview_layer(
+                    &mut layers,
+                    "generate_after",
+                    "system",
+                    4,
+                    inject_layers.generate_after.join("\n\n"),
+                );
+            }
+            for (label, role, content) in inject_layers.insertions {
+                push_preview_layer(
+                    &mut layers,
+                    format!("inject_insertion:{label}"),
+                    role,
+                    2,
+                    content,
+                );
+            }
+        }
     }
 
     // 带角色卡上下文时以「确有常驻条目会被静默丢弃」为准,避免在全激发卡上报无信号的警;

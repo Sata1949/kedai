@@ -277,15 +277,16 @@ impl TaskService {
                 return false;
             }
         };
-        let changed = self
-            .db
-            .write()
-            .execute(
-                "UPDATE tasks SET flow_snapshot = ?1, updated_at = ?2 WHERE id = ?3",
-                params![json, now_iso(), id],
-            )
-            .map(|n| n > 0)
-            .unwrap_or(false);
+        let changed = Self::blocking(|| {
+            self.db
+                .write()
+                .execute(
+                    "UPDATE tasks SET flow_snapshot = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![json, now_iso(), id],
+                )
+                .map(|n| n > 0)
+                .unwrap_or(false)
+        });
         if !changed {
             tracing::error!(task_id = id, "流程快照写入未命中任何任务行");
         }

@@ -55,8 +55,10 @@ impl TaskService {
     /// 写入本轮运行期自检问题(空切片 = 清空)。DB 写失败只记日志、返回 false,
     /// 不阻断任务收尾——持久化失败最多让成果卡少一行提示,不该把任务判失败。
     pub(crate) fn set_runtime_issues(&self, id: &str, issues: &[String]) -> bool {
-        let conn = self.db.write();
-        write(&conn, id, issues)
+        Self::blocking(|| {
+            let conn = self.db.write();
+            write(&conn, id, issues)
+        })
     }
 
     /// 清空运行期自检问题(重跑/批准/追加指令起跑时调用)。

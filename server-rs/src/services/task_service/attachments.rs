@@ -200,21 +200,23 @@ impl TaskService {
             mime: mime.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()),
             created_at: now_iso(),
         };
-        let conn = self.db.write();
-        if let Err(e) = conn.execute(
-            "INSERT INTO task_attachments (id, task_id, name, rel_path, size, mime, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                record.id,
-                record.task_id,
-                record.name,
-                record.rel_path,
-                record.size,
-                record.mime,
-                record.created_at,
-            ],
-        ) {
-            drop(conn);
+        let inserted = Self::blocking(|| {
+            let conn = self.db.write();
+            conn.execute(
+                "INSERT INTO task_attachments (id, task_id, name, rel_path, size, mime, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    record.id,
+                    record.task_id,
+                    record.name,
+                    record.rel_path,
+                    record.size,
+                    record.mime,
+                    record.created_at,
+                ],
+            )
+        });
+        if let Err(e) = inserted {
             let _ = std::fs::remove_file(&full_path);
             return Err(format!("附件记录写入失败: {e}"));
         }
@@ -370,14 +372,14 @@ impl TaskService {
         let Some(record) = record else {
             return Ok(false);
         };
-        let conn = self.db.write();
-        let deleted = conn
-            .execute(
+        let deleted = Self::blocking(|| {
+            let conn = self.db.write();
+            conn.execute(
                 "DELETE FROM task_attachments WHERE id = ?1 AND task_id = ?2",
                 params![attachment_id, task.id],
             )
-            .map_err(|e| format!("附件记录删除失败: {e}"))?;
-        drop(conn);
+        })
+        .map_err(|e| format!("附件记录删除失败: {e}"))?;
         if deleted == 0 {
             return Ok(false);
         }

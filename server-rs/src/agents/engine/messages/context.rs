@@ -14,23 +14,22 @@ use crate::agents::engine::worldbook::{
 use crate::agents::engine::{AgentEngine, AgentRunRequest, RunContext};
 use crate::models::types::MessageRecord;
 use crate::parsing::assistant::{
-    collect_generate_entries_with, collect_init_vars, render_assistant_content_with, CharacterCtx,
-    PresetPromptCtx, RenderCtx, RenderCtxData,
+    collect_init_vars, CharacterCtx, PresetPromptCtx, RenderCtx, RenderCtxData,
 };
 use crate::parsing::macros::{expand_macros, MacroCtx};
 use crate::parsing::regex_script::{
     apply_prompt_regex_scripts, extract_regex_scripts, RegexMacroCtx, RegexScript,
     PLACEMENT_AI_OUTPUT, PLACEMENT_USER_INPUT,
 };
-use crate::parsing::world_book::WorldEntry;
 use crate::services::prompt_inject_service::PromptInjectConfig;
 use crate::services::prompt_kit::untrusted_boundary;
 use serde_json::Value;
 
 use super::{
     append_memory_notice, apply_inject_insertions, build_llm_messages_with_card,
-    insert_memory_slot, insert_recall_slot, insert_summary_slot, parse_inject_insertion,
-    trim_to_context, CardTexts, InjectAt, InjectInsertion, LiteraryTexts, PersonaTexts,
+    classify_inject_layers, insert_memory_slot, insert_recall_slot, insert_summary_slot,
+    separate_inject_entries, trim_to_context, CardTexts, InjectInsertion, LiteraryTexts,
+    PersonaTexts,
 };
 
 /// 阶段 2「上下文收集」的只读产物:字符卡/历史/世界书/设置快照等,
@@ -301,25 +300,9 @@ impl AgentEngine {
             },
         };
         // 世界书条目分离:注入标签条目([GENERATE]/[RENDER]/[InitialVariables]/@INJECT)
-        // 单独处理,其余走普通注入链路。渲染在分离阶段完成(变量树已初始化)。
-        let (generate_entries, mut normal_entries) =
-            collect_generate_entries_with(&entries, &mut render_ctx);
-        // @INJECT 精确消息插入条目分离:comment 含 @INJECT 的条目(须 disabled 才生效,
-        // 与 ST 原版语义一致)内容渲染后按位置插入消息数组,不进普通世界书注入。
-        let mut inject_insertions: Vec<(InjectInsertion, String)> = Vec::new();
-        let mut world_entries: Vec<WorldEntry> = Vec::new();
-        for e in normal_entries.drain(..) {
-            if let Some(spec) = parse_inject_insertion(&e.comment) {
-                if !e.enabled {
-                    let rendered = render_assistant_content_with(&e.content, &mut render_ctx);
-                    if !rendered.trim().is_empty() {
-                        inject_insertions.push((spec, rendered));
-                    }
-                }
-                continue;
-            }
-            world_entries.push(e);
-        }
+        // 与只读预览共用 `separate_inject_entries`(CARD-L1),杜绝运行期与预览漂移。
+        let (generate_entries, mut inject_insertions, world_entries) =
+            separate_inject_entries(&entries, &mut render_ctx);
         // 世界书分组(C7):常温 + 激发 + 有界递归(深度3) + 会话级粘性/冷却 + 字符预算裁剪
         let max_triggered_chars = Some((((snip_max_context.max(4096) / 4).max(4096)) as usize) * 3);
         let mut world = {
@@ -359,64 +342,10 @@ impl AgentEngine {
             }
             world.triggered = kept_trig;
         }
-        // GENERATE 注入分类:BEFORE 拼 system 开头、AFTER 拼 system 末尾;
-        // GENERATE:idx / GENERATE:REGEX 转 @INJECT 插入消息数组。
-        // RENDER:BEFORE / RENDER:AFTER 与 GENERATE 同路并入 system 首/尾(酒馆原版
-        // RENDER 仅影响显示渲染、不影响生成;kedai 无独立显示渲染管道,故并入生成注入,
-        // 语义差异见 plan6-ecosystem-devtools.md 6a 实施记录,前端显示渲染留扩展位)。
-        let mut generate_before: Vec<String> = Vec::new();
-        let mut generate_after: Vec<String> = Vec::new();
-        for ge in &generate_entries {
-            match &ge.tag {
-                crate::parsing::assistant::InjectTag::GenerateBefore
-                | crate::parsing::assistant::InjectTag::RenderBefore => {
-                    generate_before.push(ge.rendered.clone());
-                }
-                crate::parsing::assistant::InjectTag::GenerateAfter
-                | crate::parsing::assistant::InjectTag::RenderAfter => {
-                    generate_after.push(ge.rendered.clone());
-                }
-                crate::parsing::assistant::InjectTag::GenerateIndex { idx, before } => {
-                    // 第 idx 条消息(0-based,非 system)的开头/结尾 = 该位置前/后插入
-                    let pos = if *before {
-                        *idx as i64
-                    } else {
-                        *idx as i64 + 1
-                    };
-                    inject_insertions.push((
-                        InjectInsertion::Pos {
-                            pos,
-                            role: "user".into(),
-                        },
-                        ge.rendered.clone(),
-                    ));
-                }
-                crate::parsing::assistant::InjectTag::GenerateRegex { pattern, .. } => {
-                    // 匹配到的消息之后插入(该消息的回应素材)
-                    inject_insertions.push((
-                        InjectInsertion::Regex {
-                            pattern: pattern.clone(),
-                            at: InjectAt::After,
-                            role: "user".into(),
-                        },
-                        ge.rendered.clone(),
-                    ));
-                }
-                _ => {
-                    // InitialVariables 由 init 阶段处理(collect_generate_entries_with 已分流,
-                    // 不会进 generate_entries);保留分支作防御,静默跳过不影响其余注入。
-                }
-            }
-        }
-        // injectPrompt 登记(ST-Prompt-Template):模板内 injectPrompt(key, prompt, order?, sticky?, uid?)
-        // 登记的注入提示词,按 order/position 排序后并入 generate_after(system 尾部,计入 protected_tail)。
-        let mut injected_prompts: Vec<_> = std::mem::take(&mut render_ctx.data.injected);
-        injected_prompts.sort_by_key(|p| (p.order, p.position));
-        for p in injected_prompts {
-            if !p.prompt.trim().is_empty() {
-                generate_after.push(p.prompt);
-            }
-        }
+        // GENERATE / RENDER / injectPrompt 统一归类(CARD-L1:与只读预览同源实现)。
+        let injected_prompts = std::mem::take(&mut render_ctx.data.injected);
+        let (generate_before, generate_after) =
+            classify_inject_layers(&generate_entries, &mut inject_insertions, injected_prompts);
         // 释放渲染上下文(解除对 rctx.assistant_vars 的可变借用,后续阶段可再借用)
         drop(render_ctx);
         drop(scopes_guard);

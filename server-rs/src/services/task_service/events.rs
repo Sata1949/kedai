@@ -344,41 +344,47 @@ impl TaskService {
         status: Option<TaskStatus>,
         detail: Option<&str>,
     ) -> Result<Option<(u64, String)>, ()> {
-        let mut last_err = String::new();
-        for _attempt in 1..=2 {
-            let mut conn = self.db.write();
-            let tx = match conn.transaction() {
-                Ok(tx) => tx,
-                Err(e) => {
-                    last_err = format!("开启事务失败: {e}");
-                    continue;
-                }
-            };
-            match Self::persist_event(&tx, task_id, kind, title, status, detail, None, None, None) {
-                Ok(v) => {
-                    if let Err(e) = tx.commit() {
-                        last_err = format!("提交失败: {e}");
+        Self::blocking(|| {
+            let mut last_err = String::new();
+            for _attempt in 1..=2 {
+                let mut conn = self.db.write();
+                let tx = match conn.transaction() {
+                    Ok(tx) => tx,
+                    Err(e) => {
+                        last_err = format!("开启事务失败: {e}");
                         continue;
                     }
-                    return Ok(Some(v));
-                }
-                Err(e) => {
-                    // 任务行不存在不是故障:外键写不进去属预期
-                    if Self::task_row_missing(&tx, task_id) {
-                        tracing::warn!(task_id = task_id, "任务行已删除,事件按瞬态广播(不落库)");
-                        return Ok(None);
+                };
+                match Self::persist_event(
+                    &tx, task_id, kind, title, status, detail, None, None, None,
+                ) {
+                    Ok(v) => {
+                        if let Err(e) = tx.commit() {
+                            last_err = format!("提交失败: {e}");
+                            continue;
+                        }
+                        return Ok(Some(v));
                     }
-                    last_err = e;
+                    Err(e) => {
+                        if Self::task_row_missing(&tx, task_id) {
+                            tracing::warn!(
+                                task_id = task_id,
+                                "任务行已删除,事件按瞬态广播(不落库)"
+                            );
+                            return Ok(None);
+                        }
+                        last_err = e;
+                    }
                 }
             }
-        }
-        tracing::error!(
-            task_id = task_id,
-            kind = kind.as_str(),
-            error = last_err,
-            "任务事件落库失败(已重试一次),放弃本帧且不广播"
-        );
-        Err(())
+            tracing::error!(
+                task_id = task_id,
+                kind = kind.as_str(),
+                error = last_err,
+                "任务事件落库失败(已重试一次),放弃本帧且不广播"
+            );
+            Err(())
+        })
     }
 
     /// 构造一条落库型任务事件的广播载荷(seq/at 来自 `persist_event` 的返回值)。
