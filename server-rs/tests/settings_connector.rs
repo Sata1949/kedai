@@ -189,10 +189,41 @@ async fn mock_auto_switches_to_openai_on_save() {
     assert_eq!(conn["http_status"], json!(200));
 
     // 持久化文件包含保存的配置(build_test_app 的进程级共享数据目录;只读断言,不建目录)
+    // ENV-1:Windows 高并发下原子重命名瞬间可能遇到分享冲突(Os 32)或短暂 NotFound(Os 2),做短暂退避重试
     let settings_path = std::env::temp_dir()
         .join(format!("kedai-test-{}", std::process::id()))
         .join("settings.json");
-    let text = std::fs::read_to_string(&settings_path).expect("settings.json 应已持久化");
+    let text = {
+        let mut last_err = None;
+        let mut content = None;
+        for _ in 0..15 {
+            match std::fs::read_to_string(&settings_path) {
+                Ok(s) => {
+                    content = Some(s);
+                    break;
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) || e.raw_os_error() == Some(32) =>
+                {
+                    last_err = Some(e);
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        content.unwrap_or_else(|| {
+            panic!(
+                "settings.json 应已持久化: {}",
+                last_err.map(|e| e.to_string()).unwrap_or_default()
+            )
+        })
+    };
     assert!(text.contains(&format!("http://{address}/v1")));
     assert!(text.contains("deepseek-chat"));
     assert!(text.contains("65536"));

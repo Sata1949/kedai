@@ -202,7 +202,7 @@ impl TaskService {
     /// 注意:`record_self_heals` 不包——它不直接取写锁,而是委托给下方已包装的
     /// `record_llm_call`/`record_usage`;包了只会形成多余的嵌套。
     #[inline]
-    fn blocking<T>(f: impl FnOnce() -> T) -> T {
+    pub(super) fn blocking<T>(f: impl FnOnce() -> T) -> T {
         crate::utils::blocking::park_worker(f)
     }
 
@@ -341,30 +341,6 @@ impl TaskService {
                 None,
                 Some(status),
                 Some("任务已产出最终结果".into()),
-            )
-        })
-    }
-
-    /// planned 态写入计划清单文本(批次 R1,plan 模式):只更新 result 列,不动状态
-    /// (planned 终态由 PlanExecutor 先行写入,本方法随其后)。
-    /// planned 态 result 的语义是「待批准的计划清单」:供用户在批准前预览完整计划;
-    /// 批准续跑完成后由终态 result(**汇总文本**,提交 2 起不再拼「## 最终计划」段)
-    /// 整体覆盖。
-    /// 写库成功后发射既有 kind="status" 事件(detail 与终态 set_result 文案区分;
-    /// 不引入新事件 kind;WP4 纪律:仅 DB 写成功后发射)。
-    pub(crate) fn set_planned_result(&self, id: &str, result: &str) -> bool {
-        Self::blocking(|| {
-            let conn = self.db.write();
-            // PRODCAP-1:事实写 + 事件落库同事务,提交后广播
-            self.exec_with_event(
-                &conn,
-                Some(id),
-                "UPDATE tasks SET result = ?1, updated_at = ?2 WHERE id = ?3",
-                params![result, now_iso(), id],
-                TaskEventKind::Status,
-                None,
-                Some(TaskStatus::Planned),
-                Some("计划清单已写入,待批准".into()),
             )
         })
     }

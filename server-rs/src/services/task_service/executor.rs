@@ -183,10 +183,12 @@ impl TaskService {
         finalize_run(self, task_id, token, ended_by_cancel, error);
     }
 
-    /// 当前 token 的计划清单落 result 并清理条目；approve 再登记新轮。
+    /// 当前 token 的计划清单与 planned 状态及批准事件同事务落库并清理条目(ENV-4)；approve 再登记新轮。
     pub(crate) fn planned_mode_run(&self, task_id: &str, token: u64, result: &str) {
-        if self.is_current_run(task_id, token) && !self.set_planned_result(task_id, result) {
-            tracing::error!(task_id, token, "计划清单落库失败(planned 路径)");
+        if self.is_current_run(task_id, token)
+            && !self.set_planned_with_result(task_id, result, "计划已产出,待批准")
+        {
+            tracing::error!(task_id, token, "计划清单与 planned 状态原子落库失败");
         }
         self.remove_cancel_if(task_id, token);
     }
@@ -387,8 +389,7 @@ impl TaskService {
         for (i, s) in steps.iter().enumerate() {
             listing.push_str(&format!("\n{}. {}:{}", i + 1, s.name, s.goal));
         }
-        let _ = self.set_planned_result(id, &listing);
-        // assistant 修订说明落库:共 N 步 + 步骤名清单(截 200 字符防膨胀)
+        // assistant 修订说明先于 ApprovalRequired 落库,确保前端收到批准事件拉详情即含本条消息
         let names = steps
             .iter()
             .map(|s| s.name.as_str())
@@ -401,14 +402,7 @@ impl TaskService {
             "plan_chat",
             &format!("计划已修订,共 {} 步:{}", steps.len(), names),
         );
-        // 重发批准请求:计划已变,需用户重新审阅批准(前端经此事件刷新批准区)
-        self.emit_event(
-            TaskEventKind::ApprovalRequired,
-            id,
-            None,
-            Some(TaskStatus::Planned),
-            Some("计划已修订,待批准".into()),
-        );
+        let _ = self.set_planned_with_result(id, &listing, "计划已修订,待批准");
         self.remove_cancel_if(id, token);
         Ok(steps)
     }
@@ -815,22 +809,38 @@ impl TaskService {
         Ok(out)
     }
 
-    /// 执行阶段的工具名单(规划器能力段用,D1):与 `solo::run_agent_loop` 的工具循环
-    /// 走**同一处编译纪律**(`task_engine::tool_policy::compile`),避免「规划器被告知的
-    /// 工具面」与「执行者实际拿到的工具面」两处各自推断而漂移。
-    /// `has_scope`:任务是否绑定了作用域(工作区或 scratch)——决定 `fs_*` 族是否下发。
-    fn planned_step_tools(&self, has_scope: bool) -> Vec<String> {
+    /// 按任务实际生效连接解析视觉输入能力(TQUAL-20)：任务级 connection_id → 任务模式默认连接 → 全局默认连接。
+    pub(super) async fn task_supports_vision(&self, connection_id: Option<&str>) -> bool {
         let settings = self.task_settings();
-        crate::services::task_engine::tool_policy::compile(
+        let effective = connection_id
+            .map(str::to_string)
+            .or_else(|| crate::services::settings_service::task_mode_default_connection(&settings));
+        match self.engine.resolve_connector(effective.as_deref()).await {
+            Ok((connector, _)) => connector.capabilities().supports_vision,
+            Err(_) => crate::services::settings_service::vision_enabled(&settings),
+        }
+    }
+
+    /// 执行阶段的工具名单(规划器能力段用,D1/TQUAL-20):与 `solo::run_agent_loop` 的工具循环
+    /// 走**同一处编译纪律**(`compile_with_authorization` + 任务实际连接视觉位),避免规划与执行工具面漂移。
+    async fn planned_step_tools(
+        &self,
+        has_scope: bool,
+        connection_id: Option<&str>,
+        task_authorization: Option<crate::models::tool_policy::TaskAuthorizationMode>,
+    ) -> Vec<String> {
+        let settings = self.task_settings();
+        let vision = self.task_supports_vision(connection_id).await;
+        crate::services::task_engine::tool_policy::compile_with_authorization(
             &settings.task_tool_policy,
             &settings.task_tool_allowlist,
             &self.engine.tool_registry(),
             has_scope,
-            // 规划与执行共用同一组能力开关，不能向规划器宣称执行者拿不到的工具。
             settings.task_coding_bundle_enabled,
-            crate::services::settings_service::vision_enabled(&settings),
+            vision,
             settings.vision_screenshot_enabled,
             settings.task_context_offload_enabled,
+            task_authorization,
         )
         .allowed
     }
@@ -856,22 +866,23 @@ impl TaskService {
     /// TM-SCOUT-1 把原先两处逐字重复的拼接抽到这里):
     /// PLANNER_PROMPT + 能力段 + 侦察指引(defs 非空时) + 世界书(untrusted 包裹)。
     /// 修订轮在此之上追加 PLANNER_REVISE_GUIDANCE(调用方补,首轮/修订轮的区分保持)。
-    fn planner_system_prompt(
+    async fn planner_system_prompt(
         &self,
         character_id: Option<&str>,
         scope: Option<&crate::models::types::ExecScope>,
         capability: crate::services::task_core::prompt_consts::StepCapability,
+        connection_id: Option<&str>,
+        task_authorization: Option<crate::models::tool_policy::TaskAuthorizationMode>,
     ) -> String {
         use crate::services::task_core::prompt_consts::{capability_note, planner_scout_guidance};
         let mut sys = String::from(super::prompt::PLANNER_PROMPT);
+        let tools = self
+            .planned_step_tools(scope.is_some(), connection_id, task_authorization)
+            .await;
         // 执行阶段能力段(D1):不告诉规划器执行者有什么,它就会把交付物规划成文件
         sys.push_str(&format!(
             "\n\n{}",
-            capability_note(
-                capability,
-                &self.planned_step_tools(scope.is_some()),
-                scope.map(|s| s.workspace()),
-            )
+            capability_note(capability, &tools, scope.map(|s| s.workspace()))
         ));
         // 侦察指引(TM-SCOUT-1 D1(a)):仅在确有可用只读工具时追加;指引含工作区根,
         // 故仅作用域存在时构造(无作用域时 defs 本就为空,此处是双保险)
@@ -935,7 +946,16 @@ impl TaskService {
         scope: Option<Arc<crate::models::types::ExecScope>>,
         capability: crate::services::task_core::prompt_consts::StepCapability,
     ) -> Result<TaskGenOutput, String> {
-        let sys = self.planner_system_prompt(character_id, scope.as_deref(), capability);
+        let task_meta = self.get(task_id);
+        let sys = self
+            .planner_system_prompt(
+                character_id,
+                scope.as_deref(),
+                capability,
+                task_meta.as_ref().and_then(|t| t.connection_id.as_deref()),
+                task_meta.as_ref().and_then(|t| t.tool_authorization),
+            )
+            .await;
         // 工作区侦察快照(TM-SCOUT-1 D1(b)):注入 user 消息「目标段之后」——位置与
         // prompt_summary 的可见性(每消息截 800 字符)配套;不拆独立消息是因为
         // anthropic 方言要求 user/assistant 交替,连续两条 user 会被拒。
@@ -976,8 +996,15 @@ impl TaskService {
     ) -> Result<TaskGenOutput, String> {
         // system 与首轮规划共用同一构建(TM-SCOUT-1):能力段口径一致(D1),
         // 侦察指引与快照条件、世界书包裹随之同源
-        let mut sys =
-            self.planner_system_prompt(task.character_id.as_deref(), scope.as_deref(), capability);
+        let mut sys = self
+            .planner_system_prompt(
+                task.character_id.as_deref(),
+                scope.as_deref(),
+                capability,
+                task.connection_id.as_deref(),
+                task.tool_authorization,
+            )
+            .await;
         // 内置修订指引段(不包裹,与内置规划器指令同口径)
         sys.push_str(&format!("\n\n{}", super::prompt::PLANNER_REVISE_GUIDANCE));
 
@@ -1262,7 +1289,7 @@ impl TaskService {
             false,
             false,
         );
-        let user = self.legacy_step_user_message(task, &step.goal);
+        let user = self.legacy_step_user_message(task, &step.goal).await;
         let messages = vec![
             LlmMessage::plain("system", &sys),
             LlmMessage::plain("user", &user),
@@ -1341,7 +1368,7 @@ impl TaskService {
                 crate::services::prompt_kit::untrusted_boundary_task("agent_prompt", &rendered)
             ));
         }
-        let user = self.legacy_summary_user_message(task, plan);
+        let user = self.legacy_summary_user_message(task, plan).await;
         let messages = vec![
             LlmMessage::plain("system", &sys),
             LlmMessage::plain("user", &user),

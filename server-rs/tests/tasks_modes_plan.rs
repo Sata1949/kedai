@@ -1304,3 +1304,40 @@ async fn approve_with_unknown_exec_mode_is_rejected() {
         "拒绝非法执行方式后任务应仍是 planned: {detail}"
     );
 }
+
+/// ENV-4 端到端回归：plan 模式进入 planned 时，status='planned' 与 result 计划清单必须先于
+/// approval_required 同事务落库，事件回放中 approval_required 之后不得再出现补写 result 的 status:planned。
+#[tokio::test]
+async fn env4_plan_planned_status_and_result_commit_before_approval_event() {
+    let app = test_app();
+    let id = planned_task(app, plan_title_two_steps()).await;
+
+    let (_, detail) = send_json(app, "GET", &format!("/api/tasks/{id}"), json!({})).await;
+    assert_eq!(detail["task"]["status"], "planned");
+    let result = detail["task"]["result"].as_str().unwrap_or("");
+    assert!(
+        result.contains("计划已产出"),
+        "planned 态一经可见即应携带计划清单预览: {detail}"
+    );
+
+    let (st, ev) = send_json(
+        app,
+        "GET",
+        &format!("/api/tasks/{id}/events?after=0&limit=50"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "读取事件应 200: {ev}");
+    let events = ev["events"].as_array().unwrap();
+    let approval_idx = events
+        .iter()
+        .position(|e| e["kind"] == "approval_required")
+        .unwrap_or_else(|| panic!("应存在 approval_required 事件: {ev}"));
+    let after_approval_planned = events[approval_idx + 1..]
+        .iter()
+        .any(|e| e["kind"] == "status" && e["status"] == "planned");
+    assert!(
+        !after_approval_planned,
+        "approval_required 之后不得再出现迟到的 status:planned（说明 status 与 result 未同事务）: {ev}"
+    );
+}

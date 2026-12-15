@@ -58,8 +58,8 @@ impl TaskToolPolicy {
 /// 决定 fs_* 族是否下发,见 [`workspace_gate`]。
 /// `coding_pack_enabled`:编码能力包开关(**task 合并值**,与提示词缺省值同源口径)——
 /// 决定包专属工具(`fs_patch`)是否下发,见 [`coding_pack_gate`]。
-/// `vision_enabled`:生效连接的「视觉输入」能力位(取值口径单一出处
-/// `settings_service::vision_enabled`;默认连接口径)——决定视觉三件是否下发,见 [`vision_gate`]。
+/// `vision_enabled`:任务实际生效连接的「视觉输入」能力位（任务级 connection_id → 任务模式默认连接 →
+/// 全局默认连接，见 `task_engine::run_inner` 与 `TaskService::task_supports_vision`）——决定视觉三件是否下发,见 [`vision_gate`]。
 /// `screenshot_enabled`:「视觉与截图」总开关(`vision_screenshot_enabled`,全局扁平,
 /// 默认关)——决定截图工具是否下发,见 [`screenshot_gate`]。
 /// `task_context_offload_enabled`：扁平全局开关，关闭时连显式白名单/自动档也不下发回读工具。

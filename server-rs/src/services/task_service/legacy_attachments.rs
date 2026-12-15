@@ -24,7 +24,7 @@ impl TaskService {
     /// 该模式 `StepCapability::NoTools`，模型确实拿不到 `fs_read`。注入文案必须如实
     /// 说「本模式无读取工具」，否则模型会照做不了、只能回报「读取工具返回空白」，
     /// 等于提示词在说谎（同一轮实测抓到的 ATTACH-1-L2）。
-    pub(super) fn attachment_suffix(&self, task: &TaskRecord) -> String {
+    pub(super) async fn attachment_suffix(&self, task: &TaskRecord) -> String {
         let list = match self.list_attachments(&task.id) {
             Ok(v) if !v.is_empty() => v,
             Ok(_) => return String::new(),
@@ -46,13 +46,12 @@ impl TaskService {
                 mime: a.mime,
             })
             .collect();
+        let vision = self
+            .task_supports_vision(task.connection_id.as_deref())
+            .await;
         // 用空目标拼接，只取附件段本身（标题/目标位置由各调用方自己给）
-        let section = crate::services::task_engine::attachments::with_attachments(
-            "",
-            &briefs,
-            crate::services::settings_service::vision_enabled(&self.task_settings()),
-            false,
-        );
+        let section =
+            crate::services::task_engine::attachments::with_attachments("", &briefs, vision, false);
         if section.is_empty() {
             return String::new();
         }
@@ -67,15 +66,19 @@ impl TaskService {
     /// 两段之间必须留空行（ATTFIX-8）：`suffix.trim_start()` 只剥前导空白，若直接
     /// 拼 `step_goal`，附件段的末行「…请改用 Solo / 多 Agent / 团队等带工具的模式。」
     /// 会和步骤目标粘成同一行——Markdown 上是一句，模型读起来也是一句。
-    pub(super) fn legacy_step_user_message(&self, task: &TaskRecord, step_goal: &str) -> String {
-        join_step_user_message(&self.attachment_suffix(task), step_goal)
+    pub(super) async fn legacy_step_user_message(
+        &self,
+        task: &TaskRecord,
+        step_goal: &str,
+    ) -> String {
+        join_step_user_message(&self.attachment_suffix(task).await, step_goal)
     }
 
     /// 汇总的 user 消息：目标 + 附件段 + 各步骤结果。
     ///
     /// 附件段放在**目标之后、结果之前**——各步骤结果可以很长（实测单步产出动辄数千字），
     /// 放末尾既会被摘要截掉，也让模型在长上下文里更难注意到。
-    pub(super) fn legacy_summary_user_message(
+    pub(super) async fn legacy_summary_user_message(
         &self,
         task: &TaskRecord,
         plan: &[crate::models::types::TaskStep],
@@ -83,7 +86,7 @@ impl TaskService {
         let mut user = format!(
             "用户目标:\n{}{}\n\n各步骤结果:\n",
             task.title,
-            self.attachment_suffix(task)
+            self.attachment_suffix(task).await
         );
         for (i, s) in plan.iter().enumerate() {
             user.push_str(&format!(
