@@ -55,6 +55,12 @@ describe('getCacheDiagnostics', () => {
     expect(String(spy.mock.calls[1][0])).toBe('/api/diagnostics/cache?session_id=sess-1&window=50');
   });
 
+  it('CACHE-TRIM-2:支持 scope=task 与 taskId 查询任务侧缓存统计', async () => {
+    const spy = mockFetchSequence({ body: sample });
+    await getCacheDiagnostics({ scope: 'task', taskId: 'task-1', window: 20 });
+    expect(String(spy.mock.calls[1][0])).toBe('/api/diagnostics/cache?scope=task&task_id=task-1&window=20');
+  });
+
   it('完整解析 totals / entries / pricing / cost / saved / watermark 字段', async () => {
     mockFetchSequence({ body: sample });
     const data = await getCacheDiagnostics({ window: 20 });

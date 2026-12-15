@@ -16,11 +16,13 @@ import {
   watermarkLitCount,
 } from './cacheHealth';
 
-const props = defineProps<{ sessionId?: string }>();
+const props = defineProps<{ sessionId?: string; initialScope?: 'chat' | 'task'; taskId?: string }>();
 
 /** 统计窗口(近 N 轮请求),切换后立即重新请求 */
 const WINDOW_OPTIONS = [20, 50, 100] as const;
 const windowSize = ref<number>(20);
+/** 统计来源（CACHE-TRIM-2）：支持在聊天记录与任务执行之间切换 */
+const scope = ref<'chat' | 'task'>(props.initialScope ?? 'chat');
 
 const loading = ref(false);
 const error = ref('');
@@ -30,7 +32,11 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    data.value = await api.getCacheDiagnostics({ sessionId: props.sessionId, window: windowSize.value });
+    data.value = await api.getCacheDiagnostics(
+      scope.value === 'task'
+        ? { scope: 'task', taskId: props.taskId, window: windowSize.value }
+        : { sessionId: props.sessionId, window: windowSize.value },
+    );
   } catch (e) {
     error.value = `加载失败:${(e as Error).message}`;
   } finally {
@@ -70,8 +76,18 @@ const entryRows = computed(() =>
       prompt_cache 字段口径；命中率按 token 加权，非按请求条数)。
     </p>
 
-    <!-- 窗口切换 + 刷新 -->
+    <!-- 来源与窗口切换 + 刷新 -->
     <div style="display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2)">
+      <select
+        v-model="scope"
+        class="sv-select"
+        style="width: auto"
+        title="统计来源:聊天记录或任务执行(切换后重新请求)"
+        @change="load"
+      >
+        <option value="chat">聊天记录</option>
+        <option value="task">任务执行</option>
+      </select>
       <select
         v-model.number="windowSize"
         class="sv-select"

@@ -144,16 +144,7 @@ impl CustomExecutor {
                         &ctx.task_id,
                         g.phase,
                         Some(index),
-                        &TaskGenOutput {
-                            text: String::new(),
-                            finish_reason: None,
-                            prompt_tokens: carried_prompt,
-                            completion_tokens: carried_completion,
-                            reasoning_tokens: 0,
-                            reasoning_chars: 0,
-                            tool_calls: Vec::new(),
-                            dropped_tool_calls: 0,
-                        },
+                        &TaskGenOutput::from_counts(carried_prompt, carried_completion, 0, 0),
                     );
                 }
                 return res;

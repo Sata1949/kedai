@@ -181,6 +181,9 @@ impl Db {
                 // 幂等 schema 升级(可观测性问题①):旧库 task_llm_calls 补 finish_reason 列
                 crate::migration::ensure_task_llm_calls_finish_reason_column(&conn)
                     .map_err(|e| format!("升级 task_llm_calls finish_reason 列失败: {e}"))?;
+                // 幂等 schema 升级(CACHE-TRIM-2):旧库 task_llm_calls 补 prompt 缓存两列
+                crate::migration::ensure_task_llm_calls_cache_columns(&conn)
+                    .map_err(|e| format!("升级 task_llm_calls 缓存列失败: {e}"))?;
                 // 幂等 schema 升级(批次 4 子任务终态语义):两张子任务表补 finished_at 列
                 crate::migration::ensure_agent_subtasks_finished_at_column(&conn)
                     .map_err(|e| format!("升级 agent_subtasks finished_at 列失败: {e}"))?;

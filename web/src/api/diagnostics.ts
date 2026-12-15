@@ -48,7 +48,10 @@ export interface CacheWatermark {
 /** 诊断响应:命中率汇总 + 逐条明细 + 费用/节省估算(后端已算好,元)+ 水位报告 */
 export interface CacheDiagnostics {
   window: number;
+  /** 统计来源（CACHE-TRIM-2；旧服务端缺省时视为 chat） */
+  scope?: 'chat' | 'task';
   session_id: string | null;
+  task_id?: string | null;
   totals: CacheTotals;
   entries: CacheUsageEntry[];
   pricing: CachePricing;
@@ -86,9 +89,11 @@ function assertDiagnostics(value: unknown): CacheDiagnostics {
 
 /** GET /api/diagnostics/cache:读取近 N 轮缓存命中率、费用估算与上下文水位 */
 export async function getCacheDiagnostics(
-  opts: { sessionId?: string; window?: number } = {},
+  opts: { sessionId?: string; scope?: 'chat' | 'task'; taskId?: string; window?: number } = {},
 ): Promise<CacheDiagnostics> {
   const query = new URLSearchParams();
+  if (opts.scope === 'task') query.set('scope', 'task');
+  if (opts.taskId) query.set('task_id', opts.taskId);
   if (opts.sessionId) query.set('session_id', opts.sessionId);
   if (opts.window !== undefined) query.set('window', String(opts.window));
   const raw = await request<unknown>(`/diagnostics/cache${query.size ? `?${query}` : ''}`);

@@ -503,16 +503,13 @@ async fn run_subtask_with_tools(
             Err(_) => self_heals.as_slice(),
         };
         for heal in heal_records {
-            let heal_out = crate::services::task_service::TaskGenOutput {
-                text: String::new(),
-                finish_reason: heal.finish_reason.clone(),
-                prompt_tokens: heal.prompt_tokens,
-                completion_tokens: heal.completion_tokens,
-                reasoning_tokens: 0,
-                reasoning_chars: 0,
-                tool_calls: Vec::new(),
-                dropped_tool_calls: 0,
-            };
+            let mut heal_out = crate::services::task_service::TaskGenOutput::from_counts(
+                heal.prompt_tokens,
+                heal.completion_tokens,
+                0,
+                0,
+            );
+            heal_out.finish_reason = heal.finish_reason.clone();
             svc.record_llm_call(
                 tid,
                 "subagent",
@@ -534,48 +531,24 @@ async fn run_subtask_with_tools(
             Ok(res) if !res.interrupted => {
                 let text = res.content.trim().to_string();
                 let status = if text.is_empty() { "empty" } else { "ok" };
-                let out = crate::services::task_service::TaskGenOutput {
-                    text: text.clone(),
-                    // 上游 finish_reason 经 run_tool_loop 末轮透出(可观测性问题①)
-                    finish_reason: res.finish_reason.clone(),
-                    prompt_tokens: total_usage.prompt_tokens,
-                    completion_tokens: total_usage.completion_tokens,
-                    reasoning_tokens: 0,
-                    reasoning_chars: 0,
-                    tool_calls: Vec::new(),
-                    dropped_tool_calls: 0,
-                };
+                let mut out =
+                    crate::services::task_service::TaskGenOutput::from_token_usage(&total_usage);
+                out.text = text.clone();
+                // 上游 finish_reason 经 run_tool_loop 末轮透出(可观测性问题①)
+                out.finish_reason = res.finish_reason.clone();
                 (text, Some(out), status)
             }
             // 中断/失败:错误行也带已累计 token,并同步落 usage_total(TMR3-2:
             // 子 agent 失败循环此前只落调用行、token 记为 0,消耗完全不可见)。
             Ok(_) => (
                 "(已中断)".to_string(),
-                Some(crate::services::task_service::TaskGenOutput {
-                    text: String::new(),
-                    finish_reason: None,
-                    prompt_tokens: total_usage.prompt_tokens,
-                    completion_tokens: total_usage.completion_tokens,
-                    reasoning_tokens: 0,
-                    reasoning_chars: 0,
-                    tool_calls: Vec::new(),
-                    dropped_tool_calls: 0,
-                }),
+                Some(crate::services::task_service::TaskGenOutput::from_token_usage(&total_usage)),
                 "error",
             ),
             // 子任务追踪是字符串契约,分类在此落回文案
             Err(e) => (
                 e.message().to_string(),
-                Some(crate::services::task_service::TaskGenOutput {
-                    text: String::new(),
-                    finish_reason: None,
-                    prompt_tokens: total_usage.prompt_tokens,
-                    completion_tokens: total_usage.completion_tokens,
-                    reasoning_tokens: 0,
-                    reasoning_chars: 0,
-                    tool_calls: Vec::new(),
-                    dropped_tool_calls: 0,
-                }),
+                Some(crate::services::task_service::TaskGenOutput::from_token_usage(&total_usage)),
                 "error",
             ),
         };

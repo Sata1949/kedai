@@ -227,6 +227,91 @@ async fn diagnostics_cache_without_session_id_returns_all_sessions() {
     assert!(body["watermark"]["max_context_tokens"].is_u64());
 }
 
+/// CACHE-TRIM-2:任务侧 LLM 调用的 prompt 缓存命中/未命中应落库并在
+/// `/api/diagnostics/cache?scope=task`（及按 `task_id` 过滤）中汇总透出，
+/// 同时 `/api/tasks/{id}/calls` 单行记录也携带这两列。
+#[tokio::test]
+async fn diagnostics_cache_task_scope_reads_task_llm_calls() {
+    let app = test_app();
+    let (status, created) = send_json(
+        app,
+        "POST",
+        "/api/tasks",
+        json!({ "title": "任务缓存诊断测试", "task_mode": "solo" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "创建任务失败: {created}");
+    let tid = created["task"]["id"].as_str().unwrap().to_string();
+
+    // 写入两条带缓存统计的 task_llm_calls 行（表结构与迁移须已补齐两列）
+    {
+        let db_path = std::env::temp_dir()
+            .join(format!("kedai-test-{}", std::process::id()))
+            .join("kedai.db");
+        let conn = rusqlite::Connection::open(&db_path).expect("打开测试库失败");
+        for (idx, (prompt, completion, hit, miss, ts)) in [
+            (1000_i64, 200_i64, 700_i64, 300_i64, "2026-12-13T00:00:01Z"),
+            (1000_i64, 1000_i64, 600_i64, 400_i64, "2026-12-13T00:00:02Z"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            conn.execute(
+                "INSERT INTO task_llm_calls (id, task_id, phase, model, prompt_summary, response_summary, prompt_tokens, completion_tokens, reasoning_tokens, elapsed_ms, status, created_at, finish_reason, prompt_cache_hit_tokens, prompt_cache_miss_tokens) \
+                 VALUES (?1, ?2, 'agent', 'deepseek-chat', '', '', ?3, ?4, 0, 120, 'ok', ?5, 'stop', ?6, ?7)",
+                rusqlite::params![format!("call-{tid}-{idx}"), tid, prompt, completion, ts, hit, miss],
+            )
+            .expect("插入带缓存列的 task_llm_calls 失败");
+        }
+    }
+
+    // ① GET /api/tasks/{id}/calls 单行记录应携带两列缓存统计
+    let (status, calls_body) =
+        send_json(app, "GET", &format!("/api/tasks/{tid}/calls"), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "拉取任务调用失败: {calls_body}");
+    let calls = calls_body["calls"].as_array().expect("calls 应为数组");
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0]["prompt_cache_hit_tokens"], json!(700));
+    assert_eq!(calls[0]["prompt_cache_miss_tokens"], json!(300));
+
+    // ② GET /api/diagnostics/cache?scope=task&task_id={tid} 汇总加权命中率与费用节省
+    let (status, body) = send_json(
+        app,
+        "GET",
+        &format!("/api/diagnostics/cache?scope=task&task_id={tid}"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "任务缓存诊断失败: {body}");
+    assert_eq!(body["scope"], json!("task"));
+    assert_eq!(body["task_id"], json!(tid));
+    assert_eq!(body["totals"]["count"], json!(2));
+    assert_eq!(body["totals"]["total_hit"], json!(1300));
+    assert_eq!(body["totals"]["total_miss"], json!(700));
+    let rate = body["totals"]["hit_rate"]
+        .as_f64()
+        .expect("hit_rate 应为数值");
+    assert!(
+        (rate - 0.65).abs() < 1e-9,
+        "加权命中率应为 0.65，实际 {rate}"
+    );
+    assert_eq!(body["entries"][0]["session_id"], json!(tid));
+    assert_eq!(body["entries"][0]["hit"], json!(700));
+    assert_eq!(body["entries"][1]["miss"], json!(400));
+
+    // ③ GET /api/diagnostics/cache?scope=task&window=500（不带 task_id）返回全任务统计
+    let (status, all_tasks) = send_json(
+        app,
+        "GET",
+        "/api/diagnostics/cache?scope=task&window=500",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "全任务缓存诊断失败: {all_tasks}");
+    assert_eq!(all_tasks["scope"], json!("task"));
+    assert!(all_tasks["totals"]["count"].as_u64().unwrap_or(0) >= 2);
+}
+
 // ===== 跨会话记忆蒸馏(落地项 2) =====
 
 /// 记忆库全流程:设置开关 → 蒸馏(mock [[reply:]] 钩子按行拆分)→ 列表 → 手动添加

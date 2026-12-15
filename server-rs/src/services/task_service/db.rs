@@ -621,9 +621,15 @@ impl TaskService {
                 prompt_summary.push_str(": ");
                 prompt_summary.push_str(&truncate_chars(&m.content, 800));
             }
-            let (p, c, r) = out
-                .map(|o| (o.prompt_tokens, o.completion_tokens, o.reasoning_tokens))
-                .unwrap_or((0, 0, 0));
+            let (p, c, r, cache_hit, cache_miss) = out.map_or((0, 0, 0, 0, 0), |o| {
+                (
+                    o.prompt_tokens,
+                    o.completion_tokens,
+                    o.reasoning_tokens,
+                    o.prompt_cache_hit_tokens,
+                    o.prompt_cache_miss_tokens,
+                )
+            });
             // finish_reason:None(失败/工具循环旧路径/上游未下发)与 Some(空串)统一落 ''
             let finish_reason = out.and_then(|o| o.finish_reason.as_deref()).unwrap_or("");
             let step = step_index
@@ -646,8 +652,8 @@ impl TaskService {
                 }
             };
             let result = tx.execute(
-                "INSERT INTO task_llm_calls (id, task_id, phase, step_index, model, prompt_summary, response_summary, prompt_tokens, completion_tokens, reasoning_tokens, elapsed_ms, status, created_at, finish_reason) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                "INSERT INTO task_llm_calls (id, task_id, phase, step_index, model, prompt_summary, response_summary, prompt_tokens, completion_tokens, reasoning_tokens, elapsed_ms, status, created_at, finish_reason, prompt_cache_hit_tokens, prompt_cache_miss_tokens) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     Uuid::new_v4().to_string(),
                     task_id,
@@ -663,6 +669,8 @@ impl TaskService {
                     status,
                     now_iso(),
                     finish_reason,
+                    cache_hit,
+                    cache_miss,
                 ],
             );
             if let Err(e) = result {
@@ -703,12 +711,7 @@ impl TaskService {
                 );
                 return;
             }
-            let finish_reason = fr;
-            let finish_reason = if finish_reason.is_empty() {
-                None
-            } else {
-                Some(finish_reason)
-            };
+            let finish_reason = (!fr.is_empty()).then_some(fr);
             self.broadcast_event(Self::task_event_payload(
                 task_id,
                 TaskEventKind::LlmCall,
@@ -744,16 +747,9 @@ impl TaskService {
         self_heals: &[crate::services::task_core::TruncationHeal],
     ) {
         for heal in self_heals {
-            let heal_out = TaskGenOutput {
-                text: String::new(),
-                finish_reason: heal.finish_reason.clone(),
-                prompt_tokens: heal.prompt_tokens,
-                completion_tokens: heal.completion_tokens,
-                reasoning_tokens: 0,
-                reasoning_chars: 0,
-                tool_calls: Vec::new(),
-                dropped_tool_calls: 0,
-            };
+            let mut heal_out =
+                TaskGenOutput::from_counts(heal.prompt_tokens, heal.completion_tokens, 0, 0);
+            heal_out.finish_reason = heal.finish_reason.clone();
             self.record_llm_call(
                 task_id,
                 phase,
@@ -778,7 +774,7 @@ impl TaskService {
             return Vec::new();
         };
         let mut stmt = match conn.prepare_cached(
-            "SELECT id, task_id, phase, step_index, model, prompt_summary, response_summary, prompt_tokens, completion_tokens, reasoning_tokens, elapsed_ms, status, created_at, finish_reason \
+            "SELECT id, task_id, phase, step_index, model, prompt_summary, response_summary, prompt_tokens, completion_tokens, reasoning_tokens, elapsed_ms, status, created_at, finish_reason, prompt_cache_hit_tokens, prompt_cache_miss_tokens \
                  FROM task_llm_calls WHERE task_id = ?1 ORDER BY created_at ASC, rowid ASC",
         ) {
             Ok(s) => s,
@@ -801,6 +797,8 @@ impl TaskService {
                 created_at: row.get(12)?,
                 // 列由迁移保证存在(NOT NULL DEFAULT '');旧行读出 '' = 未知
                 finish_reason: row.get(13)?,
+                prompt_cache_hit_tokens: row.get(14)?,
+                prompt_cache_miss_tokens: row.get(15)?,
             })
         });
         match query {

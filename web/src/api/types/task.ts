@@ -387,6 +387,10 @@ export interface TaskLlmCall {
    * 旧服务端无此列,字段可能缺省,读取须容错。
    */
   finish_reason?: string;
+  /** prompt 缓存命中 token（CACHE-TRIM-2；旧服务端可能缺省，未观测为 0） */
+  prompt_cache_hit_tokens?: number;
+  /** prompt 缓存未命中 token（CACHE-TRIM-2；旧服务端可能缺省，未观测为 0） */
+  prompt_cache_miss_tokens?: number;
   created_at: string;
 }
 

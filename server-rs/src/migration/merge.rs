@@ -26,6 +26,7 @@ use super::ddl::{
     SESSION_COMPACTIONS_DDL, USER_SCRIPTS_DDL,
 };
 use super::ddl_task_authorization::ensure_tasks_tool_authorization_column;
+use super::ddl_task_cache::ensure_task_llm_calls_cache_columns;
 use super::{DATABASE_FILE, SKIPPED_SIDECARS};
 use crate::models::db::SCHEMA_VERSION;
 
@@ -253,6 +254,9 @@ fn merge_databases(baseline: &Path, source: &Path) -> Result<MergeReport, String
     // task_llm_calls finish_reason 列(可观测性问题①):旧库 ALTER 补齐
     ensure_task_llm_calls_finish_reason_column(&conn)
         .map_err(|e| format!("补齐基线库 task_llm_calls finish_reason 列失败: {e}"))?;
+    // task_llm_calls prompt 缓存两列(CACHE-TRIM-2):旧库 ALTER 补齐
+    ensure_task_llm_calls_cache_columns(&conn)
+        .map_err(|e| format!("补齐基线库 task_llm_calls 缓存列失败: {e}"))?;
     // 子任务 finished_at 列(批次 4 终态语义):两张子任务表都要补,漏一张会报「基线缺少列」
     ensure_agent_subtasks_finished_at_column(&conn)
         .map_err(|e| format!("补齐基线库 agent_subtasks finished_at 列失败: {e}"))?;
@@ -338,6 +342,8 @@ fn merge_databases(baseline: &Path, source: &Path) -> Result<MergeReport, String
         .map_err(|e| format!("补齐源快照 tasks tool_authorization 列失败: {e}"))?;
     ensure_task_llm_calls_finish_reason_column(&source_conn)
         .map_err(|e| format!("补齐源快照 task_llm_calls finish_reason 列失败: {e}"))?;
+    ensure_task_llm_calls_cache_columns(&source_conn)
+        .map_err(|e| format!("补齐源快照 task_llm_calls 缓存列失败: {e}"))?;
     ensure_agent_subtasks_finished_at_column(&source_conn)
         .map_err(|e| format!("补齐源快照 agent_subtasks finished_at 列失败: {e}"))?;
     ensure_task_subtasks_finished_at_column(&source_conn)

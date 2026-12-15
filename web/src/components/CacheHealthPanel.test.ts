@@ -127,4 +127,15 @@ describe('CacheHealthPanel(缓存健康面板)', () => {
     expect(html).toContain('读取缓存统计失败');
     expect(html).not.toContain('65.0%');
   });
+
+  it('CACHE-TRIM-2:initialScope=task 时按 scope=task 请求并渲染聊天/任务来源切换器', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    spy.mockResolvedValueOnce(new Response(JSON.stringify({ token: 'test-secret' }), { status: 200 }));
+    spy.mockResolvedValueOnce(new Response(JSON.stringify(sampleResponse()), { status: 200 }));
+    const app = createSSRApp({ render: () => h(CacheHealthPanel, { initialScope: 'task' }) });
+    const html = await renderToString(app);
+    expect(String(spy.mock.calls[1][0])).toBe('/api/diagnostics/cache?scope=task&window=20');
+    expect(html).toContain('聊天记录');
+    expect(html).toContain('任务执行');
+  });
 });

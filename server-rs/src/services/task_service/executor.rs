@@ -608,6 +608,7 @@ impl TaskService {
             let mut finish_reason: Option<String> = None;
             let (mut prompt_tokens, mut completion_tokens, mut reasoning_tokens) =
                 (0i64, 0i64, 0i64);
+            let (mut prompt_cache_hit_tokens, mut prompt_cache_miss_tokens) = (0i64, 0i64);
             let mut reasoning_chars = 0usize;
             // 思考正文(TMSHOW-1):此前只数字符数、文本直接丢弃;轨迹落库需要正文。
             // 本旁路无 SSE 事件通道,故在此就地累积,收尾时整轮写一条 task_trace
@@ -632,11 +633,15 @@ impl TaskService {
                         prompt_tokens: p,
                         completion_tokens: ct,
                         reasoning_tokens: rt,
+                        prompt_cache_hit_tokens: hit,
+                        prompt_cache_miss_tokens: miss,
                         ..
                     } => {
                         prompt_tokens += p;
                         completion_tokens += ct;
                         reasoning_tokens += rt;
+                        prompt_cache_hit_tokens += hit;
+                        prompt_cache_miss_tokens += miss;
                     }
                     LlmStreamChunk::Finish { reason } => finish_reason = Some(reason),
                     // 重试提示(HB-4):任务侧 generate_text 无 SSE 通道,调用追踪走
@@ -667,32 +672,21 @@ impl TaskService {
             }
             // 流收尾:不足一批的尾段发出(聚合返回值不受攒批影响,全文在 content)
             batcher.flush();
-            (
-                content,
+            let out = TaskGenOutput {
+                text: content,
                 finish_reason,
                 prompt_tokens,
                 completion_tokens,
                 reasoning_tokens,
+                prompt_cache_hit_tokens,
+                prompt_cache_miss_tokens,
                 reasoning_chars,
-                reasoning_text,
                 tool_calls,
                 dropped_tool_calls,
-            )
+            };
+            (out, reasoning_text)
         };
-        let (
-            timed,
-            (
-                content,
-                finish_reason,
-                prompt_tokens,
-                completion_tokens,
-                reasoning_tokens,
-                reasoning_chars,
-                reasoning_text,
-                tool_calls,
-                dropped_tool_calls,
-            ),
-        ) = tokio::join!(
+        let (timed, (mut out, reasoning_text)) = tokio::join!(
             tokio::time::timeout(call_timeout.unwrap_or(TASK_LLM_TOTAL_TIMEOUT), call),
             collect
         );
@@ -712,16 +706,8 @@ impl TaskService {
                 );
                 // 超时发生在 connector 读锁获取前后,model 未知,记空串。
                 // TMR3-2:已收到的 Usage 分块仍要入账(此前失败行记 None,消耗不可见)。
-                let out = TaskGenOutput {
-                    text: String::new(),
-                    finish_reason: finish_reason.clone(),
-                    prompt_tokens,
-                    completion_tokens,
-                    reasoning_tokens,
-                    reasoning_chars,
-                    tool_calls: Vec::new(),
-                    dropped_tool_calls,
-                };
+                out.text.clear();
+                out.tool_calls.clear();
                 self.record_llm_call(
                     task_id,
                     phase,
@@ -742,16 +728,8 @@ impl TaskService {
             // 故上游分类在 `call` 内即折算为文案(连接解析失败也走这一条),
             // 分类本身只服务聊天 SSE 的错误终态。
             // TMR3-2:失败调用已收到的 Usage 分块照常入账(此前记 None)。
-            let out = TaskGenOutput {
-                text: String::new(),
-                finish_reason: finish_reason.clone(),
-                prompt_tokens,
-                completion_tokens,
-                reasoning_tokens,
-                reasoning_chars,
-                tool_calls: Vec::new(),
-                dropped_tool_calls,
-            };
+            out.text.clear();
+            out.tool_calls.clear();
             self.record_llm_call(
                 task_id,
                 phase,
@@ -766,16 +744,6 @@ impl TaskService {
             self.record_usage(task_id, phase, step_index, &out);
             return Err(msg);
         }
-        let out = TaskGenOutput {
-            text: content,
-            finish_reason,
-            prompt_tokens,
-            completion_tokens,
-            reasoning_tokens,
-            reasoning_chars,
-            tool_calls,
-            dropped_tool_calls,
-        };
         // 调用追踪落库先于日志字段构建:log_fields 会 move model,此处只借用。
         // 空内容判定须排除「带 tool_calls 的轮次」(问题②规划器侦察轮:模型请求
         // 工具时正文为空是正常形态,属有效产出;标 empty 会误导调用情况面板)
