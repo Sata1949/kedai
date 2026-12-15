@@ -59,38 +59,41 @@ impl TaskService {
         // 截断按**字符**而非字节:中文思考按字节截会把多字节字符劈成半个,
         // 前端渲染出乱码。truncated 标记让界面能如实标注「已截断」。
         let (body, truncated) = truncate_chars(trimmed, TRACE_CONTENT_MAX_CHARS);
-        let mut conn = self.db.write();
-        let tx = match conn.transaction() {
-            Ok(tx) => tx,
-            Err(e) => {
-                tracing::error!(task_id = task_id, error = e.to_string(), "轨迹事务开启失败");
-                return None;
-            }
-        };
-        match Self::insert_trace(
-            &tx, task_id, phase, step_index, kind, name, &body, truncated,
-        ) {
-            Ok(seq) => {
-                if let Err(e) = tx.commit() {
-                    tracing::error!(
-                        task_id = task_id,
-                        error = e.to_string(),
-                        "轨迹事务提交失败,轨迹未落库"
-                    );
+        // PERF-3:同步 SQLite 写锁让出 tokio worker,防止高频轨迹落库卡住事件循环
+        Self::blocking(|| {
+            let mut conn = self.db.write();
+            let tx = match conn.transaction() {
+                Ok(tx) => tx,
+                Err(e) => {
+                    tracing::error!(task_id = task_id, error = e.to_string(), "轨迹事务开启失败");
                     return None;
                 }
-                Some(seq)
-            }
-            Err(e) => {
-                if Self::task_row_missing(&tx, task_id) {
-                    // 任务已被删除(外键会让 INSERT 失败):按正常结束处理,不打 error
-                    tracing::debug!(task_id = task_id, "任务行已删除,轨迹跳过落库");
-                } else {
-                    tracing::error!(task_id = task_id, error = e, "任务轨迹落库失败");
+            };
+            match Self::insert_trace(
+                &tx, task_id, phase, step_index, kind, name, &body, truncated,
+            ) {
+                Ok(seq) => {
+                    if let Err(e) = tx.commit() {
+                        tracing::error!(
+                            task_id = task_id,
+                            error = e.to_string(),
+                            "轨迹事务提交失败,轨迹未落库"
+                        );
+                        return None;
+                    }
+                    Some(seq)
                 }
-                None
+                Err(e) => {
+                    if Self::task_row_missing(&tx, task_id) {
+                        // 任务已被删除(外键会让 INSERT 失败):按正常结束处理,不打 error
+                        tracing::debug!(task_id = task_id, "任务行已删除,轨迹跳过落库");
+                    } else {
+                        tracing::error!(task_id = task_id, error = e, "任务轨迹落库失败");
+                    }
+                    None
+                }
             }
-        }
+        })
     }
 
     /// 轨迹插入(显式传连接、本函数不取锁):与 events::persist_event 同一纪律——

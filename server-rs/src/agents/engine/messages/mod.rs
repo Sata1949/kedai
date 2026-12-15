@@ -17,8 +17,10 @@ mod build_inline_tests;
 mod build_tests;
 mod context;
 mod inject;
+mod preview_inject;
 mod steps;
 mod trim;
+pub(crate) use preview_inject::collect_preview_injects;
 pub(crate) use trim::anchor_of;
 pub(in crate::agents::engine) use trim::TOOL_ARGUMENTS_TRIMMED_PREFIX;
 
@@ -28,6 +30,7 @@ pub(super) use inject::{
     append_memory_notice, apply_inject_insertions, inject_reflect_advice, insert_memory_slot,
     insert_recall_slot, insert_summary_slot, parse_inject_insertion, InjectAt, InjectInsertion,
 };
+pub(super) use preview_inject::{classify_inject_layers, separate_inject_entries};
 pub(super) use steps::{
     draft_heal_budget, retreat_to_generating_step, step_params_for, with_step_prompt,
 };

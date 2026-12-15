@@ -369,7 +369,7 @@ impl TaskService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let created_ev = {
+        let created_ev = Self::blocking(|| -> Result<(u64, String), String> {
             // 写锁作用域:INSERT + created 事件同事务提交后立即释放——下方 add_task_message
             // 会再次取 db.write(),若仍持锁则自死锁(非重入锁)。批次 7.3 残余收口:同事务确保
             // 任务行存在时 created 首帧(seq=1)必已落库,杜绝回放首帧跳成 planning。
@@ -410,8 +410,8 @@ impl TaskService {
             .map_err(|e| format!("创建任务事件落库失败: {e}"))?;
             tx.commit()
                 .map_err(|e| format!("创建任务事务提交失败: {e}"))?;
-            ev
-        };
+            Ok(ev)
+        })?;
         // 用户目标落 task_messages(role=user,kind=goal):任务模式的对话记录区
         // 按 user/assistant 逐轮气泡呈现,目标作为首条用户发言(实跑问题 1)。
         // 落库失败不阻断创建(消息是展示层增强,任务本身已建好)。
@@ -548,14 +548,14 @@ impl TaskService {
             Some(serde_json::to_string(&extras).map_err(|e| format!("流程名单序列化失败: {e}"))?)
         };
         let now = now_iso();
-        {
+        Self::blocking(|| {
             let conn = self.db.write();
             conn.execute(
                 "UPDATE tasks SET flow_id = ?1, flow_snapshot = ?2, flow_ids = ?3, updated_at = ?4 WHERE id = ?5",
                 params![flow_id, frozen, flow_ids_json, now, id],
             )
-            .map_err(|e| format!("改绑流程失败: {e}"))?;
-        }
+            .map_err(|e| format!("改绑流程失败: {e}"))
+        })?;
         self.emit_event(
             TaskEventKind::FlowBound,
             id,
@@ -607,22 +607,26 @@ impl TaskService {
     pub fn delete(&self, id: &str) -> bool {
         self.signal_cancel(id);
         self.remove_cancel_entry(id);
-        let conn = self.db.write();
-        let deleted = conn
-            .execute("DELETE FROM tasks WHERE id = ?1", params![id])
-            .map(|n| n > 0)
-            .unwrap_or(false);
-        if deleted {
-            // UNDOFIX2-L1:任务会话是虚拟 id(`task:{id}`),undo_snapshots 无外键,
-            // 不随 tasks 级联删除。写入侧已对这类会话跳过产快照(见 undo_service),
-            // 这里再清一次,覆盖升级前遗留的历史行。
-            if let Err(e) = conn.execute(
-                "DELETE FROM undo_snapshots WHERE session_id = ?1",
-                params![format!("task:{id}")],
-            ) {
-                tracing::warn!(op = "undo_snapshots task prune", error = %e, "删除任务时清理回退快照失败");
+        let deleted = Self::blocking(|| {
+            let conn = self.db.write();
+            let deleted = conn
+                .execute("DELETE FROM tasks WHERE id = ?1", params![id])
+                .map(|n| n > 0)
+                .unwrap_or(false);
+            if deleted {
+                // UNDOFIX2-L1:任务会话是虚拟 id(`task:{id}`),undo_snapshots 无外键,
+                // 不随 tasks 级联删除。写入侧已对这类会话跳过产快照(见 undo_service),
+                // 这里再清一次,覆盖升级前遗留的历史行。
+                if let Err(e) = conn.execute(
+                    "DELETE FROM undo_snapshots WHERE session_id = ?1",
+                    params![format!("task:{id}")],
+                ) {
+                    tracing::warn!(op = "undo_snapshots task prune", error = %e, "删除任务时清理回退快照失败");
+                }
             }
-            drop(conn);
+            deleted
+        });
+        if deleted {
             self.emit_event(
                 TaskEventKind::Deleted,
                 id,

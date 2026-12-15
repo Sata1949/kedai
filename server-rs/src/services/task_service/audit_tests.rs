@@ -354,3 +354,71 @@ fn env4_planned_mode_run_commits_status_result_and_approval_atomically() {
         "status=planned 事件必须先于 approval_required: {pairs:?}"
     );
 }
+
+/// PERF-3：task_service 的高频写库路径（record_trace / set_runtime_issues / set_flow_snapshot 等）
+/// 必须经 `Self::blocking` (`park_worker`) 让出 tokio async worker，单 worker 池下写锁争用不得饿死同池任务。
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn perf3_task_write_paths_yield_worker_under_write_lock_contention() {
+    use crate::models::types::TaskTraceKind;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let (_guard, svc) = service();
+    let id = task(&svc);
+
+    for op in ["record_trace", "set_runtime_issues"] {
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let released_by_tokio = Arc::new(AtomicBool::new(false));
+        let holder_db = svc.db.clone();
+        let holder = std::thread::spawn(move || {
+            let _write_guard = holder_db.write();
+            locked_tx.send(()).unwrap();
+            // 仅当 tokio 池能调度新任务发信号时才会提前解锁，否则 300ms 超时退出
+            let _ = release_rx.recv_timeout(Duration::from_millis(300));
+        });
+        locked_rx.recv().unwrap();
+
+        let writer_svc = svc.clone();
+        let writer_id = id.clone();
+        let writer = tokio::spawn(async move {
+            started_tx.send(()).unwrap();
+            match op {
+                "record_trace" => {
+                    let _ = writer_svc.record_trace(
+                        &writer_id,
+                        "agent",
+                        None,
+                        TaskTraceKind::Reasoning,
+                        None,
+                        "写锁争用下的轨迹写入",
+                    );
+                }
+                _ => {
+                    let _ = writer_svc.set_runtime_issues(&writer_id, &["探针问题".into()]);
+                }
+            }
+        });
+
+        // 等 writer 确实跑进唯一 worker 并进入 db.write() 阻塞点
+        started_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+
+        // 唯有 worker 被让出时，这个 spawned 任务才能在 300ms 窗口内抢到调度并放锁
+        let flag = released_by_tokio.clone();
+        let releaser = tokio::spawn(async move {
+            flag.store(true, Ordering::SeqCst);
+            let _ = release_tx.send(());
+        });
+
+        holder.join().unwrap();
+        let unblocked_in_time = released_by_tokio.load(Ordering::SeqCst);
+        writer.await.unwrap();
+        releaser.await.unwrap();
+        assert!(
+            unblocked_in_time,
+            "{op} 阻塞了唯一的 tokio worker 线程（未走 Self::blocking，同池任务无法在锁持有期被调度）"
+        );
+    }
+}

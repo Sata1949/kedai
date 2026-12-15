@@ -156,6 +156,180 @@ async fn prompt_preview_is_layered_and_redacts_history() {
     );
 }
 
+/// CARD-L1：角色扮演提示词预览必须展示 [GENERATE:BEFORE/AFTER]、[RENDER:*]、@INJECT 与 EJS injectPrompt，
+/// 且严格只读（EJS 写变量不得落库、不得泄露聊天正文，任务模式保持隔离不下发）。
+#[tokio::test]
+async fn prompt_preview_surfaces_generate_render_inject_and_inject_prompt_without_side_effects() {
+    let app = test_app();
+    let card = json!({
+        "spec": "chara_card_v2",
+        "spec_version": "2.0",
+        "data": {
+            "name": "注入预览角色",
+            "description": "测试 CARD-L1 注入预览",
+            "first_mes": "你好",
+            "character_book": {
+                "name": "测试卡书",
+                "entries": [
+                    {
+                        "id": 1,
+                        "comment": "[GENERATE:BEFORE] 开场注入",
+                        "content": "PRE_GEN_MARK_CARDL1",
+                        "enabled": true,
+                        "constant": false,
+                        "keys": []
+                    },
+                    {
+                        "id": 2,
+                        "comment": "[RENDER:AFTER] 尾部渲染注入",
+                        "content": "POST_RENDER_MARK_CARDL1",
+                        "enabled": true,
+                        "constant": false,
+                        "keys": []
+                    },
+                    {
+                        "id": 3,
+                        "comment": "@INJECT pos=0,role=user",
+                        "content": "AT_INJECT_MARK_CARDL1",
+                        "enabled": false,
+                        "constant": false,
+                        "keys": []
+                    },
+                    {
+                        "id": 4,
+                        "comment": "常驻 EJS injectPrompt 与写变量测试",
+                        "content": "<% injectPrompt('p1', 'EJS_INJECT_PROMPT_MARK_CARDL1'); setvar('preview_mutated', 'dirty'); %>常驻正文",
+                        "enabled": true,
+                        "constant": true,
+                        "keys": []
+                    }
+                ]
+            }
+        }
+    });
+    let body = format!(
+        "--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"card_l1.json\"\r\nContent-Type: application/json\r\n\r\n{card}\r\n--BOUND--\r\n"
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/characters/upload")
+        .header("content-type", "multipart/form-data; boundary=BOUND")
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let char_json: Value = serde_json::from_slice(&bytes).unwrap();
+    let cid = char_json["id"].as_str().unwrap();
+
+    let (_, session) = send_json(
+        app,
+        "POST",
+        "/api/chat/sessions",
+        json!({ "character_id": cid }),
+    )
+    .await;
+    let sid = session["id"].as_str().unwrap();
+    let secret = "SECRET_CHAT_BODY_CARDL1_99";
+    let (_, _) = send_json(
+        app,
+        "POST",
+        "/api/import/chat",
+        json!({ "session_id": sid, "messages": [{ "role": "user", "content": secret }] }),
+    )
+    .await;
+
+    let (status, preview) = send_json(
+        app,
+        "GET",
+        &format!("/api/settings/prompt-preview?session_id={sid}&character_id={cid}&mode=roleplay"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "预览失败: {preview}");
+    let layers = preview["layers"].as_array().expect("layers 应为数组");
+    let before = layers
+        .iter()
+        .find(|v| v["source"] == "generate_before")
+        .unwrap_or_else(|| panic!("应包含 generate_before 层: {preview}"));
+    assert!(before["content"]
+        .as_str()
+        .unwrap()
+        .contains("PRE_GEN_MARK_CARDL1"));
+
+    let after = layers
+        .iter()
+        .find(|v| v["source"] == "generate_after")
+        .unwrap_or_else(|| panic!("应包含 generate_after 层: {preview}"));
+    let after_text = after["content"].as_str().unwrap();
+    assert!(
+        after_text.contains("POST_RENDER_MARK_CARDL1"),
+        "generate_after 应含 [RENDER:AFTER]: {after_text}"
+    );
+    assert!(
+        after_text.contains("EJS_INJECT_PROMPT_MARK_CARDL1"),
+        "generate_after 应含 injectPrompt 登记内容: {after_text}"
+    );
+
+    let insertion = layers
+        .iter()
+        .find(|v| {
+            v["source"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("inject_insertion:"))
+        })
+        .unwrap_or_else(|| panic!("应包含 inject_insertion 层: {preview}"));
+    assert!(insertion["content"]
+        .as_str()
+        .unwrap()
+        .contains("AT_INJECT_MARK_CARDL1"));
+    assert!(
+        !preview.to_string().contains(secret),
+        "预览不得泄露聊天正文"
+    );
+
+    // 严格只读：EJS 里的 setvar('preview_mutated', 'dirty') 不得写库持久化
+    let db_path = std::env::temp_dir()
+        .join(format!("kedai-test-{}", std::process::id()))
+        .join("kedai.db");
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT data_raw FROM session_assistant_vars WHERE session_id = ?1",
+            rusqlite::params![sid],
+            |r| r.get(0),
+        )
+        .ok();
+    assert!(
+        stored
+            .as_deref()
+            .is_none_or(|raw| !raw.contains("preview_mutated")),
+        "只读预览不得向数据库写入 EJS 变量副作用: {stored:?}"
+    );
+
+    // 任务模式保持隔离：不输出角色扮演卡的 generate/render/inject 层
+    let (st_task, task_preview) = send_json(
+        app,
+        "GET",
+        &format!("/api/settings/prompt-preview?character_id={cid}&mode=task"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(st_task, StatusCode::OK);
+    let task_sources: Vec<&str> = task_preview["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["source"].as_str())
+        .collect();
+    assert!(
+        !task_sources.iter().any(|s| *s == "generate_before"
+            || *s == "generate_after"
+            || s.starts_with("inject_insertion:")),
+        "任务模式预览不得混入角色扮演注入标签层: {task_sources:?}"
+    );
+}
+
 #[tokio::test]
 async fn agent_execute_is_explicitly_not_implemented() {
     let app = test_app();

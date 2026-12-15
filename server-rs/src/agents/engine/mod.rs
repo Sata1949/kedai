@@ -48,6 +48,7 @@ pub(super) mod archive;
 pub(super) mod compaction;
 pub(crate) mod executor;
 pub(super) mod messages;
+pub(crate) use messages::collect_preview_injects;
 pub(super) mod mvu;
 pub(super) mod plan;
 pub(super) mod reflector_integration;
