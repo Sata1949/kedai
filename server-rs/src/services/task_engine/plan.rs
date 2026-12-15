@@ -272,18 +272,9 @@ impl ModeExecutor for PlanExecutor {
             // usage 落库(批次 4.3b 口径补齐:规划轮 phase=planner;批准后的执行段
             // usage 由 approve 续跑的 ApprovedPlanExecutor 逐步补记,phase=agent/summary)
             self.svc.record_usage(&ctx.task_id, "planner", None, &out);
-            // 计划落库 → planned 待批准 → 广播批准请求;全程不执行任何步骤(零副作用)
+            // 计划落库;status='planned' + result 计划清单 + ApprovalRequired 统一交由
+            // finalize_terminal → planned_mode_run 在取消闸门内单事务提交(ENV-4),消除瞬态空窗。
             self.svc.set_plan(&ctx.task_id, &steps);
-            self.svc.set_status(&ctx.task_id, TaskStatus::Planned);
-            self.svc.emit_event(
-                TaskEventKind::ApprovalRequired,
-                &ctx.task_id,
-                None,
-                Some(TaskStatus::Planned),
-                Some("计划已产出,待批准".into()),
-            );
-            // 批次 R1:本清单文本经 TaskTerminal::AwaitApproval 落 tasks.result
-            //(planned 态 result 语义 = 待批准的计划清单,批准前预览用)
             let mut summary = format!("计划已产出,共 {} 步:", steps.len());
             for (i, s) in steps.iter().enumerate() {
                 summary.push_str(&format!("\n{}. {}:{}", i + 1, s.name, s.goal));

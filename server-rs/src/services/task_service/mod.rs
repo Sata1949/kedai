@@ -369,11 +369,15 @@ impl TaskService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        {
-            // 写锁作用域:INSERT 完成后立即释放——下方 add_task_message 会再次取
-            // db.write(),若仍持锁则自死锁(非重入锁)
+        let created_ev = {
+            // 写锁作用域:INSERT + created 事件同事务提交后立即释放——下方 add_task_message
+            // 会再次取 db.write(),若仍持锁则自死锁(非重入锁)。批次 7.3 残余收口:同事务确保
+            // 任务行存在时 created 首帧(seq=1)必已落库,杜绝回放首帧跳成 planning。
             let conn = self.db.write();
-            conn.execute(
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| format!("创建任务事务开启失败: {e}"))?;
+            tx.execute(
                 "INSERT INTO tasks (id, title, status, plan, result, error, character_id, created_at, updated_at, task_mode, executor_id, flow_id, flow_snapshot, flow_ids, connection_id, workspace, tool_authorization) \
                  VALUES (?1, ?2, 'pending', '[]', '', '', ?3, ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
@@ -392,18 +396,38 @@ impl TaskService {
                 ],
             )
             .map_err(|e| format!("创建任务失败: {e}"))?;
-        }
+            let ev = Self::persist_event(
+                &tx,
+                &id,
+                TaskEventKind::Created,
+                Some(title),
+                Some(TaskStatus::Pending),
+                Some("任务已创建"),
+                None,
+                None,
+                None,
+            )
+            .map_err(|e| format!("创建任务事件落库失败: {e}"))?;
+            tx.commit()
+                .map_err(|e| format!("创建任务事务提交失败: {e}"))?;
+            ev
+        };
         // 用户目标落 task_messages(role=user,kind=goal):任务模式的对话记录区
         // 按 user/assistant 逐轮气泡呈现,目标作为首条用户发言(实跑问题 1)。
         // 落库失败不阻断创建(消息是展示层增强,任务本身已建好)。
         let _ = self.add_task_message(&id, "user", "goal", title);
-        self.emit_event(
-            TaskEventKind::Created,
+        self.broadcast_event(Self::task_event_payload(
             &id,
+            TaskEventKind::Created,
             Some(title.to_string()),
             Some(TaskStatus::Pending),
             Some("任务已创建".into()),
-        );
+            None,
+            None,
+            None,
+            Some(created_ev.0),
+            Some(created_ev.1),
+        ));
         Ok(TaskRecord {
             id,
             title: title.to_string(),
@@ -632,6 +656,120 @@ impl TaskService {
     /// 调用方须 lock 后立即克隆配置并释放 guard,禁持引用跨 .await。
     pub(crate) fn agent_flow(&self) -> Arc<Mutex<AgentFlowService>> {
         self.flow.clone()
+    }
+
+    /// ENV-4：单事务同步落库 `status='planned'` + `result=计划清单`，并按序落库
+    /// `Status(Planned)` 与 `ApprovalRequired` 两条事件，提交后再广播；彻底消除
+    /// 「status 已是 planned 但 result 为空」与「approval_required 先于 result 写库」的时序窗。
+    pub(crate) fn set_planned_with_result(
+        &self,
+        id: &str,
+        result: &str,
+        approval_detail: &str,
+    ) -> bool {
+        Self::blocking(|| {
+            let conn = self.db.write();
+            let tx = match conn.unchecked_transaction() {
+                Ok(tx) => tx,
+                Err(e) => {
+                    tracing::error!(
+                        task_id = id,
+                        error = e.to_string(),
+                        "planned 原子落库开启事务失败"
+                    );
+                    return false;
+                }
+            };
+            let changed = match tx.execute(
+                "UPDATE tasks SET status = 'planned', result = ?1, updated_at = ?2 WHERE id = ?3",
+                params![result, now_iso(), id],
+            ) {
+                Ok(n) => n > 0,
+                Err(e) => {
+                    tracing::error!(
+                        task_id = id,
+                        error = e.to_string(),
+                        "planned 原子落库失败,已回滚"
+                    );
+                    return false;
+                }
+            };
+            if !changed {
+                let _ = tx.commit();
+                return false;
+            }
+            let status_ev = match Self::persist_event(
+                &tx,
+                id,
+                TaskEventKind::Status,
+                None,
+                Some(TaskStatus::Planned),
+                Some("计划清单已写入,待批准"),
+                None,
+                None,
+                None,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::error!(task_id = id, error = e, "planned 状态事件落库失败,已回滚");
+                    return false;
+                }
+            };
+            let approval_ev = match Self::persist_event(
+                &tx,
+                id,
+                TaskEventKind::ApprovalRequired,
+                None,
+                Some(TaskStatus::Planned),
+                Some(approval_detail),
+                None,
+                None,
+                None,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::error!(
+                        task_id = id,
+                        error = e,
+                        "approval_required 事件落库失败,已回滚"
+                    );
+                    return false;
+                }
+            };
+            if let Err(e) = tx.commit() {
+                tracing::error!(
+                    task_id = id,
+                    error = e.to_string(),
+                    "planned 原子落库提交失败,已回滚"
+                );
+                return false;
+            }
+            self.broadcast_event(Self::task_event_payload(
+                id,
+                TaskEventKind::Status,
+                None,
+                Some(TaskStatus::Planned),
+                Some("计划清单已写入,待批准".into()),
+                None,
+                None,
+                None,
+                Some(status_ev.0),
+                Some(status_ev.1),
+            ));
+            self.broadcast_event(Self::task_event_payload(
+                id,
+                TaskEventKind::ApprovalRequired,
+                None,
+                Some(TaskStatus::Planned),
+                Some(approval_detail.to_string()),
+                None,
+                None,
+                None,
+                Some(approval_ev.0),
+                Some(approval_ev.1),
+            ));
+            true
+        })
     }
 
     /// 全部任务的 token 累计(侧栏「全局累计」)。

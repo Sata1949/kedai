@@ -23,7 +23,7 @@ const props = defineProps<{
 }>();
 
 const store = useAppStore();
-const { currentTaskUsage, agentFlowLibrary } = storeToRefs(store);
+const { currentTaskUsage, agentFlowLibrary, taskToolPolicy, taskToolAllowlist } = storeToRefs(store);
 const { runCurrent, stopCurrent, removeTask } = useTaskActions();
 
 const task = computed(() => props.detail.task);
@@ -46,6 +46,14 @@ function scrollToApproval(): void {
 const taskAuthTier = computed(() => task.value.tool_authorization ?? null);
 const taskAuthTierLabel = computed(() =>
   taskAuthTier.value ? TASK_AUTHORIZATION_TIER_LABELS[taskAuthTier.value] : '',
+);
+/** AUTHTIER-L2：策略为 allowlist 时即使授权档选「自动」也不放开白名单之外的工具，显式提示避免困惑 */
+const taskAllowlistActive = computed(() => taskToolPolicy.value === 'allowlist');
+const taskAllowlistCount = computed(() => taskToolAllowlist.value.length);
+const taskAllowlistTitle = computed(() =>
+  taskAllowlistCount.value > 0
+    ? `当前任务工具策略为白名单模式，即使授权档位为「自动」也仅允许：${taskToolAllowlist.value.join('、')}`
+    : '当前任务工具策略为白名单模式且白名单为空，即使授权档位为「自动」也不下发工具',
 );
 
 /** 当前任务累计 token(prompt + completion;由任务详情 usage_total 带出) */
@@ -181,6 +189,11 @@ async function copyWorkspacePath(): Promise<void> {
         class="sv-tag sv-task-status-tag"
         title="工具授权档位(创建时冻结):逐步 = 写/执行类工具逐条确认;工作区内 = 区内自动放行、越界转确认;自动 = 任务策略内全部执行,屏幕/输入类仍拒"
       >授权：{{ taskAuthTierLabel }}</span>
+      <span
+        v-if="taskAllowlistActive"
+        class="sv-tag sv-task-status-tag sv-task-allowlist-tag"
+        :title="taskAllowlistTitle"
+      >受白名单限制（仅 {{ taskAllowlistCount }} 个工具）</span>
       <!-- 本任务用的流程(二维批次 5a):绑定流程显示其名,未绑定显示「跟随当前流程」。
            名字取自任务快照(与徽标同一份编排),故跑完任务后再改流程这里也不会变 -->
       <span
@@ -345,6 +358,7 @@ async function copyWorkspacePath(): Promise<void> {
 .sv-task-status-tag.active::before { background: var(--sv-yellow-deep); }
 .sv-task-status-tag.done::before { background: var(--sv-green-deep); }
 .sv-task-status-tag.error::before { background: var(--sv-red-deep); }
+.sv-task-allowlist-tag { color: var(--sv-yellow-deep); font-weight: 550; }
 .sv-task-usage { font-variant-numeric: lining-nums tabular-nums; }
 .sv-task-usage b { margin-inline-start: .2em; font-weight: 650; color: var(--sv-ink); }
 .sv-task-error { margin: 0 0 var(--space-5); }

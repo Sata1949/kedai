@@ -154,6 +154,20 @@ describe('C-2A 任务面板拆分', () => {
     expect(store.deleteTask).toHaveBeenCalledWith('t1');
   });
 
+  it('TaskStatusPanel:AUTHTIER-L2 allowlist 策略下显示受白名单限制提示,其他策略不显示', async () => {
+    const detail = makeDetail({}, { tool_authorization: 'auto', status: 'running' });
+    const store = seed(detail);
+    store.taskToolPolicy = 'allowlist';
+    store.taskToolAllowlist = ['fs_read', 'fs_grep'];
+    const wrapper = mount(TaskStatusPanel, { props: { detail, running: true } });
+    expect(wrapper.text()).toContain('授权：自动');
+    expect(wrapper.text()).toContain('受白名单限制（仅 2 个工具）');
+
+    store.taskToolPolicy = 'deny_dangerous';
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('受白名单限制');
+  });
+
   it('TaskFlowBindPanel:custom 非运行态给入口,点击展开内联入选区', async () => {
     const detail = makeDetail({}, { task_mode: 'custom', status: 'done' });
     const store = seed(detail);

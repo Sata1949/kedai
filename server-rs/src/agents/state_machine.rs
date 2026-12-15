@@ -92,19 +92,30 @@ impl StateMachine {
     /// 尽力而为迁移:合法迁移返回 true;非法迁移记 warn 日志后返回 false,状态不变。
     /// 用于「中断/收尾竞态」等失败可接受的路径,替代 `let _ = transition(...)` 的静默吞错。
     pub fn transition_best_effort(&mut self, to: AgentState, session_id: &str) -> bool {
+        self.transition_best_effort_with(to, session_id, |from, to, e| {
+            tracing::warn!(
+                session_id,
+                from = %from,
+                to = %to,
+                error = %e,
+                "状态迁移被拒绝(尽力而为路径继续)"
+            );
+        })
+    }
+
+    fn transition_best_effort_with(
+        &mut self,
+        to: AgentState,
+        session_id: &str,
+        on_reject: impl FnOnce(AgentState, AgentState, &str),
+    ) -> bool {
         // from 必须在迁移前取:transition 失败时 state 不变,但成功时已改写,
         // 提前取值可让日志同时表达「从哪来、到哪去」。
         let from = self.state;
         match self.transition(to, session_id) {
             Ok(()) => true,
             Err(e) => {
-                tracing::warn!(
-                    session_id,
-                    from = %from,
-                    to = %to,
-                    error = %e,
-                    "状态迁移被拒绝(尽力而为路径继续)"
-                );
+                on_reject(from, to, &e);
                 false
             }
         }
@@ -184,47 +195,33 @@ mod tests {
         assert_eq!(sm.current(), AgentState::Idle);
     }
 
+    /// ENV-5：经 `transition_best_effort_with` 直接断言被拒回调的 `(from, to, error)` 语义，
+    /// 不再在 lib 测试二进制中安装线程级 `max_level(WARN)` subscriber（避免与进程级 tracing
+    /// callsite interest 缓存并行竞态导致偶发空捕获，同时消除对 `api::request_id` 等单测的污染）。
     #[test]
     fn test_best_effort_invalid_transition_emits_warn_log() {
-        use std::io::Write;
-        use std::sync::{Arc, Mutex};
-        use tracing_subscriber::fmt::MakeWriter;
-
-        #[derive(Clone, Default)]
-        struct CaptureWriter(Arc<Mutex<Vec<u8>>>);
-
-        impl Write for CaptureWriter {
-            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
-                Ok(buf.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
-        impl<'a> MakeWriter<'a> for CaptureWriter {
-            type Writer = CaptureWriter;
-            fn make_writer(&'a self) -> Self::Writer {
-                self.clone()
-            }
-        }
-
-        let writer = CaptureWriter::default();
-        let buf = writer.0.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(writer)
-            .with_max_level(tracing::Level::WARN)
-            .finish();
         let mut sm = StateMachine::new("s1");
-        tracing::subscriber::with_default(subscriber, || {
-            // 非法迁移:应发出 warn 日志(idle → reflecting 不在允许表内)
-            assert!(!sm.transition_best_effort(AgentState::Reflecting, "s1"));
+        let mut rejected: Option<(AgentState, AgentState, String)> = None;
+        let ok = sm.transition_best_effort_with(AgentState::Reflecting, "s1", |from, to, e| {
+            rejected = Some((from, to, e.to_string()));
         });
-        let text = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        assert!(!ok, "非法迁移应返回 false");
+        assert_eq!(sm.current(), AgentState::Idle, "非法迁移后状态应保持不变");
+        let (from, to, err) = rejected.expect("非法迁移必须触发告警回调");
+        assert_eq!(from, AgentState::Idle);
+        assert_eq!(to, AgentState::Reflecting);
         assert!(
-            text.contains("WARN") && text.contains("状态迁移被拒绝"),
-            "应捕获到警告日志,实际输出:{text}"
+            err.contains("非法状态迁移"),
+            "错误文案应点明非法迁移: {err}"
         );
+
+        // 对照：合法迁移不得触发拒绝告警回调
+        let mut valid_rejected = false;
+        assert!(
+            sm.transition_best_effort_with(AgentState::Planning, "s1", |_, _, _| {
+                valid_rejected = true;
+            })
+        );
+        assert!(!valid_rejected, "合法迁移不得触发拒绝告警");
     }
 }

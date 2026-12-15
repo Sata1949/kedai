@@ -242,3 +242,115 @@ fn plan_chat_claim_waits_for_lifecycle_before_reading_planned() {
     assert!(result.is_err());
     assert_eq!(svc.get(&id).unwrap().status, TaskStatus::Planning);
 }
+
+/// 批次 7.3 残余：create_task 的 INSERT INTO tasks 与 TaskEventKind::Created 必须同事务落库，
+/// 否则事件写入失败会留下无 created 首帧的孤儿任务（导致回放首帧变成 planning seq=1）。
+#[test]
+fn batch73_create_task_and_created_event_are_atomic() {
+    let (_guard, svc) = service();
+    {
+        let conn = svc.db.write();
+        conn.execute_batch(
+            "CREATE TRIGGER test_abort_created_event \
+             BEFORE INSERT ON task_events WHEN NEW.kind = 'created' \
+             BEGIN SELECT RAISE(ABORT, 'injected created failure'); END;",
+        )
+        .unwrap();
+    }
+    let failed = svc.create(
+        "原子创建失败测试",
+        None,
+        None,
+        TaskRunMode::Solo,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert!(
+        failed.is_err(),
+        "created 事件落库失败时 create 必须回滚报错"
+    );
+    assert!(
+        svc.list().is_empty(),
+        "created 事件失败后不得留下孤儿任务行"
+    );
+
+    {
+        let conn = svc.db.write();
+        conn.execute_batch("DROP TRIGGER test_abort_created_event;")
+            .unwrap();
+    }
+    let ok = svc
+        .create(
+            "原子创建成功测试",
+            None,
+            None,
+            TaskRunMode::Solo,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let conn = svc.db.read().unwrap();
+    let (events, truncated) = TaskService::scan_events(&conn, &ok.id, 0, 10).unwrap();
+    assert!(!truncated);
+    assert_eq!(events.len(), 1);
+    match &events[0] {
+        crate::models::types::SseEvent::Task { seq, kind, .. } => {
+            assert_eq!(*seq, Some(1));
+            assert_eq!(*kind, Some(crate::models::types::TaskEventKind::Created));
+        }
+        other => panic!("预期 Task 事件,实际: {other:?}"),
+    }
+}
+
+/// ENV-4：plan 模式的 status='planned'、result 计划清单与 approval_required 事件必须单事务落库，
+/// 消除「status 已是 planned 但 result 仍为空串」的并发读窗。
+#[test]
+fn env4_planned_mode_run_commits_status_result_and_approval_atomically() {
+    use crate::models::types::{SseEvent, TaskEventKind};
+
+    let (_guard, svc) = service();
+    let id = task(&svc);
+    svc.set_status(&id, TaskStatus::Planning);
+    let (_rx, token) = svc.register_cancel(&id);
+    let plan_text = "计划已产出,共 1 步:\n1. 甲步:完成任务";
+
+    svc.planned_mode_run(&id, token, plan_text);
+
+    let rec = svc.get(&id).unwrap();
+    assert_eq!(
+        rec.status,
+        TaskStatus::Planned,
+        "planned_mode_run 必须同事务将 status 置为 planned"
+    );
+    assert_eq!(rec.result, plan_text);
+    let conn = svc.db.read().unwrap();
+    let (events, _) = TaskService::scan_events(&conn, &id, 0, 20).unwrap();
+    let pairs: Vec<(Option<TaskEventKind>, Option<TaskStatus>)> = events
+        .iter()
+        .map(|ev| match ev {
+            SseEvent::Task { kind, status, .. } => (*kind, *status),
+            other => panic!("预期 Task 事件,实际: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        pairs.last().and_then(|p| p.0),
+        Some(TaskEventKind::ApprovalRequired),
+        "approval_required 必须是计划清单与 planned 状态落库后的收尾事件，实际: {pairs:?}"
+    );
+    let approval_pos = pairs
+        .iter()
+        .position(|p| p.0 == Some(TaskEventKind::ApprovalRequired))
+        .unwrap();
+    assert!(
+        pairs[..approval_pos]
+            .iter()
+            .any(|p| p.0 == Some(TaskEventKind::Status) && p.1 == Some(TaskStatus::Planned)),
+        "status=planned 事件必须先于 approval_required: {pairs:?}"
+    );
+}

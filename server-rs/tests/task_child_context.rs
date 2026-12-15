@@ -498,3 +498,70 @@ async fn verification_failure_repairs_inside_original_live_context() {
         "验收目标必须包含本轮追加指令：{followup}"
     );
 }
+
+/// TQUAL-20 残余：plan 模式规划器的工具能力段必须读取任务实际绑定的 connection_id 视觉能力，
+/// 不能继续跟随默认连接（同时支持双向对照：默认开/任务关 与 默认关/任务开）。
+#[tokio::test]
+async fn plan_planner_tools_use_selected_connection_vision_capability() {
+    let _lock = test_lock().await;
+    let workspace = TempDataDir::new("plan-connection-vision");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let captured = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let plan_reply = r#"[{"name":"核对","goal":"按工具能力核对"}]"#;
+    let provider = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<Value>| {
+            captured.lock().unwrap().push(body);
+            async move {
+                (
+                    [("content-type", "text/event-stream")],
+                    response(json!({"content": plan_reply}), "stop"),
+                )
+            }
+        }),
+    );
+    let _provider = Provider(tokio::spawn(async move {
+        axum::serve(listener, provider).await.unwrap()
+    }));
+    let app = test_app_with_prompt_isolation();
+    for (default_vision, selected_vision) in [(true, false), (false, true)] {
+        let connection = configure(app, &url, default_vision, selected_vision).await;
+        let (status, created) = send_json(
+            app,
+            "POST",
+            "/api/tasks",
+            json!({
+                "title": "规划视觉能力核对",
+                "task_mode": "plan",
+                "workspace": workspace.path().to_string_lossy(),
+                "connection_id": connection
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["task"]["id"].as_str().unwrap();
+        let (st, _) = send_json(app, "POST", &format!("/api/tasks/{id}/run"), json!({})).await;
+        assert_eq!(st, StatusCode::OK);
+        let mut planned = false;
+        for _ in 0..100 {
+            let (_, detail) = send_json(app, "GET", &format!("/api/tasks/{id}"), json!({})).await;
+            if detail["task"]["status"].as_str() == Some("planned") {
+                planned = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(planned, "plan 任务应进入 planned 态");
+        let sys = seen.lock().unwrap().last().unwrap()["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            sys.contains("view_image"),
+            selected_vision,
+            "规划器能力段必须跟随任务实际连接视觉位(default={default_vision}, selected={selected_vision})，实际 system={sys}"
+        );
+    }
+}
